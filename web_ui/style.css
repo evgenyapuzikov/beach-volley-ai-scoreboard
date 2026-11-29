@@ -43,6 +43,8 @@ input { width: 100%; }
 .team .sets { font-size: 13px; opacity: .75; min-height: 1em; }
 .mid { display: flex; flex-direction: column; align-items: center; font-size: 13px; color: #bbb; text-align: center; }
 .serving { text-align: center; color: var(--muted); margin: 8px 0 12px; min-height: 1.4em; }
+.climate { text-align: center; color: var(--muted); font-size: 13px; margin: -8px 0 12px; }
+.climate.hot { color: var(--danger); }
 
 .plus { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .big { min-height: 88px; font-size: 22px; font-weight: 700; color: #fff; border: 0; }

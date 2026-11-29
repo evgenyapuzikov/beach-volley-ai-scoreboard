@@ -31,12 +31,30 @@ menu "BeachRef"
     endchoice
 
     config BEACHREF_BRIGHTNESS
-        int "Panel brightness (0-255)"
+        int "Panel brightness for a 100 % setting (0-255)"
         range 0 255
         default 128
         help
-            Start low when powered from a laptop USB port (0.5-0.9 A); see
-            docs/assembly.md. The power budget assumes full brightness.
+            The admin page's day / sunset brightness (percent) scales this
+            level, and overheat dimming scales it further. Start low when
+            powered from a laptop USB port (0.5-0.9 A); see docs/assembly.md.
+            The power budget assumes full brightness.
+
+    config BEACHREF_THERMAL_DIM_START_C
+        int "Box temperature (C) where overheat dimming starts"
+        range 35 80
+        default 55
+        help
+            SHTC3 reading inside the enclosure. Above this the panel dims
+            (25 % at limit - 3, 10 % at the limit); it recovers 3 C lower.
+
+    config BEACHREF_THERMAL_LIMIT_C
+        int "Box temperature (C) for minimum brightness and the red status pixel"
+        range 40 85
+        default 65
+        help
+            The LED panel and the ESP32-S3 octal-PSRAM module are rated to about
+            +65 C. Must be at least dim start + 4.
 
     config BEACHREF_FRAME_RATE
         int "Frames rendered per second"

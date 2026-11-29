@@ -75,15 +75,22 @@ Hub75Config panel_config() {
 struct DisplayTaskArgs {
   fw::EngineHost* host;
   display::ICanvas* canvas;
+  Hub75Driver* driver;
 };
 
 void display_task(void* arg) {
   auto* a = static_cast<DisplayTaskArgs*>(arg);
   const TickType_t period = pdMS_TO_TICKS(1000 / CONFIG_BEACHREF_FRAME_RATE);
   TickType_t last = xTaskGetTickCount();
+  int applied_brightness = -1;
   for (;;) {
     const uint64_t t = now_ms();
     const fw::Snapshot s = a->host->snapshot(t);
+    // Admin setting (day / sunset) x overheat dimming (display_ui/thermal.hpp).
+    if (s.brightness != applied_brightness) {
+      a->driver->set_brightness(s.brightness);
+      applied_brightness = s.brightness;
+    }
     if (s.boot_screen) {
       display::render_boot(*a->canvas, s.boot_text, s.model.device, t - s.boot_started_ms);
       a->canvas->present();
@@ -145,7 +152,15 @@ extern "C" void app_main(void) {
   }
   ESP_ERROR_CHECK(err);
 
-  static fw::EngineHost host(now_ms());
+  static_assert(CONFIG_BEACHREF_THERMAL_LIMIT_C - 3 > CONFIG_BEACHREF_THERMAL_DIM_START_C,
+                "BEACHREF_THERMAL_LIMIT_C must be at least BEACHREF_THERMAL_DIM_START_C + 4");
+  display::ThermalLimits thermal;
+  thermal.dim_start_c = CONFIG_BEACHREF_THERMAL_DIM_START_C;
+  thermal.limit_c = CONFIG_BEACHREF_THERMAL_LIMIT_C;
+  thermal.low_c = thermal.limit_c - 3;
+  // SHTC3 sensor task: bring-up (I2C pins from the schematic); until then no
+  // reading arrives and the panel is never dimmed for heat.
+  static fw::EngineHost host(now_ms(), CONFIG_BEACHREF_BRIGHTNESS, thermal);
   host.show_boot_screen("BEACHREF", 4, now_ms());
   display::DeviceStatus device;
   device.wifi = display::WifiState::Connecting;
@@ -172,11 +187,10 @@ extern "C" void app_main(void) {
     ESP_LOGE(kTag, "HUB75 driver failed to start (see log above); halting display");
     return;
   }
-  driver.set_brightness(static_cast<uint8_t>(CONFIG_BEACHREF_BRIGHTNESS));
   static fw::Hub75Canvas canvas(driver, kPanelWidth, kPanelHeight, /*double_buffer=*/true);
   log_memory("after HUB75 start");
 
-  static DisplayTaskArgs display_args{&host, &canvas};
+  static DisplayTaskArgs display_args{&host, &canvas, &driver};
   // Core 1: keep rendering away from Wi-Fi (core 0).
   xTaskCreatePinnedToCore(display_task, "display", 6144, &display_args, 5, nullptr, 1);
 

@@ -69,8 +69,10 @@ pixel; "JSON" shows the engine's `status`, `state` and `summary` output.
 `beachref_sim` reads one JSON request per line on stdin and writes one JSON
 response per line. Commands match the LLM tool contract where they overlap
 (`start_match`, `add_point`, `undo_last_point`, `swap_sides`, `set_sides`,
-`reset_match`); the rest are `set_device`, `boot`, `status`, `state`,
-`summary`, `frame` and `quit`. Full list in [`sim/session.hpp`](sim/session.hpp).
+`reset_match`, `show_climate`); the rest are `set_device`, `set_climate`
+(fake box sensor), `boot`, `status`, `state`, `summary`, `frame`, `http`,
+`admin_config` and `quit`. The LED page has a box-temperature slider: above
+55 °C the simulated panel dims like the real one. Full list in [`sim/session.hpp`](sim/session.hpp).
 
 ```sh
 printf '%s\n' '{"cmd":"add_point","team":"A"}' '{"cmd":"frame"}' | build/simulator/beachref_sim

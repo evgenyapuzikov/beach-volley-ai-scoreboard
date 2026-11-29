@@ -131,6 +131,26 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(m["match"]["teams"]["A"]["name"], "Sharks")
         self.assertEqual(self.c.post("/api/v1/match/reset")[0], 200)
 
+    def test_side_switch_setting(self):
+        self.assertEqual(self.c.post("/api/v1/match/start", {"win_points": 15, "side_switch_interval": 0})[0], 200)
+        _, s = self.c.get("/api/v1/status")
+        self.assertIsNone(s["status"]["points_until_side_switch"])
+        self.c.post("/api/v1/match/start", {"win_points": 15, "side_switch_interval": 7})
+        _, s = self.c.get("/api/v1/status")
+        self.assertEqual(s["status"]["points_until_side_switch"], 7)
+        self.c.post("/api/v1/match/start", {"win_points": 15})  # omitted = auto: 5 for sets to 15
+        _, s = self.c.get("/api/v1/status")
+        self.assertEqual(s["status"]["points_until_side_switch"], 5)
+
+    def test_status_reports_box_climate(self):
+        _, s = self.c.get("/api/v1/status")
+        self.assertIsNone(s["climate"])
+        self.sim.call({"cmd": "set_climate", "temperature_c": 60, "humidity_pct": 25})
+        _, s = self.c.get("/api/v1/status")
+        self.assertEqual(s["climate"]["temperature_c"], 60)
+        self.assertLess(s["climate"]["brightness_scale"], 1)
+        self.assertFalse(s["climate"]["overheated"])
+
     def test_finished_match_goes_to_history_and_players(self):
         self.c.post("/api/v1/match/start", {"team_a_players": ["Kirill"], "team_b_players": ["Olga"]})
         for _ in range(21):

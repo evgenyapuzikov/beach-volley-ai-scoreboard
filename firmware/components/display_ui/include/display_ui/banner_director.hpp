@@ -18,9 +18,9 @@
 
 namespace beachref::display {
 
-enum class BannerKind : uint8_t { SetWon, Switch, Timeout, MatchPoint, SetPoint, Ace, Message };
+enum class BannerKind : uint8_t { SetWon, Switch, Timeout, MatchPoint, SetPoint, Ace, Message, Climate };
 
-const char* banner_text(BannerKind kind);  // "SET WON", "SWITCH", ... ("" for Message)
+const char* banner_text(BannerKind kind);  // "SET WON", "SWITCH", ... ("" for Message/Climate)
 uint32_t banner_duration_ms(BannerKind kind);
 
 struct Banner {
@@ -29,8 +29,14 @@ struct Banner {
   bool both_teams = false;  // set/match point for both teams (cap or no win-by-two)
   uint64_t start_ms = 0;
   uint32_t duration_ms = 0;
-  std::string text;  // BannerKind::Message only
+  std::string text;  // Message: the running line; Climate: first line ("BOX 41C")
+  std::string text2;  // Climate: second line ("RH 30%")
+  int heat = 0;       // Climate: 0 normal, 1 warm (>= 45 C), 2 hot (>= 55 C)
 };
+
+/// What a banner says, as plain text (API "banner" field, logs):
+/// "SWITCH", the message text, or "BOX 41C RH 30%".
+std::string banner_label(const Banner& banner);
 
 class BannerDirector {
  public:
@@ -42,6 +48,14 @@ class BannerDirector {
   /// message.
   void show_message(const std::string& text, uint32_t min_seconds, uint64_t now_ms);
   static constexpr std::size_t kMaxMessageLength = 50;
+
+  /// Static two-line temperature/humidity screen for `seconds` (on request
+  /// only; never part of the scoreboard). Shares the slot of show_message:
+  /// the newer one replaces the other. `valid` false shows dashes.
+  void show_climate(bool valid, double temperature_c, double humidity_pct, uint32_t seconds,
+                    uint64_t now_ms);
+  static constexpr double kWarmC = 45.0;
+  static constexpr double kHotC = 55.0;
 
   /// The banner to show at `now_ms` (game banners first), or nullptr.
   const Banner* current(uint64_t now_ms) const;

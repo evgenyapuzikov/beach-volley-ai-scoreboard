@@ -117,3 +117,5 @@ kbd { background: var(--surface-2); border: 1px solid var(--border); border-radi
   background: #3a1f22; border: 1px solid var(--danger); color: var(--text);
   padding: 10px 12px; border-radius: var(--radius);
 }
+
+.hint { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }

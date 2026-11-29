@@ -60,7 +60,7 @@ TEST(Config, RejectsEmptyTeamNameAndHugeRoster) {
 
 TEST(Config, RejectsNegativeIntervalsAndTimeout) {
   auto c = make_config();
-  c.side_switch_interval = -1;
+  c.side_switch_interval = -2;
   expect_invalid(c);
   c = make_config();
   c.technical_timeout_at = 0;

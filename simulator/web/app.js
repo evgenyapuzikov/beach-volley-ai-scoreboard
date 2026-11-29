@@ -203,7 +203,8 @@ function showStatus(frame) {
     `${s.teams.A} ${s.score.A} : ${s.score.B} ${s.teams.B}`,
     `set ${s.set_number}, sets ${s.sets_won.A}–${s.sets_won.B}`,
     `serving: ${server}`,
-    s.winner ? `winner: ${s.teams[s.winner]}` : `switch in ${s.points_until_side_switch}`,
+    s.winner ? `winner: ${s.teams[s.winner]}`
+      : s.points_until_side_switch == null ? "no side switches" : `switch in ${s.points_until_side_switch}`,
     `left: ${s.teams[s.left_team]}`,
     `screen: ${frame.screen}${frame.banner ? " " + frame.banner : ""}`,
   ];
@@ -245,6 +246,17 @@ function wire() {
   const sendDevice = () => cmd({
     cmd: "set_device", wifi: $("wifi").value, listening: $("listening").checked, error: $("error").checked,
   });
+  const sendClimate = () => {
+    $("tempLabel").textContent = `${$("temp").value} °C`;
+    $("humLabel").textContent = `${$("hum").value} %`;
+    return cmd($("climateOn").checked
+      ? { cmd: "set_climate", temperature_c: Number($("temp").value), humidity_pct: Number($("hum").value) }
+      : { cmd: "set_climate" });
+  };
+  $("climateOn").onchange = sendClimate;
+  $("temp").oninput = sendClimate;
+  $("hum").oninput = sendClimate;
+  $("showClimate").onclick = () => cmd({ cmd: "show_climate" });
   $("wifi").onchange = sendDevice;
   $("listening").onchange = sendDevice;
   $("error").onchange = sendDevice;
@@ -263,6 +275,7 @@ function wire() {
       point_cap: Number(f.get("point_cap")), deciding_set_point_cap: Number(f.get("deciding_set_point_cap")),
       first_server_team: f.get("first_server_team"), win_by_two: f.get("win_by_two") === "on",
       auto_swap_sides: f.get("auto_swap_sides") === "on",
+      ...(f.get("side_switch_interval") === "" ? {} : { side_switch_interval: Number(f.get("side_switch_interval")) }),
     });
     if (res.ok) refreshTeams();
   };

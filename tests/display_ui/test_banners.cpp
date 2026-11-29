@@ -219,3 +219,38 @@ TEST(Banners, MissedUpdatesUseLatestPointOnly) {
   r.sync();
   EXPECT_EQ(r.at(0), nullptr);
 }
+
+// ---- Climate screen (show_climate) ---------------------------------------------------
+
+TEST(ClimateBanner, ShowsRoundedReadingWithHeatLevel) {
+  BannerDirector d;
+  d.show_climate(true, 41.4, 30.6, 8, 1000);
+  const Banner* b = d.current(1000);
+  ASSERT_NE(b, nullptr);
+  EXPECT_EQ(b->kind, BannerKind::Climate);
+  EXPECT_EQ(b->text, "BOX 41C");
+  EXPECT_EQ(b->text2, "RH 31%");
+  EXPECT_EQ(b->heat, 0);
+  EXPECT_EQ(banner_label(*b), "BOX 41C RH 31%");
+  EXPECT_NE(d.current(8999), nullptr);
+  EXPECT_EQ(d.current(9000), nullptr);  // 8 s, then back to the scoreboard
+  d.show_climate(true, 47, 20, 8, 0);
+  EXPECT_EQ(d.current(0)->heat, 1);
+  d.show_climate(true, 58, 20, 8, 0);
+  EXPECT_EQ(d.current(0)->heat, 2);
+}
+
+TEST(ClimateBanner, NoSensorShowsDashes) {
+  BannerDirector d;
+  d.show_climate(false, 0, 0, 8, 0);
+  EXPECT_EQ(banner_label(*d.current(0)), "BOX --C RH --%");
+}
+
+TEST(ClimateBanner, ReplacesARunningMessageAndViceVersa) {
+  BannerDirector d;
+  d.show_message("HELLO", 5, 0);
+  d.show_climate(true, 30, 40, 8, 100);
+  EXPECT_EQ(d.current(200)->kind, BannerKind::Climate);
+  d.show_message("BYE", 5, 300);
+  EXPECT_EQ(d.current(400)->kind, BannerKind::Message);
+}

@@ -124,7 +124,8 @@ std::string MatchEngine::to_json() const {
   write_team_pair(w, "server_index", state_.server_index[0], state_.server_index[1]);
   w.kv("left_team", to_string(left_team_));
   w.kv("side_switch_interval", side_switch_interval(state_.current_set));
-  w.kv("points_until_side_switch", points_until_side_switch());
+  w.key("points_until_side_switch");
+  if (points_until_side_switch() < 0) w.null(); else w.value(points_until_side_switch());
   write_milestones(w, state_.milestones);
   w.kv("total_points", static_cast<unsigned>(state_.total_points));
   w.kv("can_undo", can_undo());
@@ -143,7 +144,8 @@ std::string MatchEngine::status_json() const {
   write_team_pair(w, "score", score(Team::A), score(Team::B));
   write_team_pair(w, "sets_won", sets_won(Team::A), sets_won(Team::B));
   write_serving(w, *this);
-  w.kv("points_until_side_switch", points_until_side_switch());
+  w.key("points_until_side_switch");
+  if (points_until_side_switch() < 0) w.null(); else w.value(points_until_side_switch());
   w.kv("left_team", to_string(left_team_));
   write_team_list(w, "set_point", state_.milestones.set_point);
   write_team_list(w, "match_point", state_.milestones.match_point);

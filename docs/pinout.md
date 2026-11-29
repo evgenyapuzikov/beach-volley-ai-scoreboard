@@ -6,12 +6,14 @@ source; the firmware uses exactly these values
 
 | Key | Source |
 |---|---|
+| WS-BSP | Waveshare's own ESP-IDF board support, [`example/idf_v5.5.2/components/bsp/esp32_s3_matrix/include/bsp/config.h`](https://github.com/waveshareteam/ESP32-S3-RGB-Matrix/blob/main/example/idf_v5.5.2/components/bsp/esp32_s3_matrix/include/bsp/config.h) and the example's [`sdkconfig.defaults`](https://github.com/waveshareteam/ESP32-S3-RGB-Matrix/blob/main/example/idf_v5.5.2/sdkconfig.defaults) (HUB75). **Primary source.** |
+| WS-SCH | Waveshare [schematic](https://github.com/waveshareteam/ESP32-S3-RGB-Matrix/blob/main/hardware/schematics/ESP32-S3-RGB-Matrix-Schematics.pdf) (one page; for cross-checks) |
 | WS-TUT | Waveshare, [ESP32 LED Matrix Tutorial](https://docs.waveshare.com/ESP32-Peripheral-Tutorials/Display/LED-Matrix), §4.2 "Confirm the Pins" ("fixed ESP32-S3 GPIOs" of this board) |
 | XZ | [xiaozhi-esp32 `boards/waveshare/esp32-s3-rgb-matrix/config.h`](https://github.com/78/xiaozhi-esp32/blob/main/main/boards/waveshare/esp32-s3-rgb-matrix/config.h) (third-party project with official board support) |
 | WS-ARD | Waveshare, [ESP32-S3-RGB-Matrix Working with Arduino](https://docs.waveshare.com/ESP32-S3-RGB-Matrix/Arduino), example 08 |
 | WS-PROD | Waveshare [product page](https://www.waveshare.com/esp32-s3-rgb-matrix.htm) |
 
-## HUB75 (WS-TUT and XZ agree on every signal)
+## HUB75 (WS-BSP, WS-TUT and XZ agree on every signal)
 
 | Signal | GPIO | | Signal | GPIO |
 |---|---|---|---|---|
@@ -27,7 +29,7 @@ source; the firmware uses exactly these values
 The LYSONLED P5 module is 64×32 at 1/8 scan, so only A–D address rows are
 used; the driver is configured with `e = -1` (E stays wired on the board).
 
-## Audio (XZ only, re-check against the schematic in Phase 4C)
+## Audio (WS-BSP and XZ agree; re-check against WS-SCH in Phase 4C)
 
 | Signal | GPIO |
 |---|---|
@@ -42,19 +44,34 @@ used; the driver is configured with `e = -1` (E stays wired on the board).
 ES8311 and ES7210 use their drivers' default I2C addresses (XZ); the numeric
 values are not stated in the sources.
 
-## I2C (XZ, confirmed by WS-ARD)
+## I2C (WS-BSP, XZ, WS-ARD)
 
 | Signal | GPIO |
 |---|---|
 | SDA | 47 |
 | SCL | 48 |
 
+Devices on this bus (WS-SCH, WS-BSP examples): **SHTC3** temperature/humidity,
+**PCF85063** RTC, **QMI8658** IMU, and the ES7210 / ES8311 audio codecs.
+Addresses are not written out in Waveshare's code (they come from the driver
+headers); the datasheet values SHTC3 0x70, PCF85063A 0x51, QMI8658 0x6B are
+to be confirmed with an I2C scan at bring-up. Waveshare's SHTC3 example uses
+40 kHz and a 10 ms clock-stretch wait.
+
+## Buttons and TF card (WS-BSP; not used by the firmware yet)
+
+| Signal | GPIO |
+|---|---|
+| BOOT button (usable as a user button) | 0 |
+| TF card CLK (SDMMC, 1-bit) | 1 |
+| TF card CMD | 44 |
+| TF card D0 | 17 |
+
 ## Not published in these sources (deliberately not used)
 
-- **BOOT / RST buttons:** present (WS-PROD), GPIO not stated. Firmware does not
-  read buttons until the schematic confirms the pin.
-- **TF card** (MMC mode only per Waveshare), **QMI8658** IMU, **SHTC3**,
-  **PCF85063** RTC: pins not stated.
+- **RST** button: reset line, not a GPIO.
+- **SHTC3 / RTC / IMU interrupt lines** (`RTC_INT`, `IMU_INT` on WS-SCH):
+  GPIOs not confirmed; the firmware polls instead.
 - **USB-C:** WS-PROD mentions a dual power supply design and a USB-C port for
   power, flashing and debugging; whether a second port is power-only is unverified.
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "engine_host.hpp"
 
+#include <cstdio>
+
 #include "esp_timer.h"
 
 namespace beachref::fw {
@@ -10,7 +12,8 @@ uint64_t now_ms() { return static_cast<uint64_t>(esp_timer_get_time() / 1000); }
 std::string status_name(Status st) { return st == Status::Ok ? std::string() : std::string(to_string(st)); }
 }  // namespace
 
-EngineHost::EngineHost(uint64_t now_ms) {
+EngineHost::EngineHost(uint64_t now_ms, int max_brightness, const display::ThermalLimits& limits)
+    : max_brightness_(max_brightness), thermal_(limits) {
   MatchConfig cfg;  // defaults: 21 points, best of 1, Team 1 vs Team 2
   engine_.start_match(cfg, now_ms);
 }
@@ -30,6 +33,8 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
     if (real && r.ok && name == "add_point" && engine_.milestones().match_won)
       players_.record_match(engine_, now_ms);
     if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms);
+    if (r.show_climate)
+      banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms);
     banners_.update(display::make_display_model(engine_, device_), now_ms);
     json = r.json;
     ok = r.ok;
@@ -45,6 +50,7 @@ Snapshot EngineHost::snapshot(uint64_t now_ms) {
   s.model = display::make_display_model(engine_, device_);
   banners_.update(s.model, now_ms);
   s.banners = banners_;
+  s.brightness = display::effective_brightness(brightness_pct_, thermal_.scale(), max_brightness_);
   s.boot_screen = now_ms < boot_until_ms_;
   if (s.boot_screen) {
     s.boot_text = boot_text_;
@@ -63,6 +69,32 @@ void EngineHost::show_boot_screen(const std::string& text, uint32_t seconds, uin
 void EngineHost::set_device_status(const display::DeviceStatus& status) {
   std::lock_guard<std::mutex> lock(mu_);
   device_ = status;
+  user_error_ = status.error;
+  device_.error = user_error_ || thermal_.overheated();
+}
+
+void EngineHost::set_climate(const voice::ClimateReading& reading) {
+  std::lock_guard<std::mutex> lock(mu_);
+  climate_ = reading;
+  if (reading.valid) thermal_.update(reading.temperature_c);
+  dispatcher_.set_climate(reading);
+  device_.error = user_error_ || thermal_.overheated();  // red status pixel when too hot
+}
+
+void EngineHost::set_brightness(int percent) {
+  std::lock_guard<std::mutex> lock(mu_);
+  brightness_pct_ = percent;
+}
+
+std::string EngineHost::climate_json() {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (!climate_.valid) return "null";
+  char buf[160];
+  std::snprintf(buf, sizeof buf,
+                R"({"temperature_c":%.1f,"humidity_pct":%.1f,"brightness_scale":%.2f,"overheated":%s})",
+                climate_.temperature_c, climate_.humidity_pct, thermal_.scale(),
+                thermal_.overheated() ? "true" : "false");
+  return buf;
 }
 
 void EngineHost::set_wifi_state(display::WifiState state) {
@@ -111,7 +143,7 @@ void EngineHost::display_state(std::string* screen, std::string* banner) {
     *screen = "match_over";
   } else if (const display::Banner* b = banners_.current(t)) {
     *screen = "banner";
-    *banner = b->kind == display::BannerKind::Message ? b->text : display::banner_text(b->kind);
+    *banner = display::banner_label(*b);
   } else {
     *screen = "scoreboard";
   }

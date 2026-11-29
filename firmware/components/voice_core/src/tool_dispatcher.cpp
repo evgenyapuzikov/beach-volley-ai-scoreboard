@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "voice_core/tool_dispatcher.hpp"
 
+#include <cmath>
 #include <initializer_list>
 #include <utility>
 
@@ -14,7 +15,8 @@ using json::JsonWriter;
 const std::vector<std::string>& ToolDispatcher::tool_names() {
   static const std::vector<std::string> kNames = {
       "start_match", "add_point",   "undo_last_point", "query_status",
-      "swap_sides",  "set_sides",   "reset_match",     "show_text"};
+      "swap_sides",  "set_sides",   "reset_match",     "show_text",
+      "show_climate"};
   return kNames;
 }
 
@@ -200,6 +202,14 @@ std::string ToolDispatcher::sanitize_text(const std::string& text) {
   return out;
 }
 
+std::string ToolDispatcher::climate_announcement(const ClimateReading& c) {
+  if (!c.valid) return "The temperature sensor is not available.";
+  const long t = std::lround(c.temperature_c);
+  const long h = std::lround(c.humidity_pct);
+  return "Inside the scoreboard box it is " + std::to_string(t) + " degrees Celsius and " +
+         std::to_string(h) + " percent humidity. The air on court is cooler than that.";
+}
+
 ToolResult ToolDispatcher::call(const std::string& name, const std::string& args_json,
                                 uint64_t now_ms) {
   JsonValue args;
@@ -271,6 +281,9 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     if (!ok) return failure(name, "start_match: a parameter has the wrong type");
     if (!parse_team(first, &cfg.first_server))
       return failure(name, "\"first_server_team\" must be \"A\" or \"B\"");
+    // Contract: omit for the standard rule; 0 = no switches; N = every N points.
+    if (args.get("side_switch_interval") && (cfg.side_switch_interval < 0 || cfg.side_switch_interval > 255))
+      return failure(name, "\"side_switch_interval\" must be 0 (no side switches) or 1..255; omit it for the standard rule");
     if (!color_a.empty() && !parse_color(color_a, &cfg.team_a.color_rgb))
       return failure(name, "\"team_a_color\" must look like #RRGGBB");
     if (!color_b.empty() && !parse_color(color_b, &cfg.team_b.color_rgb))
@@ -294,6 +307,25 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     JsonWriter w;
     w.begin_object().kv("ok", true).kv("tool", name).kv("shown", clean);
     w.kv("truncated", clean.size() == kMaxTextLength && text.size() > kMaxTextLength);
+    w.end_object();
+    r.ok = true;
+    r.json = std::move(w).str();
+    return r;
+  } else if (name == "show_climate") {
+    r.show_climate = true;
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("tool", name);
+    w.key("climate");
+    if (climate_.valid) {
+      w.begin_object();
+      w.kv("temperature_c", std::round(climate_.temperature_c * 10) / 10);
+      w.kv("humidity_pct", std::round(climate_.humidity_pct * 10) / 10);
+      w.kv("where", "inside the sealed scoreboard box");
+      w.end_object();
+    } else {
+      w.null();
+    }
+    w.kv("announcement", climate_announcement(climate_));
     w.end_object();
     r.ok = true;
     r.json = std::move(w).str();

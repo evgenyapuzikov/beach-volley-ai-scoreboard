@@ -87,6 +87,10 @@ struct FakeMatch : MatchBackend {
     return true;
   }
   void set_commentary(const std::string& level) override { commentary = level; }
+  int brightness = -1;
+  std::string climate = "null";
+  void set_brightness(int percent) override { brightness = percent; }
+  std::string climate_json() override { return climate; }
 };
 
 struct FakeNetwork : Network {
@@ -405,4 +409,22 @@ TEST_F(AdminCoreTest, GarminTotals) {
   EXPECT_EQ(err(req("GET", "/garmin-score?home=5&away=0")), "watch 5-0 does not follow board 1-0");
   EXPECT_EQ(err(req("GET", "/garmin-score?home=x&away=0")), "home/away totals must be integers");
   EXPECT_EQ(err(req("GET", "/garmin-score?foo=1")), "unrecognized payload (see docs/garmin_payload.md)");
+}
+
+TEST_F(AdminCoreTest, BrightnessSettingReachesTheBoard) {
+  EXPECT_EQ(match.brightness, 100);  // day value applied at start
+  ASSERT_EQ(req("PUT", "/api/v1/settings", R"({"brightness_sunset":35,"brightness_mode":"sunset"})").status, 200);
+  EXPECT_EQ(match.brightness, 35);
+  ASSERT_EQ(req("PUT", "/api/v1/settings", R"({"brightness_mode":"day","brightness_day":80})").status, 200);
+  EXPECT_EQ(match.brightness, 80);
+  match.brightness = -1;
+  AdminCore reloaded(ports);  // persisted setting applied again after a restart
+  EXPECT_EQ(match.brightness, 80);
+}
+
+TEST_F(AdminCoreTest, StatusCarriesClimate) {
+  EXPECT_TRUE(parse(req("GET", "/api/v1/status")).get("climate")->is(JsonValue::Type::Null));
+  match.climate = R"({"temperature_c":58.5,"humidity_pct":20,"brightness_scale":0.62,"overheated":false})";
+  const JsonValue s = parse(req("GET", "/api/v1/status"));
+  EXPECT_EQ(s.get("climate")->get("temperature_c")->text, "58.5");
 }

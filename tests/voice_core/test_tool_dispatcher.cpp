@@ -140,6 +140,18 @@ TEST(ToolDispatcher, StartMatchWithContractParameters) {
   EXPECT_TRUE(contains(res.json, R"("announcement":"Sharks 0, Gulls 0. Olga (Gulls) to serve.")"));
 }
 
+TEST(ToolDispatcher, StartMatchSideSwitchSetting) {
+  Rig r;
+  ASSERT_TRUE(r.call("start_match", R"({"win_points":15,"side_switch_interval":0})").ok);
+  EXPECT_EQ(r.engine.config().side_switch_interval, MatchConfig::kNoSideSwitches);
+  for (int i = 0; i < 5; ++i) EXPECT_FALSE(contains(r.call("add_point", R"({"team":"A"})").json, "Switch sides"));
+  ASSERT_TRUE(r.call("start_match", R"({"win_points":15,"side_switch_interval":7})").ok);
+  EXPECT_EQ(r.engine.config().side_switch_interval, 7);
+  ASSERT_TRUE(r.call("start_match", R"({"win_points":15})").ok);
+  EXPECT_EQ(r.engine.config().side_switch_interval, MatchConfig::kSideSwitchAuto);
+  EXPECT_FALSE(r.call("start_match", R"({"side_switch_interval":-1})").ok);  // auto = omit it
+}
+
 TEST(ToolDispatcher, DefaultsWhenStartMatchHasNoArguments) {
   Rig r(make_config({"X"}, {"Y"}, 15, 3));
   ASSERT_TRUE(r.call("start_match").ok);
@@ -236,4 +248,26 @@ TEST(Announcement, BestOfOneMatchWonGivesFinalScore) {
 TEST(Announcement, NoPlayerNamesUsesTeam) {
   MatchEngine e = make_engine(make_config({}, {}));
   EXPECT_TRUE(contains(ToolDispatcher::announcement(e), "Team 1 to serve."));
+}
+
+TEST(ToolDispatcher, ShowClimate) {
+  Rig r;
+  ToolResult res = r.call("show_climate");
+  ASSERT_TRUE(res.ok);
+  EXPECT_TRUE(res.show_climate);
+  EXPECT_TRUE(contains(res.json, R"("climate":null)"));
+  EXPECT_TRUE(contains(res.json, "The temperature sensor is not available."));
+
+  voice::ClimateReading c;
+  c.valid = true;
+  c.temperature_c = 41.26;
+  c.humidity_pct = 29.5;
+  r.dispatcher.set_climate(c);
+  res = r.call("show_climate");
+  EXPECT_TRUE(contains(res.json, R"("temperature_c":41.3)")) << res.json;
+  EXPECT_TRUE(contains(res.json, "inside the sealed scoreboard box"));
+  EXPECT_TRUE(contains(res.json,
+                       "Inside the scoreboard box it is 41 degrees Celsius and 30 percent humidity. "
+                       "The air on court is cooler than that."));
+  EXPECT_FALSE(res.engine_changed);
 }

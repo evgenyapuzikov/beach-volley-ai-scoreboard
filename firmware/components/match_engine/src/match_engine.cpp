@@ -75,8 +75,8 @@ bool MatchEngine::validate_config(const MatchConfig& c, std::string* error) {
   if (c.best_of_sets > 1 && c.deciding_set_point_cap != 0 &&
       (c.deciding_set_point_cap <= c.deciding_set_points || c.deciding_set_point_cap > 255))
     return fail("deciding_set_point_cap must be 0 (none) or greater than deciding_set_points (max 255)");
-  if (c.side_switch_interval < 0 || c.side_switch_interval > 255)
-    return fail("side_switch_interval must be 0 (auto) or 1..255");
+  if (c.side_switch_interval < MatchConfig::kSideSwitchAuto || c.side_switch_interval > 255)
+    return fail("side_switch_interval must be 0 (no switches) or 1..255 (omit for auto)");
   if (c.technical_timeout_at < 1) return fail("technical_timeout_at must be >= 1");
   if (c.team_a.name.empty() || c.team_b.name.empty()) return fail("team names must not be empty");
   if (c.team_a.players.size() > static_cast<size_t>(kMaxPlayersPerTeam) ||
@@ -273,7 +273,8 @@ Milestones MatchEngine::compute_milestones(bool side_out, PointReason reason) co
   const int total = a + b;
   const int target = set_target(state_.current_set);
 
-  m.side_switch_due = total > 0 && total % side_switch_interval(state_.current_set) == 0;
+  const int interval = side_switch_interval(state_.current_set);
+  m.side_switch_due = interval > 0 && total > 0 && total % interval == 0;
   m.technical_timeout_due = config_.technical_timeout_enabled &&
                             target >= config_.technical_timeout_at &&
                             total == config_.technical_timeout_at;
@@ -332,13 +333,14 @@ int MatchEngine::set_cap(int set_index) const {
 }
 
 int MatchEngine::side_switch_interval(int set_index) const {
-  if (config_.side_switch_interval > 0) return config_.side_switch_interval;
+  if (config_.side_switch_interval != MatchConfig::kSideSwitchAuto) return config_.side_switch_interval;
   return set_target(set_index) >= 21 ? 7 : 5;
 }
 
 int MatchEngine::points_until_side_switch() const {
-  const auto& sc = state_.sets[state_.current_set].score;
   const int interval = side_switch_interval(state_.current_set);
+  if (interval <= 0) return -1;  // no side switches in this match
+  const auto& sc = state_.sets[state_.current_set].score;
   return interval - (sc[0] + sc[1]) % interval;
 }
 

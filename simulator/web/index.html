@@ -89,6 +89,7 @@
               </label>
               <label>Point cap (0 = none) <input name="point_cap" type="number" min="0" max="255" value="0"></label>
               <label>Deciding set cap <input name="deciding_set_point_cap" type="number" min="0" max="255" value="0"></label>
+              <label>Switch sides <select name="side_switch_interval"><option value="">auto (7 / 5)</option><option value="0">never</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>10</option></select></label>
               <label>First server
                 <select name="first_server_team"><option value="A">Team A</option><option value="B">Team B</option></select>
               </label>
@@ -113,6 +114,15 @@
           <label class="check"><input type="checkbox" id="listening"> Listening</label>
           <label class="check"><input type="checkbox" id="error"> Error</label>
         </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="climateOn"> Box sensor</label>
+          <label class="inline"><span id="tempLabel">40 °C</span>
+            <input id="temp" type="range" min="10" max="75" value="40" aria-label="Box temperature"></label>
+          <label class="inline"><span id="humLabel">30 %</span>
+            <input id="hum" type="range" min="0" max="100" value="30" aria-label="Box humidity"></label>
+          <button id="showClimate" title="show_climate tool">Show</button>
+        </div>
+        <p class="hint">Box temperature dims the panel above 55 °C (10 % at 65 °C).</p>
         <div class="row">
           <input id="bootText" value="beachref.local 192.168.4.1" aria-label="Boot text">
           <button id="boot" title="Show boot screen (B)">Boot screen</button>

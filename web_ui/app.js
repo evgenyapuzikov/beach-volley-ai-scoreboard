@@ -91,7 +91,8 @@ function showStatus(s) {
   $("setsA").textContent = multi ? `sets ${s.sets_won.A}` : "";
   $("setsB").textContent = multi ? `sets ${s.sets_won.B}` : "";
   $("setNo").textContent = `Set ${s.set_number}`;
-  $("clockInfo").textContent = s.winner ? "final" : `switch in ${s.points_until_side_switch}`;
+  $("clockInfo").textContent = s.winner ? "final"
+    : s.points_until_side_switch == null ? "no switches" : `switch in ${s.points_until_side_switch}`;
   const team = s.teams[s.serving.team];
   $("serving").textContent = s.winner
     ? `${s.teams[s.winner]} win the match`
@@ -109,6 +110,18 @@ function showStatus(s) {
       document.documentElement.style.setProperty("--b", r.match.teams.B.color);
     });
   }
+}
+
+// Box climate (SHTC3 inside the enclosure, so hotter than the air on court).
+async function loadClimate() {
+  const r = await tryApi("GET", "/status");
+  const c = r && r.climate;
+  const el = $("climate");
+  el.hidden = !c;
+  if (!c) return;
+  const dim = c.brightness_scale < 0.99 ? ` · panel dimmed to ${Math.round(c.brightness_scale * 100)} %` : "";
+  el.textContent = `Inside the box ${Math.round(c.temperature_c)} °C · ${Math.round(c.humidity_pct)} % RH${dim}`;
+  el.classList.toggle("hot", c.overheated || c.brightness_scale < 0.99);
 }
 
 function connect() {
@@ -261,6 +274,8 @@ function wire() {
       first_server_team: f.get("first_server_team"),
       win_by_two: f.get("win_by_two") === "on", auto_swap_sides: f.get("auto_swap_sides") === "on",
     };
+    // "" = auto (7 for sets to 21, 5 for sets to 15); 0 = never; N = every N points.
+    if (f.get("side_switch_interval") !== "") body.side_switch_interval = +f.get("side_switch_interval");
     if (await act("start", body)) {
       e.target.closest("details").open = false;
       toast("Match started");
@@ -338,6 +353,8 @@ async function checkPin() {
 
 wire();
 connect();
+loadClimate();
+setInterval(loadClimate, 30000);
 checkPin();
 // Deep links: /admin/#settings, #players, #history.
 const start = location.hash.slice(1);

@@ -57,7 +57,7 @@ STATIC_FILES = {
 ALLOWED_COMMANDS = {
     "start_match", "add_point", "undo_last_point", "swap_sides", "set_sides",
     "reset_match", "set_device", "boot", "status", "state", "summary", "frame",
-    "query_status", "show_text", "tool", "set_commentary",
+    "query_status", "show_text", "tool", "set_commentary", "set_climate", "show_climate",
 }
 MAX_BODY = 16 * 1024
 STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change

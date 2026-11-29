@@ -50,10 +50,15 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 
 ## Status & live updates
 
-- `GET /status` → `{status, screen, banner}`. `status` is the engine's
+- `GET /status` → `{status, screen, banner, climate}`. `status` is the engine's
   `query_status` JSON (teams, score, sets, serving player, points until
-  switch, `left_team`, set/match point, winner); `screen` / `banner` say what
-  the LED panel shows.
+  switch (`null` when the match has no side switches), `left_team`, set/match
+  point, winner); `screen` / `banner` say what the LED panel shows.
+  `climate` is `null` without a sensor reading, else
+  `{temperature_c, humidity_pct, brightness_scale, overheated}` (box
+  temperature: inside the enclosure, hotter than the air).
+- `PUT /settings` brightness (`brightness_day`, `brightness_sunset`,
+  `brightness_mode`) goes to the panel at once; overheat dimming applies on top.
 - `GET /events` → Server-Sent Events, `data: {"status": {...}}` whenever the
   status changes.
 - `GET /options` → `{personas, languages, commentary, providers, brightness_modes}`.
@@ -66,7 +71,7 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
 
 | Request | Tool | Body |
 |---|---|---|
-| `POST /match/start` | `start_match` | tool parameters (+ `team_a_color`/`team_b_color` `#RRGGBB`) |
+| `POST /match/start` | `start_match` | tool parameters (+ `team_a_color`/`team_b_color` `#RRGGBB`); `side_switch_interval`: omit = standard (7 / 5), `0` = no side switches (`points_until_side_switch` is then `null`), `N` = every N points |
 | `POST /match/point` | `add_point` | `{team, reason?}` |
 | `POST /match/undo` | `undo_last_point` | — (409 if nothing to undo) |
 | `POST /match/swap` | `swap_sides` | — |

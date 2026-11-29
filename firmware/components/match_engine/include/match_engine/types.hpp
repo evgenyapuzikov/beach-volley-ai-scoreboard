@@ -70,9 +70,13 @@ struct MatchConfig {
   int point_cap = 0;
   /// Same for the deciding set (its target is deciding_set_points); 0 = no cap.
   int deciding_set_point_cap = 0;
-  /// Total points between court switches. 0 = auto: 7 for sets played to
-  /// >= 21 points, otherwise 5 (FIVB beach rules).
-  int side_switch_interval = 0;
+  /// Total points between court switches: kSideSwitchAuto (default) = 7
+  /// for sets played to >= 21 points, otherwise 5 (FIVB beach rules);
+  /// kNoSideSwitches (0) = the teams never switch; 1..255 = every N points,
+  /// in every set.
+  static constexpr int kSideSwitchAuto = -1;
+  static constexpr int kNoSideSwitches = 0;
+  int side_switch_interval = kSideSwitchAuto;
   /// Swap the board orientation automatically on the point that makes a
   /// side switch due (undone together with that point).
   bool auto_swap_sides = true;
