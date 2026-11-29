@@ -28,7 +28,8 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
    - Never commit Wi-Fi credentials, LLM API keys, or admin PINs to the repository.
    - On-device secrets are configured exclusively via the web admin portal and stored in encrypted ESP32 NVS. Commit only `*.example.*` templates.
 4. **Power & Sunlight Efficiency:**
-   - Keep the 64×32 LED background **pure black (`#000000`)** and light only digits/indicators (~15% active pixels) to keep powerbank draw around 1.5–2.5 A while maximizing outdoor contrast.
+   - Keep the 64×32 LED background **pure black (`#000000`)** and light only digits/indicators to keep powerbank draw around 1.5–2.5 A (5 V / 3 A source; avoids brown-outs, extends battery life, limits heat in the sealed enclosure) while maximizing outdoor contrast.
+   - Enforced budget (`tests/display_ui/test_power_budget.cpp`): scoreboard frames for all scores 0-0..30-30 light **≤ 25 % of pixels on average and ≤ 37 % worst case**. The spec-size bold digits (22–26 px, 3–4 px strokes) cannot reach the earlier ~15 % target; their estimated panel current (~1.0 A avg / ~1.4 A worst, colour-weighted from 8.2 A full white) is within the draw target. Re-baseline against measured current once hardware arrives.
 5. **ESP32-S3 Memory Discipline:**
    - Keep HUB75 DMA framebuffers in **Octal PSRAM** (`-DSPIRAM_DMA_BUFFER`) so internal SRAM remains available for TLS/WebSockets, audio AEC, and wake-word detection.
 
