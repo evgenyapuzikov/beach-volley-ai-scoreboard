@@ -84,7 +84,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel
-          -DBEACHREF_BUILD_TESTS=OFF -DBEACHREF_WARNINGS_AS_ERRORS=ON
+          -DBEACHREF_BUILD_TESTS=OFF -DBEACHREF_BUILD_SIMULATOR=OFF -DBEACHREF_WARNINGS_AS_ERRORS=ON
           -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti"
       - name: Build
         run: cmake --build build --parallel

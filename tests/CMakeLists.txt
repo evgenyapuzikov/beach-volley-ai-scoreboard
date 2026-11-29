@@ -50,3 +50,23 @@ target_compile_definitions(display_ui_tests PRIVATE
 include(GoogleTest)
 gtest_discover_tests(match_engine_tests DISCOVERY_TIMEOUT 60)
 gtest_discover_tests(display_ui_tests DISCOVERY_TIMEOUT 60)
+
+if(BEACHREF_BUILD_SIMULATOR)
+  add_executable(simulator_tests simulator/test_session.cpp)
+  target_link_libraries(simulator_tests PRIVATE beachref_sim_core GTest::gtest_main)
+  target_include_directories(simulator_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  gtest_discover_tests(simulator_tests DISCOVERY_TIMEOUT 60)
+
+  # End-to-end: the real beachref_sim binary and the Python HTTP server.
+  find_package(Python3 3.8 COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME simulator_python
+             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_simulator
+             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/simulator/tests)
+    set_tests_properties(simulator_python PROPERTIES
+      ENVIRONMENT "BEACHREF_SIM=$<TARGET_FILE:beachref_sim>"
+      TIMEOUT 120)
+  else()
+    message(STATUS "Python 3 not found: skipping simulator end-to-end tests")
+  endif()
+endif()

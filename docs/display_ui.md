@@ -33,17 +33,19 @@ active banner, else the scoreboard; the status pixel is drawn on every screen.
 x: 0          25 26     37 38         63
    ┌────────────┬─────────┬────────────┐ y=0   status pixel at (63,0)
    │  ##  ####  │         │ ####  #### │ y=2   12×24 digits, 3 px strokes,
-   │   #     #  │  1-0    │    #  #  # │       2 px gap, team colours
-   │   #  ####  │ (3×5)   │ ####  #### │       single digits centred
+   │   #     #  │         │    #  #  # │       2 px gap, team colours
+   │   #  ####  │         │ ####  #### │       single digits centred
    │   #  #     │         │ #        # │
    │  ### ####  │         │ ####  #### │ y=25
-   │            │         │ ▀▀▀▀▀▀▀▀▀▀ │ y=28–29 serve bar (16×2) under server
-   └────────────┴─────────┴────────────┘ y=31
+   │            │   1-0   │ ▀▀▀▀▀▀▀▀▀▀ │ y=26–30 set score (3×5), centre;
+   └────────────┴─────────┴────────────┘ y=31  y=28–29 serve bar (16×2) under server
 ```
 
 - 24 px digits = **12 cm** tall (CLAUDE.md: 12–14 cm / 22–26 px for 8 m).
 - The left team is `engine.left_team()`, so `swap_sides` mirrors the board.
-- The set score is shown only for best-of-3/5; numbers in team colours.
+- The set score is shown only for best-of-3/5, numbers in team colours, at the
+  bottom centre. Level with the digits it would touch a two-digit left score
+  (no room for a gap in the 12 px centre column).
 - Scores ≥ 100 fall back to the 5×14 font inside the same area.
 - Background is always pure black.
 

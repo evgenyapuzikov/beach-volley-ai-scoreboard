@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BeachRef Simulator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>BeachRef <span>64×32 simulator</span></h1>
+    <div class="conn" id="conn" title="Connection to the simulator server">connecting…</div>
+  </header>
+
+  <main class="layout">
+    <section class="stage" aria-label="LED panel">
+      <div class="modebar" role="tablist" aria-label="View mode">
+        <button role="tab" data-mode="fit" class="active" title="Fit to window (M)">Fit</button>
+        <button role="tab" data-mode="physical" title="Life size, 320 × 160 mm (M)">1:1 size</button>
+        <button role="tab" data-mode="distance" title="As seen from 8 m (M)">Seen from 8 m</button>
+        <label class="bright">Brightness
+          <input type="range" id="brightness" min="20" max="100" value="100">
+        </label>
+      </div>
+
+      <div class="panel-wrap" id="panelWrap">
+        <canvas id="panel" width="640" height="320" aria-label="Simulated LED panel"></canvas>
+      </div>
+      <p class="panel-caption" id="caption">320 × 160 mm · 5 mm pitch</p>
+
+      <div class="calib" id="calib" hidden>
+        <p>Hold a bank card (85.6 × 54 mm) against the screen and drag the slider until the outline matches it exactly.</p>
+        <div class="card-outline" id="cardOutline"></div>
+        <label>Screen scale
+          <input type="range" id="pxPerMm" min="2" max="10" step="0.01">
+          <output id="pxPerMmOut"></output>
+        </label>
+        <label id="distanceRow">Your distance from the screen
+          <input type="number" id="viewDistance" min="20" max="300" value="60"> cm
+        </label>
+      </div>
+
+      <div class="readout" id="readout" aria-live="polite">—</div>
+    </section>
+
+    <aside class="controls">
+      <section class="card">
+        <h2>Score</h2>
+        <div class="teams">
+          <button class="team-btn" id="pointA" title="Point (1, Shift+1 = ace)">
+            <span class="swatch" id="swatchA"></span><span id="nameA">Team 1</span><b>+1</b>
+          </button>
+          <button class="team-btn" id="pointB" title="Point (2, Shift+2 = ace)">
+            <span class="swatch" id="swatchB"></span><span id="nameB">Team 2</span><b>+1</b>
+          </button>
+        </div>
+        <label class="inline">Reason
+          <select id="reason">
+            <option value="normal">normal</option>
+            <option value="ace">ace</option>
+            <option value="block">block</option>
+            <option value="out">out</option>
+            <option value="net">net</option>
+          </select>
+        </label>
+        <div class="row">
+          <button id="undo" title="Undo last point (Z)">Undo</button>
+          <button id="swap" title="Swap sides (S)">Swap sides</button>
+          <button id="reset" title="Reset to 0-0 (R)">Reset</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <details>
+          <summary><h2>New match</h2></summary>
+          <form id="matchForm" class="form">
+            <div class="grid2">
+              <label>Team A name <input name="team_a_name" value="Team 1" maxlength="24"></label>
+              <label>Colour <input name="team_a_color" type="color" value="#00a0ff"></label>
+              <label>Team A players <input name="team_a_players" placeholder="Anna, Alex"></label>
+              <span></span>
+              <label>Team B name <input name="team_b_name" value="Team 2" maxlength="24"></label>
+              <label>Colour <input name="team_b_color" type="color" value="#ff2020"></label>
+              <label>Team B players <input name="team_b_players" placeholder="Boris, Bea"></label>
+              <span></span>
+              <label>Points to win <input name="win_points" type="number" min="1" max="255" value="21"></label>
+              <label>Best of
+                <select name="best_of_sets"><option>1</option><option>3</option><option>5</option></select>
+              </label>
+              <label>Point cap (0 = none) <input name="point_cap" type="number" min="0" max="255" value="0"></label>
+              <label>Deciding set cap <input name="deciding_set_point_cap" type="number" min="0" max="255" value="0"></label>
+              <label>First server
+                <select name="first_server_team"><option value="A">Team A</option><option value="B">Team B</option></select>
+              </label>
+              <label class="check"><input name="win_by_two" type="checkbox" checked> Win by two</label>
+            </div>
+            <button type="submit" class="primary">Start match</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2>Device</h2>
+        <div class="row">
+          <label class="inline">Wi-Fi
+            <select id="wifi">
+              <option value="connected">connected</option>
+              <option value="connecting">connecting</option>
+              <option value="disconnected">disconnected</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="listening"> Listening</label>
+          <label class="check"><input type="checkbox" id="error"> Error</label>
+        </div>
+        <div class="row">
+          <input id="bootText" value="beachref.local 192.168.4.1" aria-label="Boot text">
+          <button id="boot" title="Show boot screen (B)">Boot screen</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <details>
+          <summary><h2>JSON</h2></summary>
+          <div class="row">
+            <button data-json="status">status</button>
+            <button data-json="state">state</button>
+            <button data-json="summary">summary</button>
+          </div>
+          <pre id="json"></pre>
+        </details>
+      </section>
+
+      <p class="keys">Keys: <kbd>1</kbd>/<kbd>2</kbd> point · <kbd>Shift</kbd>+<kbd>1</kbd>/<kbd>2</kbd> ace ·
+        <kbd>Z</kbd> undo · <kbd>S</kbd> swap · <kbd>R</kbd> reset · <kbd>B</kbd> boot · <kbd>M</kbd> view mode</p>
+      <div class="toast" id="toast" role="status" hidden></div>
+    </aside>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

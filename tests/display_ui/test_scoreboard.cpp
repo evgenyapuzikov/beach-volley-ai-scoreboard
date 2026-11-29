@@ -110,6 +110,29 @@ TEST(Scoreboard, SetScoreOnlyForMultiSetMatches) {
   EXPECT_GT(count_color(c, kColorB, {L::kCenterX + 8, L::kSetScoreY, 4, 5}), 0);  // "0"
 }
 
+TEST(Scoreboard, SetScoreNeverTouchesOtherElements) {
+  // Regression: level with the digits, "0-0" touched a two-digit left score
+  // ("20" + "0-0" read as "20b-0"). No set-score pixel may have a lit
+  // 8-neighbour outside the set-score box.
+  for (int a = 0; a <= 30; ++a)
+    for (int b = 0; b <= 30; ++b)
+      for (Team serving : {Team::A, Team::B}) {
+        const MemoryCanvas c = draw(model(a, b, serving, 3, Team::A, 2, 2));
+        for (int y = kCenter.y; y < kCenter.y + kCenter.h; ++y)
+          for (int x = kCenter.x; x < kCenter.x + kCenter.w; ++x) {
+            if (c.get(x, y).is_black()) continue;
+            for (int dy = -1; dy <= 1; ++dy)
+              for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = x + dx, ny = y + dy;
+                if (kCenter.contains(nx, ny)) continue;
+                ASSERT_TRUE(c.get(nx, ny).is_black())
+                    << a << "-" << b << ": set score pixel (" << x << "," << y
+                    << ") touches (" << nx << "," << ny << ")";
+              }
+          }
+      }
+}
+
 TEST(Scoreboard, SetScoreFollowsSides) {
   const MemoryCanvas c = draw(model(5, 5, Team::A, 3, Team::B, 1, 0));
   // Team B (0 sets) now on the left of the centre column.
