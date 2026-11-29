@@ -37,6 +37,10 @@ without touching the running match if the config is bad.
   advances **only on a side-out** (serve passing to that team), cycling through
   its roster. A team that has not yet served in the set starts at its starting
   server (player 0 unless changed).
+- **Who serves next:** `serving_team()`, `current_server_index()` and
+  `current_server_name()` always describe the next rally. Between sets
+  (`Phase::SetOver`) that is the next set's first server and its first
+  player, even though the finished set's score is still shown.
 - **New set:** rotation restarts; the first serving team alternates each set
   (A, B, A …) unless changed with `set_first_server()` at 0-0. Use
   `start_next_set()` explicitly if you want to change it; otherwise the next

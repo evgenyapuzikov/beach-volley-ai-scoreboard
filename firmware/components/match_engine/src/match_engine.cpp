@@ -104,10 +104,12 @@ void MatchEngine::reset_match(uint64_t now_ms) {
 
 Status MatchEngine::start_next_set(uint64_t now_ms) {
   if (state_.phase != Phase::SetOver) return Status::InvalidState;
-  const int next = state_.current_set + 1;
-  // Default: the team that received first in the previous set serves first.
-  begin_set(next, other(state_.sets[state_.current_set].first_server), now_ms);
+  begin_set(state_.current_set + 1, next_set_first_server(), now_ms);
   return Status::Ok;
+}
+
+Team MatchEngine::next_set_first_server() const {
+  return other(state_.sets[state_.current_set].first_server);
 }
 
 void MatchEngine::begin_set(int set_index, Team first_server, uint64_t now_ms) {
@@ -294,15 +296,22 @@ int MatchEngine::score(Team t) const {
   return state_.sets[state_.current_set].score[slot(t)];
 }
 
+Team MatchEngine::serving_team() const {
+  return state_.phase == Phase::SetOver ? next_set_first_server() : state_.serving_team;
+}
+
 int MatchEngine::current_server_index() const {
-  if (roster_size(state_.serving_team) == 0) return -1;
-  return state_.server_index[slot(state_.serving_team)];
+  const Team t = serving_team();
+  if (roster_size(t) == 0) return -1;
+  // A new set starts each team's order at player 0 (begin_set()).
+  if (state_.phase == Phase::SetOver) return 0;
+  return state_.server_index[slot(t)];
 }
 
 std::string MatchEngine::current_server_name() const {
   const int i = current_server_index();
   if (i < 0) return {};
-  return config_.team(state_.serving_team).players[static_cast<size_t>(i)];
+  return config_.team(serving_team()).players[static_cast<size_t>(i)];
 }
 
 bool MatchEngine::is_deciding_set(int set_index) const {

@@ -15,9 +15,11 @@ DisplayModel make_display_model(const MatchEngine& engine, const DeviceStatus& d
     if (v.color.is_black()) v.color = kDefaultTeamColor[slot(t)];
     v.score = engine.score(t);
     v.sets = engine.sets_won(t);
+    v.players = static_cast<int>(cfg.team(t).players.size());
   }
   m.left_team = engine.left_team();
   m.serving_team = engine.serving_team();
+  m.server_number = engine.current_server_index() + 1;  // -1 (no roster) -> 0
   m.best_of_sets = cfg.best_of_sets;
   m.phase = engine.phase();
   if (engine.is_match_over()) m.winner = engine.match_winner();
@@ -28,6 +30,9 @@ DisplayModel make_display_model(const MatchEngine& engine, const DeviceStatus& d
     const SetRecord& s = engine.state().sets[static_cast<std::size_t>(i)];
     if (s.finished) m.finished_sets.push_back({s.score[0], s.score[1]});
   }
+  m.clock_start_ms = engine.start_ms();
+  m.clock_stopped = engine.is_match_over();
+  m.clock_stop_ms = engine.state().last_event_ms;
   m.device = device;
   return m;
 }

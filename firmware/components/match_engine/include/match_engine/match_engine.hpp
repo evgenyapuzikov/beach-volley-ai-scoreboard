@@ -80,7 +80,9 @@ class MatchEngine {
   int current_set() const { return state_.current_set; }  // 0-based
   int score(Team t) const;  // current set
   int sets_won(Team t) const { return state_.sets_won[slot(t)]; }
-  Team serving_team() const { return state_.serving_team; }
+  /// Team serving the next rally. Between sets (Phase::SetOver) this is the
+  /// next set's first server, so board and voice never show a stale server.
+  Team serving_team() const;
   /// Roster index of the player serving the next rally (-1 if no roster).
   int current_server_index() const;
   /// Name of the player serving next; empty if the team has no roster.
@@ -119,6 +121,9 @@ class MatchEngine {
 
   void begin_set(int set_index, Team first_server, uint64_t now_ms);
   void advance_rotation(Team t);
+  /// Default first server of the set after the current one: the team that
+  /// received first in the current set.
+  Team next_set_first_server() const;
   int roster_size(Team t) const;
   Milestones compute_milestones(bool side_out, PointReason reason) const;
 

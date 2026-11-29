@@ -328,6 +328,7 @@ constexpr const char* kTiny_7[5] = {"###", "..#", "..#", "..#", "..#"};
 constexpr const char* kTiny_8[5] = {"###", "#.#", "###", "#.#", "###"};
 constexpr const char* kTiny_9[5] = {"###", "#.#", "###", "..#", "###"};
 constexpr const char* kTiny_dash[5] = {"...", "...", "###", "...", "..."};
+constexpr const char* kTiny_colon[5] = {".", "#", ".", "#", "."};
 // clang-format on
 
 const Glyph kScoreDigits[10] = {
@@ -406,6 +407,7 @@ const TextEntry kTinyGlyphs[] = {
     {'8', {kTiny_8, 3, 5}},
     {'9', {kTiny_9, 3, 5}},
     {'-', {kTiny_dash, 3, 5}},
+    {':', {kTiny_colon, 1, 5}},
 };
 
 }  // namespace

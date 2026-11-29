@@ -5,11 +5,14 @@
 //
 // Scoreboard layout (x: 0..63, y: 0..31; 1 px = 5 mm):
 //   left team area  x 0..25   two 12x24 digits, 2 px gap, y 2..25
+//   centre          x 26..37  serve indicator in the serving team's colour:
+//                   the server's number (5x14, x 29..33, y 7..20) = position
+//                   in that team's serving order (2+ players), otherwise a
+//                   4x4 dot (x 30..33, y 12..15)
 //   right team area x 38..63
-//   set score       "1-0" in 3x5 digits, x 26..36, y 26..30 — below the
-//                   digits, between the serve bars (best of 3+ only); at
-//                   digit height it would touch a two-digit left score
-//   serve bar       16x2 px at y 28..29, under the serving team
+//   bottom row      y 27..31 (one dark row under the digits): sets won under
+//                   each score (3x5, best of 3+ only) and the match clock
+//                   "m:ss" (3x5, grey) in the centre
 //   status pixel    (63, 0)
 // Background is always pure black.
 #pragma once
@@ -34,10 +37,14 @@ inline constexpr int kCenterX = 26;
 inline constexpr int kCenterWidth = 12;
 inline constexpr int kDigitY = 2;
 inline constexpr int kDigitGap = 2;
-inline constexpr int kSetScoreY = 26;
-inline constexpr int kServeBarY = 28;
-inline constexpr int kServeBarWidth = 16;
-inline constexpr int kServeBarHeight = 2;
+inline constexpr int kServerNumberWidth = 5;
+inline constexpr int kServerNumberHeight = 14;  // TextStyle::Banner
+inline constexpr int kServerNumberX = kCenterX + (kCenterWidth - kServerNumberWidth) / 2;  // 29
+inline constexpr int kServerNumberY = kDigitY + (24 - kServerNumberHeight) / 2;            // 7
+inline constexpr int kServeDotSize = 4;
+inline constexpr int kServeDotX = kCenterX + (kCenterWidth - kServeDotSize) / 2;               // 30
+inline constexpr int kServeDotY = kServerNumberY + (kServerNumberHeight - kServeDotSize) / 2;  // 12
+inline constexpr int kBottomY = kDigitY + 24 + 1;  // 27: one dark row below the digits
 inline constexpr int kStatusX = 63;
 inline constexpr int kStatusY = 0;
 inline constexpr int kBannerY = (kHeight - 14) / 2;  // Banner text is 14 px tall
@@ -49,6 +56,7 @@ inline constexpr Rgb kSwitch = Rgb::from_hex(0xFFD000);   // flashing yellow
 inline constexpr Rgb kTimeout = Rgb::from_hex(0xFF8000);  // orange
 inline constexpr Rgb kNeutral = Rgb::from_hex(0xC0C0C0);  // both-teams banners, separators
 inline constexpr Rgb kBootText = Rgb::from_hex(0xA0A0A0);
+inline constexpr Rgb kClock = Rgb::from_hex(0x707070);  // dim grey: secondary info
 inline constexpr Rgb kStatusError = Rgb::from_hex(0xFF0000);
 inline constexpr Rgb kStatusWifiOk = Rgb::from_hex(0x004000);
 inline constexpr Rgb kStatusWifiConnecting = Rgb::from_hex(0x00A000);
@@ -65,6 +73,11 @@ void draw_status_pixel(ICanvas& canvas, const DeviceStatus& device, uint64_t now
 /// digits; 100+ fall back to the banner font.
 void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color);
 
+/// Match clock text: "m:ss" (minutes capped at 99:59).
+std::string format_clock(uint64_t elapsed_ms);
+/// Elapsed match time at `now_ms`; frozen once the match is over.
+uint64_t match_clock_ms(const DisplayModel& model, uint64_t now_ms);
+
 /// Text centred horizontally if it fits, otherwise a right-to-left marquee
 /// based on `elapsed_ms`.
 void draw_marquee(ICanvas& canvas, const std::string& text, int y, Rgb color, TextStyle style,
@@ -72,7 +85,7 @@ void draw_marquee(ICanvas& canvas, const std::string& text, int y, Rgb color, Te
 
 // ---- Whole screens (each clears the canvas; none calls present()) --------
 
-void render_scoreboard(ICanvas& canvas, const DisplayModel& model);
+void render_scoreboard(ICanvas& canvas, const DisplayModel& model, uint64_t now_ms = 0);
 void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& banner,
                    uint64_t now_ms);
 /// Winner name (flashing, marquee if long) + final set score or sets won.

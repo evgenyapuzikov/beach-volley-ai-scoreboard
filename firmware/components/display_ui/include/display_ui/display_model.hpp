@@ -34,12 +34,16 @@ struct TeamView {
   Rgb color;
   int score = 0;  // current (or just-finished) set
   int sets = 0;
+  int players = 0;  // roster size
 };
 
 struct DisplayModel {
   std::array<TeamView, 2> teams{};  // indexed by slot(Team)
   Team left_team = Team::A;
-  Team serving_team = Team::A;
+  Team serving_team = Team::A;  // serves the next rally (next set's server between sets)
+  /// 1-based position of the next server in the serving team's roster
+  /// (serving order); 0 when the team has no roster.
+  int server_number = 0;
   int best_of_sets = 1;
   Phase phase = Phase::InProgress;
   Team winner = Team::A;  // valid when phase == MatchOver
@@ -49,6 +53,11 @@ struct DisplayModel {
   uint32_t point_seq = 0;
   Team last_point_team = Team::A;  // valid when point_seq > 0
   std::vector<std::array<int, 2>> finished_sets;  // [A, B] per finished set
+  /// Match clock: runs from the engine's match start (start_match/reset)
+  /// and stops at the last point once the match is over.
+  uint64_t clock_start_ms = 0;
+  bool clock_stopped = false;
+  uint64_t clock_stop_ms = 0;
   DeviceStatus device{};
 
   const TeamView& team(Team t) const { return teams[slot(t)]; }
