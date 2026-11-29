@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+//
+// Protocol tests for the simulator session (simulator/sim/session.hpp).
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include "display_ui/banner_director.hpp"
+#include "display_ui/canvas.hpp"
+#include "display_ui/renderer.hpp"
+#include "match_engine/helpers.hpp"
+#include "session.hpp"
+
+using namespace beachref;
+using beachref::sim::Session;
+using beachref::test::contains;
+using beachref::test::JsonValidator;
+
+namespace {
+std::string call(Session& s, const std::string& line, uint64_t now = 0) {
+  const std::string r = s.handle(line, now);
+  EXPECT_TRUE(JsonValidator::valid(r)) << r;
+  return r;
+}
+bool ok(const std::string& r) { return contains(r, R"("ok":true)"); }
+std::string field_string(const std::string& json, const std::string& key) {
+  const std::string k = "\"" + key + "\":\"";
+  const auto p = json.find(k);
+  if (p == std::string::npos) return {};
+  const auto e = json.find('"', p + k.size());
+  return json.substr(p + k.size(), e - p - k.size());
+}
+}  // namespace
+
+TEST(SimBase64, KnownVectors) {
+  EXPECT_EQ(sim::base64_encode(""), "");
+  EXPECT_EQ(sim::base64_encode("f"), "Zg==");
+  EXPECT_EQ(sim::base64_encode("fo"), "Zm8=");
+  EXPECT_EQ(sim::base64_encode("foo"), "Zm9v");
+  EXPECT_EQ(sim::base64_encode("foobar"), "Zm9vYmFy");
+  EXPECT_EQ(sim::base64_encode(std::string("\xff\x00\x10", 3)), "/wAQ");
+}
+
+TEST(SimSession, RejectsMalformedRequests) {
+  Session s;
+  EXPECT_TRUE(contains(call(s, "not json"), R"("ok":false)"));
+  EXPECT_TRUE(contains(call(s, "[1]"), "must be a JSON object"));
+  EXPECT_TRUE(contains(call(s, "{}"), "missing"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"fly"})"), R"(unknown cmd \"fly\")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"add_point","team":"C"})"), R"(\"team\")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"add_point"})"), R"("ok":false)"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":-5})"), "now_ms"));
+  EXPECT_EQ(s.engine().state().total_points, 0u);
+}
+
+TEST(SimSession, PointsUndoSwapReset) {
+  Session s;
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"B","reason":"ace"})")));
+  const std::string r = call(s, R"({"cmd":"add_point","team":"B"})");
+  EXPECT_TRUE(contains(r, R"("score":{"A":0,"B":2})")) << r;
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"undo_last_point"})")));
+  EXPECT_EQ(s.engine().score(Team::B), 1);
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"swap_sides"})"), R"("left_team":"B")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"set_sides","left_team":"A"})"), R"("left_team":"A")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"set_sides","left_team":"X"})"), R"("ok":false)"));
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"reset_match"})")));
+  EXPECT_EQ(s.engine().score(Team::B), 0);
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"undo_last_point"})"), "nothing_to_undo"));
+}
+
+TEST(SimSession, StartMatchWithToolContractParameters) {
+  Session s;
+  const std::string r = call(s, R"({"cmd":"start_match","win_points":15,"best_of_sets":3,
+      "point_cap":17,"team_a_name":"Sharks","team_a_players":["Kirill","Max"],
+      "team_a_color":"#00FF80","team_b_name":"Gulls","team_b_players":["Olga"],
+      "first_server_team":"B","win_by_two":true})");
+  ASSERT_TRUE(ok(r)) << r;
+  const MatchConfig& c = s.engine().config();
+  EXPECT_EQ(c.win_points, 15);
+  EXPECT_EQ(c.best_of_sets, 3);
+  EXPECT_EQ(c.point_cap, 17);
+  EXPECT_EQ(c.team_a.name, "Sharks");
+  EXPECT_EQ(c.team_a.players.size(), 2u);
+  EXPECT_EQ(c.team_a.color_rgb, 0x00FF80u);
+  EXPECT_EQ(s.engine().serving_team(), Team::B);
+  EXPECT_EQ(s.engine().current_server_name(), "Olga");
+}
+
+TEST(SimSession, StartMatchValidation) {
+  Session s;
+  call(s, R"({"cmd":"add_point","team":"A"})");
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"start_match","best_of_sets":2})"), "best_of_sets"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"start_match","win_points":"21"})"), "wrong type"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"start_match","win_points":21.5})"), "wrong type"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"start_match","team_a_color":"red"})"), "#RRGGBB"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"start_match","first_server_team":"C"})"), "first_server"));
+  EXPECT_EQ(s.engine().score(Team::A), 1);  // failed starts leave the match alone
+}
+
+TEST(SimSession, FrameMatchesDirectRender) {
+  Session s;
+  call(s, R"({"cmd":"add_point","team":"A","now_ms":100})");
+  const std::string r = call(s, R"({"cmd":"frame","now_ms":200})");
+  ASSERT_TRUE(ok(r));
+  EXPECT_TRUE(contains(r, R"("width":64,"height":32,"screen":"scoreboard","banner":null)")) << r;
+
+  display::MemoryCanvas expected;
+  display::BannerDirector d;
+  const display::DisplayModel m = display::make_display_model(s.engine(), s.device());
+  d.update(m, 200);
+  display::render_frame(expected, m, d, 200);
+  EXPECT_EQ(field_string(r, "rgb"), sim::base64_encode(expected.to_rgb_bytes()));
+}
+
+TEST(SimSession, BannersFollowTheClock) {
+  Session s;
+  for (int i = 0; i < 7; ++i) call(s, R"({"cmd":"add_point","team":"A","now_ms":1000})");
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":1000})"),
+                       R"("screen":"banner","banner":"SWITCH")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":5000})"), R"("screen":"scoreboard")"));
+}
+
+TEST(SimSession, MatchOverScreenAndSummary) {
+  Session s;
+  for (int i = 0; i < 21; ++i) call(s, R"({"cmd":"add_point","team":"B"})");
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("screen":"match_over")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"add_point","team":"A"})"), "match_over"));
+  const std::string sum = call(s, R"({"cmd":"summary"})");
+  EXPECT_TRUE(contains(sum, R"("summary":{"phase":"match_over","winner":"B")")) << sum;
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"state"})"), R"("state":{"phase":"match_over")"));
+}
+
+TEST(SimSession, BootScreenForGivenSeconds) {
+  Session s;
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"boot","text":"AP MODE","seconds":2,"now_ms":1000})")));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":2999})"), R"("screen":"boot")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":3000})"), R"("screen":"scoreboard")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"boot","seconds":-1})"), R"("ok":false)"));
+}
+
+TEST(SimSession, DeviceStatus) {
+  Session s;
+  EXPECT_EQ(s.device().wifi, display::WifiState::Connected);
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"set_device","wifi":"connecting","listening":true})")));
+  EXPECT_EQ(s.device().wifi, display::WifiState::Connecting);
+  EXPECT_TRUE(s.device().listening);
+  EXPECT_FALSE(s.device().error);
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"set_device","wifi":"maybe"})"), R"("ok":false)"));
+}
+
+TEST(SimSession, Quit) {
+  Session s;
+  EXPECT_FALSE(s.quit_requested());
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"quit"})")));
+  EXPECT_TRUE(s.quit_requested());
+}

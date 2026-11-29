@@ -5,8 +5,10 @@
 //
 // Scoreboard layout (x: 0..63, y: 0..31; 1 px = 5 mm):
 //   left team area  x 0..25   two 12x24 digits, 2 px gap, y 2..25
-//   centre column   x 26..37  set score "1-0" in 3x5 digits (best of 3+ only)
 //   right team area x 38..63
+//   set score       "1-0" in 3x5 digits, x 26..36, y 26..30 — below the
+//                   digits, between the serve bars (best of 3+ only); at
+//                   digit height it would touch a two-digit left score
 //   serve bar       16x2 px at y 28..29, under the serving team
 //   status pixel    (63, 0)
 // Background is always pure black.
@@ -32,7 +34,7 @@ inline constexpr int kCenterX = 26;
 inline constexpr int kCenterWidth = 12;
 inline constexpr int kDigitY = 2;
 inline constexpr int kDigitGap = 2;
-inline constexpr int kSetScoreY = 12;
+inline constexpr int kSetScoreY = 26;
 inline constexpr int kServeBarY = 28;
 inline constexpr int kServeBarWidth = 16;
 inline constexpr int kServeBarHeight = 2;

@@ -1,5 +1,64 @@
-# simulator
+# simulator — 64×32 LED panel in the browser
 
-Desktop/browser 64×32 LED simulator (with 1:1 320×160 mm scale mode) and voice/HTTP mock harness.
+Runs the **real** `MatchEngine` and `display_ui` renderer (no copies of the
+rules or the drawing code) and shows the frames as LEDs in a browser, with
+controls for points, undo, side swap, match setup and device status.
 
-See [CLAUDE.md](../CLAUDE.md) for the specification. Not implemented yet (Phase 2/3).
+```
+browser (web/)  <── HTTP + Server-Sent Events ──>  server.py  <── JSON lines ──>  beachref_sim
+                                                    (Python stdlib)               (C++: engine + renderer)
+```
+
+## Run
+
+```sh
+cmake -S . -B build && cmake --build build          # builds build/simulator/beachref_sim
+python3 simulator/server.py                          # finds the binary under build/
+# or: python3 simulator/server.py --sim path/to/beachref_sim --port 8064
+```
+
+Open <http://localhost:8064>. The server binds to `127.0.0.1` only. On Windows
+with WSL, run both commands in WSL and open the URL in the Windows browser
+(WSL forwards localhost).
+
+## View modes
+
+| Mode | What you see |
+|---|---|
+| **Fit** | The panel scaled to the window. |
+| **1:1 size** | The real 320 × 160 mm. Calibrate once: hold a bank card (85.6 × 54 mm) to the screen and drag the slider until the outline matches. Browsers can't know a screen's physical size. |
+| **Seen from 8 m** | The panel as large as it looks from 8 m, given your distance from the screen (default 60 cm → 24 mm wide). Use it to judge legibility at the design distance. |
+
+Calibration, distance, brightness and mode are remembered per browser.
+
+## Controls
+
+Buttons, plus keys: <kbd>1</kbd>/<kbd>2</kbd> point for team A/B
+(<kbd>Shift</kbd> = ace), <kbd>Z</kbd> undo, <kbd>S</kbd> swap sides,
+<kbd>R</kbd> reset, <kbd>B</kbd> boot screen, <kbd>M</kbd> cycle view mode.
+"New match" takes names, players, colours, points, best-of, caps and first
+server; "Device" toggles Wi-Fi state, listening and error for the status
+pixel; "JSON" shows the engine's `status`, `state` and `summary` output.
+
+## Protocol
+
+`beachref_sim` reads one JSON request per line on stdin and writes one JSON
+response per line. Commands match the LLM tool contract where they overlap
+(`start_match`, `add_point`, `undo_last_point`, `swap_sides`, `set_sides`,
+`reset_match`); the rest are `set_device`, `boot`, `status`, `state`,
+`summary`, `frame` and `quit`. Full list in [`sim/session.hpp`](sim/session.hpp).
+
+```sh
+printf '%s\n' '{"cmd":"add_point","team":"A"}' '{"cmd":"frame"}' | build/simulator/beachref_sim
+```
+
+`frame` returns `{width, height, screen, banner, rgb, status}` with `rgb` as
+base64 RGB bytes, row-major.
+
+## Tests
+
+- `tests/simulator/test_session.cpp` (GoogleTest): the protocol, errors,
+  banners over time, and that frames match a direct render.
+- `simulator/tests/test_simulator.py` (unittest, run by ctest as
+  `simulator_python` when Python 3 is found): the real binary plus the HTTP
+  server, static files, rejected requests and the event stream.

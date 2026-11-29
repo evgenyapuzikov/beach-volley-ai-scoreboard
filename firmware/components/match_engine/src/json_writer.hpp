@@ -39,6 +39,8 @@ class JsonWriter {
   JsonWriter& value(unsigned v) { return raw(std::to_string(v)); }
   JsonWriter& value(uint64_t v) { return raw(std::to_string(v)); }
   JsonWriter& null() { return raw("null"); }
+  /// Embeds an already-serialized JSON value verbatim (caller guarantees validity).
+  JsonWriter& raw_json(const std::string& json) { return raw(json); }
 
   template <typename T>
   JsonWriter& kv(const char* k, const T& v) {

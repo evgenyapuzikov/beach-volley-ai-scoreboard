@@ -5,6 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 project(beachref LANGUAGES CXX)
 
 option(BEACHREF_BUILD_TESTS "Build native unit tests" ON)
+option(BEACHREF_BUILD_SIMULATOR "Build the host LED simulator (simulator/)" ON)
 option(BEACHREF_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(BEACHREF_SANITIZERS "Build with AddressSanitizer + UBSan (GCC/Clang)" OFF)
 
@@ -24,6 +25,10 @@ endif()
 
 add_subdirectory(firmware/components/match_engine)
 add_subdirectory(firmware/components/display_ui)
+
+if(BEACHREF_BUILD_SIMULATOR)
+  add_subdirectory(simulator)
+endif()
 
 if(BEACHREF_BUILD_TESTS)
   enable_testing()
