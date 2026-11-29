@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+//
+// Local voice commands: a fixed phrase list (prompts/commands.json) that the
+// board recognizes on-device (ESP-SR MultiNet; Vosk in the desktop harness)
+// and executes WITHOUT an LLM, through the same tool contract (tools.json).
+// Fast, offline and free; anything else goes to the LLM.
+//
+//   recognizer --(command id, confidence)--> CommandRouter --(tool, args)--> owner's tool path
+//                                                  '--> SpokenReply clip ids (offline speech)
+//
+// Pure C++17, no platform headers, no exceptions.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "match_engine/match_engine.hpp"
+#include "voice_core/tool_dispatcher.hpp"
+
+namespace beachref::voice {
+
+struct LocalCommand {
+  std::string id;
+  std::vector<std::string> phrases;  // "POINT LEFT": upper-case letters and single spaces
+  std::string tool;                  // tools.json name; empty for control commands
+  std::string args_json = "{}";      // "team": "left" / "right" = the side of the board now
+  bool confirm = false;              // runs only after a following CONFIRM
+  std::string control;               // "confirm" | "cancel" | ""
+};
+
+class CommandSet {
+ public:
+  /// MultiNet limits (ESP32-S3 docs): at most 200 commands (phrases).
+  static constexpr std::size_t kMaxPhrases = 200;
+  static constexpr std::size_t kMaxPhraseLength = 63;
+
+  /// Parses and validates prompts/commands.json: phrase alphabet, unique ids
+  /// and phrases, known tools, object args, valid sides, one confirm and one
+  /// cancel command when any command needs confirmation.
+  static bool parse(const std::string& json, CommandSet* out, std::string* error);
+
+  const std::vector<LocalCommand>& commands() const { return commands_; }
+  const LocalCommand* find(const std::string& id) const;
+  double min_confidence() const { return min_confidence_; }
+  uint32_t confirm_ms() const { return confirm_ms_; }
+  std::size_t phrase_count() const;
+
+ private:
+  std::vector<LocalCommand> commands_;
+  double min_confidence_ = 0.7;
+  uint32_t confirm_ms_ = 8000;
+};
+
+/// Clip ids (prompts/clips.json) for offline spoken replies. ESP-SR has no
+/// English text-to-speech, so the board plays pre-recorded words.
+class SpokenReply {
+ public:
+  /// 0 -> {"n0"}, 21 -> {"n20","n1"}, 105 -> {"n1","hundred","n5"}, -3 -> {"minus","n3"}.
+  static std::vector<std::string> number(long n);
+  /// The score the way a referee calls it: serving team first ("twelve ten",
+  /// "twelve all"), then set/match point, switch sides, technical timeout. Set
+  /// and match over: "set over" / "match over" with the winner's score first.
+  static std::vector<std::string> score(const MatchEngine& engine);
+  /// "inside the box, forty one degrees, thirty percent humidity" / "no sensor".
+  static std::vector<std::string> climate(const ClimateReading& reading);
+  /// Every clip id these functions can produce for scores 0..max_number.
+  static std::vector<std::string> vocabulary(long max_number);
+};
+
+class CommandRouter {
+ public:
+  struct Result {
+    enum class Kind { Executed, AskConfirm, Cancelled, Rejected, Failed };
+    Kind kind = Kind::Rejected;
+    std::string command;               // command id ("" when rejected as unknown)
+    std::string tool;                  // tool that ran (Executed / Failed)
+    std::string args_json;             // its arguments, sides resolved to "A"/"B"
+    std::string tool_json;             // the tool's JSON result
+    std::vector<std::string> clips;    // what to say (SpokenReply ids)
+  };
+  /// Runs a tool through the owner's own path (banners, history), the same
+  /// way an LLM tool call runs.
+  using Exec = std::function<ToolResult(const std::string& tool, const std::string& args_json)>;
+
+  CommandRouter(const CommandSet& commands, const MatchEngine& engine, const ToolDispatcher& dispatcher)
+      : set_(commands), engine_(engine), dispatcher_(dispatcher) {}
+
+  /// `confidence` 0..1 from the recognizer. Unknown ids and low confidence are
+  /// Rejected with "say again" (the caller may hand the audio to the LLM
+  /// instead).
+  Result handle(const std::string& command_id, double confidence, uint64_t now_ms, const Exec& exec);
+
+  static const char* to_string(Result::Kind kind);
+
+ private:
+  Result run(const LocalCommand& c, const Exec& exec);
+
+  const CommandSet& set_;
+  const MatchEngine& engine_;
+  const ToolDispatcher& dispatcher_;
+  std::string pending_;         // command waiting for CONFIRM
+  uint64_t pending_until_ = 0;
+};
+
+}  // namespace beachref::voice

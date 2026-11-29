@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "Pre-recorded clips the board plays for local commands when there is no LLM (ESP-SR has no English text-to-speech). voice::SpokenReply turns a result into a list of these ids; simulator/voice/make_clips.py renders them with an offline synthetic voice. Numbers are composed from n0..n19, the tens and 'hundred'.",
+  "clips": {
+    "n0": "zero", "n1": "one", "n2": "two", "n3": "three", "n4": "four", "n5": "five",
+    "n6": "six", "n7": "seven", "n8": "eight", "n9": "nine", "n10": "ten", "n11": "eleven",
+    "n12": "twelve", "n13": "thirteen", "n14": "fourteen", "n15": "fifteen", "n16": "sixteen",
+    "n17": "seventeen", "n18": "eighteen", "n19": "nineteen",
+    "n20": "twenty", "n30": "thirty", "n40": "forty", "n50": "fifty", "n60": "sixty",
+    "n70": "seventy", "n80": "eighty", "n90": "ninety", "hundred": "hundred", "minus": "minus",
+    "all": "all",
+    "ace": "Ace!",
+    "set_point": "Set point.",
+    "match_point": "Match point.",
+    "switch_sides": "Switch sides.",
+    "timeout": "Technical timeout.",
+    "set_over": "Set over.",
+    "match_over": "Match over.",
+    "undo": "Undone.",
+    "sides_switched": "Sides switched.",
+    "new_match": "New match.",
+    "say_confirm": "Say confirm to start a new match.",
+    "cancelled": "Cancelled.",
+    "say_again": "Say again?",
+    "not_possible": "Not possible now.",
+    "inside_box": "Inside the box,",
+    "degrees": "degrees,",
+    "percent": "percent humidity.",
+    "no_sensor": "No temperature sensor."
+  }
+}

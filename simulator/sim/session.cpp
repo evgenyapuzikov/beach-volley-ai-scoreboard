@@ -183,7 +183,7 @@ Session::Session(admin::Store* store) {
   admin_ = std::make_unique<admin::AdminCore>(ports);
 }
 
-std::string Session::run_tool(const std::string& name, const JsonValue& args) {
+voice::ToolResult Session::run_tool(const std::string& name, const JsonValue& args) {
   const voice::ToolResult r = dispatcher_.call(name, args, now_ms_);
   if (r.ok && name == "start_match") banners_.clear();
   // Remember who played once a match is decided (stats + name suggestions).
@@ -194,7 +194,37 @@ std::string Session::run_tool(const std::string& name, const JsonValue& args) {
   banners_.update(display::make_display_model(engine_, device_), now_ms_);
   // Finished matches go to the admin history, whatever triggered the point.
   if (r.ok) admin_->on_tool_result(r.json);
-  return r.json;
+  return r;
+}
+
+std::string Session::local_command(const JsonValue& req) {
+  if (!router_) return error("local_command: no command list loaded (set_commands)");
+  std::string id;
+  double confidence = 1.0;
+  if (!opt_string(req, "id", &id) || id.empty()) return error("local_command: \"id\" must be a string");
+  if (const JsonValue* c = req.get("confidence")) {
+    if (!c->is(JsonValue::Type::Number)) return error("local_command: \"confidence\" must be a number");
+    confidence = std::strtod(c->text.c_str(), nullptr);
+  }
+  const voice::CommandRouter::Result r =
+      router_->handle(id, confidence, now_ms_, [this](const std::string& tool, const std::string& args) {
+        JsonValue a;
+        std::string why;
+        if (!json::parse_json(args, &a, &why)) a.type = JsonValue::Type::Object;
+        return run_tool(tool, a);
+      });
+  JsonWriter w;
+  w.begin_object().kv("ok", true).kv("kind", voice::CommandRouter::to_string(r.kind));
+  w.kv("command", r.command).kv("tool", r.tool);
+  w.key("args");
+  if (r.args_json.empty()) w.null(); else w.raw_json(r.args_json);
+  w.key("clips").begin_array();
+  for (const std::string& c : r.clips) w.value(c);
+  w.end_array();
+  w.key("result");
+  if (r.tool_json.empty()) w.null(); else w.raw_json(r.tool_json);
+  w.end_object();
+  return std::move(w).str();
 }
 
 std::string Session::http(const JsonValue& req) {
@@ -227,7 +257,7 @@ std::string Session::tool(const std::string& name, const std::string& args_json)
   JsonValue args;
   std::string why;
   if (!json::parse_json(args_json, &args, &why)) return error("bad arguments: " + why);
-  return run_tool(name, args);
+  return run_tool(name, args).json;
 }
 
 void Session::display_state(std::string* screen, std::string* banner) {
@@ -366,7 +396,7 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
 
   // Direct form, e.g. {"cmd":"add_point","team":"A"} (extra keys are ignored).
   for (const std::string& tool : voice::ToolDispatcher::tool_names())
-    if (cmd == tool) return run_tool(cmd, req);
+    if (cmd == tool) return run_tool(cmd, req).json;
 
   // LLM form: {"cmd":"tool","name":"add_point","args":{"team":"A"}}.
   if (cmd == "tool") {
@@ -375,7 +405,7 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     JsonValue empty;
     empty.type = JsonValue::Type::Object;
     const JsonValue* args = req.get("args");
-    return run_tool(n->text, args ? *args : empty);
+    return run_tool(n->text, args ? *args : empty).json;
   }
 
   if (cmd == "players") {
@@ -433,6 +463,20 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     else if (!wifi.empty()) return error("\"wifi\" must be connected|connecting|disconnected");
     return ok_with_status();
   }
+
+  if (cmd == "set_commands") {
+    std::string text, why;
+    voice::CommandSet set;
+    if (!opt_string(req, "json", &text) || text.empty()) return error("set_commands: \"json\" must be a string");
+    if (!voice::CommandSet::parse(text, &set, &why)) return error("set_commands: " + why);
+    commands_ = std::move(set);
+    router_ = std::make_unique<voice::CommandRouter>(commands_, engine_, dispatcher_);
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("commands", static_cast<uint64_t>(commands_.commands().size()));
+    w.kv("phrases", static_cast<uint64_t>(commands_.phrase_count())).end_object();
+    return std::move(w).str();
+  }
+  if (cmd == "local_command") return local_command(req);
 
   if (cmd == "set_climate") {
     const JsonValue* t = req.get("temperature_c");

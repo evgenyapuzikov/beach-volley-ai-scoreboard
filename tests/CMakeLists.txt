@@ -51,6 +51,7 @@ gtest_discover_tests(display_ui_tests DISCOVERY_TIMEOUT 60)
 add_executable(voice_core_tests
   voice_core/test_tool_dispatcher.cpp
   voice_core/test_commentary.cpp
+  voice_core/test_local_commands.cpp
 )
 target_link_libraries(voice_core_tests PRIVATE beachref::voice_core GTest::gtest_main)
 target_include_directories(voice_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -83,9 +84,12 @@ if(BEACHREF_BUILD_SIMULATOR)
     set_tests_properties(simulator_python PROPERTIES
       ENVIRONMENT "BEACHREF_SIM=$<TARGET_FILE:beachref_sim>"
       TIMEOUT 120)
+    # docs/local_commands.md must match prompts/commands.json.
+    add_test(NAME local_commands_doc
+             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/simulator/voice/commands_doc.py --check)
     # Desktop voice harness with the scripted fake LLM (no network, no SDK).
     add_test(NAME voice_harness_python
-             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_referee
+             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_referee test_local
              WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/simulator/voice/tests)
     set_tests_properties(voice_harness_python PROPERTIES
       ENVIRONMENT "BEACHREF_SIM=$<TARGET_FILE:beachref_sim>"

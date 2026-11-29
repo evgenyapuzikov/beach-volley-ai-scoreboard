@@ -9,9 +9,15 @@ git-ignored). Every action shows up live on the LED page.
     python simulator/voice/harness.py --text            # type what you'd say
     python simulator/voice/harness.py                   # push-to-talk (mic + speaker)
     python simulator/voice/harness.py --persona beach_buddy --commentary trash_talk
+    python simulator/voice/harness.py --local           # local commands only: no LLM, no key, offline
+    python simulator/voice/harness.py --hybrid          # local commands first, Gemini for the rest
 
-Costs: each turn is one or more Gemini requests, plus one TTS request when
-speech output is on (--no-tts to skip).
+Local commands (prompts/commands.json, docs/local_commands.md) are what the
+board recognizes on its own (ESP-SR MultiNet); here Vosk stands in for it
+(pip install vosk). Their replies are pre-recorded clips (make_clips.py).
+
+Costs: each LLM turn is one or more Gemini requests, plus one TTS request when
+speech output is on (--no-tts to skip). Local commands cost nothing.
 """
 
 from __future__ import annotations
@@ -22,6 +28,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -60,6 +67,31 @@ def make_provider(args):
                   timeout_s=args.timeout)
 
 
+def local_turn(board, recognizer, said: str | None, wav: bytes | None, speak: bool) -> bool:
+    """Tries the local command path; True if it handled the request."""
+    import clips
+    from local_asr import match_text
+    if said is not None:
+        cid, conf = match_text(said, recognizer and recognizer.spec)
+        heard = said
+    else:
+        cid, conf, heard = recognizer.recognize(wav)
+    if not cid:
+        return False
+    r = board.local_command(cid, conf)
+    if not r.get("ok"):
+        print(f"  ! {r.get('error')}")
+        return True
+    if r["kind"] == "rejected":
+        return False  # unsure: let the LLM (hybrid) or "say again" handle it
+    tool = f"{r['tool']}({json.dumps(r['args'])})" if r.get("tool") else ""
+    print(f"  - local: \"{heard}\" -> {cid} [{conf:.2f}] {r['kind']} {tool}".rstrip())
+    print(f"ref> {clips.words(r['clips'])}")
+    if speak and not clips.play(r["clips"]):
+        print("  (no clips yet: python simulator/voice/make_clips.py)")
+    return True
+
+
 def main() -> None:
     from provider_gemini import DEFAULT_MODELS, DEFAULT_TIMEOUT_S, DEFAULT_TTS_MODELS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -78,6 +110,12 @@ def main() -> None:
                     help="seconds before a Gemini request is abandoned (then retried / next model)")
     ap.add_argument("--no-tts", action="store_true", help="print replies instead of speaking them")
     ap.add_argument("--fake", action="store_true", help="offline test double instead of Gemini")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--local", action="store_true",
+                      help="local commands only (docs/local_commands.md): no LLM, no API key")
+    mode.add_argument("--hybrid", action="store_true",
+                      help="local commands first, the LLM for anything else")
+    ap.add_argument("--vosk-model", help="path to a Vosk model (default: download the small English one)")
     ap.add_argument("--log", help="append each turn as a JSON line to this file (for tuning)")
     args = ap.parse_args()
 
@@ -90,8 +128,19 @@ def main() -> None:
     except BoardError as e:
         sys.exit(str(e) + "\nStart it with: python3 simulator/server.py")
 
-    provider = make_provider(args)
-    referee = Referee(board, provider, persona)
+    recognizer = None
+    if args.local or args.hybrid:
+        from local_asr import Recognizer, load_commands
+        if args.text:
+            recognizer = SimpleNamespace(spec=load_commands())  # typed phrases: exact match
+        else:
+            try:
+                print("  loading Vosk (first run downloads ~40 MB)...", flush=True)
+                recognizer = Recognizer(model_path=args.vosk_model)
+            except RuntimeError as e:
+                sys.exit(f"{e}. Or type commands: --text")
+    provider = None if args.local else make_provider(args)
+    referee = Referee(board, provider, persona) if provider else None
     speak = not (args.no_tts or args.fake)
     if not args.text or speak:
         import audio
@@ -100,7 +149,8 @@ def main() -> None:
         except RuntimeError as e:
             sys.exit(f"{e}. Or run text-only without speech: --text --no-tts")
 
-    print(f"BeachRef voice harness | persona {persona['display_name']} | "
+    mode_name = "local commands only" if args.local else "local + LLM" if args.hybrid else "LLM"
+    print(f"BeachRef voice harness | {mode_name} | persona {persona['display_name']} | "
           f"{status['teams']['A']} vs {status['teams']['B']} | Ctrl+C to quit")
     while True:
         try:
@@ -109,12 +159,28 @@ def main() -> None:
                 if not said:
                     continue
                 t0 = time.time()
+                if recognizer and local_turn(board, recognizer, said, None, speak):
+                    print(f"  [{time.time() - t0:.1f} s]")
+                    continue
+                if not referee:
+                    import clips
+                    print(f"ref> {clips.words(['say_again'])}  (not a local command: docs/local_commands.md)")
+                    continue
                 print("  ...thinking", flush=True)
                 result = referee.turn(text=said)
             else:
                 import audio
                 wav = audio.record_push_to_talk()
                 t0 = time.time()
+                if recognizer and local_turn(board, recognizer, None, wav, speak):
+                    print(f"  [{time.time() - t0:.1f} s]")
+                    continue
+                if not referee:
+                    import clips
+                    print(f"ref> {clips.words(['say_again'])}")
+                    if speak:
+                        clips.play(["say_again"])
+                    continue
                 print("  ...thinking", flush=True)
                 result = referee.turn(audio_wav=wav)
         except (KeyboardInterrupt, EOFError):

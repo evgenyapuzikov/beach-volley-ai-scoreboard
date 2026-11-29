@@ -41,3 +41,6 @@ simulator/.mock_state*.json
 
 # Firmware QEMU build (firmware/tools/qemu.py)
 firmware/build-qemu/
+
+# Generated placeholder voice clips (simulator/voice/make_clips.py)
+simulator/voice/clips/
