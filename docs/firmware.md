@@ -30,6 +30,7 @@ in `espressif/idf:v6.1.1` and uploads the `.bin` files as an artifact.
 | Path | Role |
 |---|---|
 | `firmware/components/{match_engine,display_ui,voice_core}` | the same pure C++17 code as the host tests and simulator (dual-mode CMake: IDF component on device) |
+| `firmware/components/admin_core` | the admin REST API (docs/rest_api.md) as pure C++17: PIN/sessions, settings, Wi-Fi list, players, history, Garmin webhook; platform access through ports (store, secrets, network, clock, random). The simulator runs it today; 4B-2 adds the `esp_http_server` adapter |
 | `firmware/main/board_pins.hpp` | pin map, every pin with its source (docs/pinout.md) |
 | `firmware/main/hub75_canvas.hpp` | `ICanvas` on the esp-hub75 DMA driver, double-buffered: the only hardware drawing code |
 | `firmware/main/engine_host.*` | the one owner of the match: `MatchEngine` + `ToolDispatcher` + `BannerDirector` behind a mutex; every way of scoring calls `call_tool()` with the LLM tool contract |
@@ -66,3 +67,17 @@ match), with `SCAN_1_8_32PX_INTERLEAVED` selectable in menuconfig.
    the estimate in docs/display_ui.md (~1.1 A average, ~1.55 A worst for the
    panel); re-baseline the power test if needed.
 6. **Pins:** re-check the audio pins against the schematic before 4C.
+7. **Secrets encryption:** enable NVS encryption (`nvs_keys` partition, flash
+   encryption decision) and move the LLM key and Wi-Fi passwords there; see
+   below.
+
+## Known temporary exception: secrets stored unencrypted
+
+CLAUDE.md invariant #3 asks for secrets in **encrypted** NVS. Until the
+hardware is here, Phase 4B stores the LLM API key and Wi-Fi passwords in
+plain NVS (decided 2026-11-29): NVS encryption ties into flash encryption and
+eFuse key burning, which cannot be tried or recovered without a board.
+Secrets are still write-only through the API, never logged, never committed
+and never written to the settings store. Enabling encryption is step 7 of the
+bring-up checklist; `admin_core` does not change (only the `SecretStore`
+adapter does).

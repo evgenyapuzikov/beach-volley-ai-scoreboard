@@ -3,7 +3,8 @@
 
 add_library(beachref_sim_core STATIC sim/session.cpp)
 target_include_directories(beachref_sim_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/sim)
-target_link_libraries(beachref_sim_core PUBLIC beachref::display_ui beachref::voice_core)
+target_link_libraries(beachref_sim_core PUBLIC beachref::display_ui beachref::voice_core
+                                               beachref::admin_core)
 
 add_executable(beachref_sim sim/main.cpp)
 target_link_libraries(beachref_sim PRIVATE beachref_sim_core)

@@ -1,10 +1,12 @@
 # BeachRef admin REST API (v1)
 
-Contract between the `web_ui/` SPA and the board. Implemented today by the
-simulator mock ([`simulator/admin_api.py`](../simulator/admin_api.py), tested
-end-to-end by `simulator/tests/test_admin_api.py`); the ESP32 firmware
-implements the same contract in Phase 4. Any change here must be reflected in
-both (CLAUDE.md §8).
+Contract between the `web_ui/` SPA and the board. Implemented once, in pure
+C++17, by [`firmware/components/admin_core`](../firmware/components/admin_core)
+(unit tests in `tests/admin_core`). The simulator runs that code inside
+`beachref_sim` (tested end-to-end by `simulator/tests/test_admin_api.py`), and
+the firmware will serve it through `esp_http_server` (Phase 4B-2). The SPA
+files and the `/events` stream are served by the adapters. Any change here
+must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 
 - Base path `/api/v1`. JSON in and out (`Content-Type: application/json` is
   required on requests with a body; other types get **415**).
@@ -26,12 +28,16 @@ both (CLAUDE.md §8).
 
 - **No default PIN** (CLAUDE.md invariant #3). Until one is set, protected
   endpoints are open and the SPA prompts to set one.
-- PIN: 4–8 digits, stored only as a salted PBKDF2-SHA256 hash.
+- PIN: 4–8 digits, stored only as a salted PBKDF2-SHA256 hash
+  (`{salt, hash, iter}`, 10,000 iterations, so the count can be raised later).
 - Login sets cookie `beachref_session` (`HttpOnly; SameSite=Strict; Path=/`,
   12 h). 5 wrong PINs lock logins for 60 s.
 - Secrets are **write-only**: the LLM API key and Wi-Fi passwords are never
-  returned. The device stores them encrypted in NVS; the mock keeps them in
-  memory only.
+  returned and never written to the settings store. The simulator keeps them
+  in memory only. On the device they go to NVS, **unencrypted until hardware
+  bring-up** (temporary exception to CLAUDE.md invariant #3, see
+  [firmware.md](firmware.md)); NVS encryption with the `nvs_keys` partition
+  is enabled at bring-up.
 
 ## Auth
 

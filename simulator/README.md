@@ -26,16 +26,20 @@ with WSL, run both commands in WSL and open the URL in the Windows browser
 Talk to the referee with your laptop: [`voice/`](voice/README.md) (Gemini,
 push-to-talk). It drives this same server, so the LED page shows every point.
 
-## Admin page and REST API mock
+## Admin page and REST API
 
-The same server also runs the admin REST API mock ([`admin_api.py`](admin_api.py),
-contract in [docs/rest_api.md](../docs/rest_api.md)) and serves the phone admin
-page from [`web_ui/`](../web_ui) at <http://localhost:8064/admin/>. Points scored
+The same server also answers the admin REST API (contract in
+[docs/rest_api.md](../docs/rest_api.md)) and serves the phone admin page from
+[`web_ui/`](../web_ui) at <http://localhost:8064/admin/>. The API is not a
+mock: `server.py` forwards each request to `beachref_sim`, which runs the
+board's own C++ implementation
+([`firmware/components/admin_core`](../firmware/components/admin_core)). Points scored
 there, on this LED page, by voice or by the Garmin webhook (`/garmin-score`)
 all go through the same engine.
 
-- Settings, history and the player list persist in `simulator/.mock_state.json`
-  (git-ignored; `--state PATH` to change). It never contains secrets: the
+- Settings, history and the player list persist in `simulator/.sim_state.json`
+  (git-ignored; `--state PATH` to change; `beachref_sim --state FILE` when
+  running the binary directly). It never contains secrets: the
   admin PIN is stored as a salted hash, and the LLM key and Wi-Fi passwords
   stay in memory only.
 - There is no default PIN. Set one in the admin page (Settings → Security),
