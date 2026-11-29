@@ -82,8 +82,8 @@ beach-volley-ai-scoreboard/
 │   │   └── web_admin/        # Captive portal, mDNS, REST API, Garmin webhook, NVS config
 │   └── main/                 # Waveshare ESP32-S3-RGB-Matrix hardware glue & HUB75 1/8-scan setup
 ├── web_ui/                   # Lightweight (<50KB gzipped) mobile SPA Admin UI for LittleFS
-├── simulator/                # Desktop/browser 64x32 LED simulator + voice/HTTP mock test harness
-├── prompts/                  # tools.json (LLM tool contract), referee persona packs
+├── simulator/                # Browser 64x32 LED simulator, admin API mock, voice/ desktop harness (Gemini)
+├── prompts/                  # tools.json (LLM tool contract), system_prompt.md, personas/*.json
 ├── tests/                    # Native C++ unit tests (GoogleTest/Catch2) run in GitHub Actions
 ├── docs/                     # Pinouts, wiring diagram, 1/8-scan notes, API & tool JSON schemas
 └── .github/workflows/        # CI: native unit tests + ESP-IDF compile check

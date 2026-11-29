@@ -21,6 +21,11 @@ Open <http://localhost:8064>. The server binds to `127.0.0.1` only. On Windows
 with WSL, run both commands in WSL and open the URL in the Windows browser
 (WSL forwards localhost).
 
+## Voice harness
+
+Talk to the referee with your laptop: [`voice/`](voice/README.md) (Gemini,
+push-to-talk). It drives this same server, so the LED page shows every point.
+
 ## Admin page and REST API mock
 
 The same server also runs the admin REST API mock ([`admin_api.py`](admin_api.py),
