@@ -2,6 +2,7 @@
 #include "display_ui/renderer.hpp"
 
 #include <string>
+#include <utility>
 
 #include "display_ui/fonts.hpp"
 
@@ -108,22 +109,50 @@ Rgb banner_color(const DisplayModel& model, const Banner& b) {
 // Screens
 // ---------------------------------------------------------------------------
 
-void render_scoreboard(ICanvas& canvas, const DisplayModel& model) {
+std::string format_clock(uint64_t elapsed_ms) {
+  uint64_t secs = elapsed_ms / 1000;
+  if (secs > 99 * 60 + 59) secs = 99 * 60 + 59;
+  const uint64_t m = secs / 60, sec = secs % 60;
+  return std::to_string(m) + ":" + (sec < 10 ? "0" : "") + std::to_string(sec);
+}
+
+uint64_t match_clock_ms(const DisplayModel& model, uint64_t now_ms) {
+  const uint64_t end = model.clock_stopped ? model.clock_stop_ms : now_ms;
+  return end > model.clock_start_ms ? end - model.clock_start_ms : 0;
+}
+
+void render_scoreboard(ICanvas& canvas, const DisplayModel& model, uint64_t now_ms) {
   canvas.clear();
   const Team left = model.left_team;
   const Team right = model.right_team();
   draw_team_score(canvas, model.team(left).score, kLeftAreaX, model.team(left).color);
   draw_team_score(canvas, model.team(right).score, kRightAreaX, model.team(right).color);
 
+  // Bottom row: sets won under each team's score, match clock in the centre.
   if (model.best_of_sets > 1) {
-    draw_pair(canvas, model.team(left).sets, model.team(left).color, model.team(right).sets,
-              model.team(right).color, kCenterX, kCenterWidth, kSetScoreY, TextStyle::Tiny);
+    for (const auto& [team, area_x] : {std::pair<Team, int>{left, kLeftAreaX},
+                                       std::pair<Team, int>{right, kRightAreaX}}) {
+      const std::string sets = std::to_string(model.team(team).sets);
+      const int w = text_width(sets, TextStyle::Tiny);
+      draw_text(canvas, sets, area_x + (kTeamAreaWidth - w) / 2, kBottomY, model.team(team).color,
+                TextStyle::Tiny);
+    }
   }
+  const std::string clock = format_clock(match_clock_ms(model, now_ms));
+  draw_text(canvas, clock, (kWidth - text_width(clock, TextStyle::Tiny)) / 2, kBottomY,
+            colors::kClock, TextStyle::Tiny);
 
+  // Serve indicator, in the serving team's colour (no serve bar any more).
   if (model.phase != Phase::MatchOver) {
-    const int area_x = model.serving_team == left ? kLeftAreaX : kRightAreaX;
-    canvas.fill_rect(area_x + (kTeamAreaWidth - kServeBarWidth) / 2, kServeBarY, kServeBarWidth,
-                     kServeBarHeight, model.team(model.serving_team).color);
+    const TeamView& server_team = model.team(model.serving_team);
+    if (server_team.players >= 2 && model.server_number >= 1 && model.server_number <= 9) {
+      draw_text(canvas, std::to_string(model.server_number), kServerNumberX, kServerNumberY,
+                server_team.color, TextStyle::Banner);
+    } else {
+      // Rounded 4x4 dot.
+      canvas.fill_rect(kServeDotX + 1, kServeDotY, 2, kServeDotSize, server_team.color);
+      canvas.fill_rect(kServeDotX, kServeDotY + 1, kServeDotSize, 2, server_team.color);
+    }
   }
 }
 
@@ -174,7 +203,7 @@ void render_frame(ICanvas& canvas, const DisplayModel& model, const BannerDirect
   } else if (const Banner* b = banners.current(now_ms)) {
     render_banner(canvas, model, *b, now_ms);
   } else {
-    render_scoreboard(canvas, model);
+    render_scoreboard(canvas, model, now_ms);
   }
   draw_status_pixel(canvas, model.device, now_ms);
   canvas.present();

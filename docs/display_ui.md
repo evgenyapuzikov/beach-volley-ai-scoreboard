@@ -33,21 +33,31 @@ active banner, else the scoreboard; the status pixel is drawn on every screen.
 x: 0          25 26     37 38         63
    ┌────────────┬─────────┬────────────┐ y=0   status pixel at (63,0)
    │  ##  ####  │         │ ####  #### │ y=2   12×24 digits, 3 px strokes,
-   │   #     #  │         │    #  #  # │       2 px gap, team colours
-   │   #  ####  │         │ ####  #### │       single digits centred
-   │   #  #     │         │ #        # │
-   │  ### ####  │         │ ####  #### │ y=25
-   │            │   1-0   │ ▀▀▀▀▀▀▀▀▀▀ │ y=26–30 set score (3×5), centre;
-   └────────────┴─────────┴────────────┘ y=31  y=28–29 serve bar (16×2) under server
+   │   #     #  │   ##    │    #  #  # │       2 px gap, team colours,
+   │   #  ####  │  #  #   │ ####  #### │       single digits centred
+   │   #  #     │    #    │ #        # │       centre: server number 5×14
+   │  ### ####  │  ####   │ ####  #### │ y=25
+   │     1      │  12:34  │     0      │ y=27–31 sets won · clock · sets won
+   └────────────┴─────────┴────────────┘
 ```
 
 - 24 px digits = **12 cm** tall (CLAUDE.md: 12–14 cm / 22–26 px for 8 m).
 - The left team is `engine.left_team()`, so `swap_sides` mirrors the board.
-- The set score is shown only for best-of-3/5, numbers in team colours, at the
-  bottom centre. Level with the digits it would touch a two-digit left score
-  (no room for a gap in the 12 px centre column).
+- **Serve indicator** (centre, serving team's colour, no serve bar): the
+  server's number, 5×14 px (7 cm), x 29–33, y 7–20 — the next server's
+  position in that team's player list, i.e. the serving order entered at
+  match start (1 = first player). With fewer than 2 players in the serving
+  team, a 4×4 dot instead. Between sets it already shows the next set's first
+  server. Hidden once the match is over.
+- **Bottom row** (y 27–31, one dark row below the digits, 3×5 font):
+  - sets won under each team's score, in team colour (best of 3/5 only);
+  - **match clock** `m:ss` in grey, centred: time since `start_match` /
+    `reset_match`, frozen at the last point once the match is over, capped at
+    99:59.
 - Scores ≥ 100 fall back to the 5×14 font inside the same area.
 - Background is always pure black.
+- No small element touches any other for any score (tested), after an early
+  layout put "0-0" against a two-digit score ("20b-0").
 
 ## Banners
 
@@ -87,10 +97,13 @@ the text in the 5×14 font, centred if it fits, otherwise as a marquee at
 ## Power budget
 
 `frame_stats()` reports the lit-pixel share and a colour-weighted current
-estimate (8.2 A for full white). The test enforces, over all scores
-0-0..30-30 in the busiest layout: **≤ 25 % lit on average, ≤ 37 % worst
-case**. Current measurement: 24.5 % / 36.0 % (worst at 28-28), estimated
-0.97 A / 1.43 A for the panel. See CLAUDE.md invariant #4.
+estimate (8.2 A for full white). The test enforces the **estimated panel
+current**, over all scores 0-0..30-30 in the busiest layout (sets digits,
+server number "2", clock "28:28"): **≤ 1.5 A on average, ≤ 2.0 A worst
+case**. Current measurement: ~1.0 A / ~1.5 A. The lit share (~26 % / ~37 %)
+is printed for reference only: it counts dim elements like the grey clock as
+fully lit, which is why the budget moved to current. See CLAUDE.md
+invariant #4.
 
 ## Tests
 

@@ -161,7 +161,9 @@ TEST(Frame, PicksScreenAndAlwaysDrawsStatusPixel) {
   render_frame(c, make_display_model(e, dev), d, 0);
   EXPECT_EQ(c.present_count(), 1);
   EXPECT_EQ(c.get(L::kStatusX, L::kStatusY), colors::kStatusWifiOk);
-  EXPECT_GT(count_lit(c, {0, L::kServeBarY, 64, 2}), 0);  // scoreboard
+  const Rect server_box{L::kServerNumberX, L::kServerNumberY, L::kServerNumberWidth,
+                       L::kServerNumberHeight};
+  EXPECT_GT(count_color(c, kColorA, server_box), 0);  // scoreboard: Anna (1) serves
 
   et::add_points(e, Team::A, 7);  // switch
   d.update(make_display_model(e, dev), 1000);
@@ -171,7 +173,7 @@ TEST(Frame, PicksScreenAndAlwaysDrawsStatusPixel) {
 
   render_frame(c, make_display_model(e, dev), d, 5000);  // banner over
   EXPECT_EQ(count_color(c, colors::kSwitch, {0, 0, 64, 32}), 0);
-  EXPECT_GT(count_lit(c, {0, L::kServeBarY, 64, 2}), 0);
+  EXPECT_GT(count_color(c, kColorA, server_box), 0);
 
   et::add_points(e, Team::A, 14);  // 21-0: match over
   d.update(make_display_model(e, dev), 6000);
@@ -196,6 +198,8 @@ TEST(Frame, ModelReflectsEngine) {
   EXPECT_EQ(m.team(Team::B).sets, 1);
   EXPECT_EQ(m.left_team, Team::B);
   EXPECT_EQ(m.serving_team, Team::A);
+  EXPECT_EQ(m.server_number, 1);  // Anna (only player)
+  EXPECT_EQ(m.team(Team::A).players, 1);
   EXPECT_EQ(m.best_of_sets, 3);
   EXPECT_EQ(m.point_seq, 22u);
   EXPECT_EQ(m.last_point_team, Team::A);

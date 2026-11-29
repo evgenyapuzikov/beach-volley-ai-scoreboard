@@ -54,6 +54,29 @@ TEST(SetsAndMatch, NextPointAutoStartsNextSet) {
   EXPECT_EQ(e.serving_team(), Team::A);
 }
 
+TEST(SetsAndMatch, BetweenSetsNextSetsFirstServerIsReported) {
+  auto e = make_engine(best_of_three());
+  add_points(e, Team::A, 21);  // A served throughout set 1 and won it
+  ASSERT_EQ(e.phase(), Phase::SetOver);
+  // Set 2 opens with B serving (A served first in set 1), player 0.
+  EXPECT_EQ(e.serving_team(), Team::B);
+  EXPECT_EQ(e.current_server_index(), 0);
+  EXPECT_EQ(e.current_server_name(), "Boris");
+  EXPECT_TRUE(contains(e.status_json(), R"("serving":{"team":"B","player_index":0,"player":"Boris")"));
+  // The final score of set 1 is still what the board shows.
+  EXPECT_EQ(e.score(Team::A), 21);
+
+  e.add_point(Team::B);  // first rally of set 2, served by Boris
+  EXPECT_EQ(e.current_set(), 1);
+  EXPECT_FALSE(e.milestones().side_out);
+  EXPECT_EQ(e.events().back().serving_team, Team::B);
+  EXPECT_EQ(e.current_server_name(), "Boris");
+
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);  // back between sets
+  EXPECT_EQ(e.serving_team(), Team::B);
+  EXPECT_EQ(e.current_server_name(), "Boris");
+}
+
 TEST(SetsAndMatch, StartNextSetOnlyAllowedWhenSetIsOver) {
   auto e = make_engine(best_of_three());
   EXPECT_EQ(e.start_next_set(), Status::InvalidState);

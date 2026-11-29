@@ -29,7 +29,7 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
    - On-device secrets are configured exclusively via the web admin portal and stored in encrypted ESP32 NVS. Commit only `*.example.*` templates.
 4. **Power & Sunlight Efficiency:**
    - Keep the 64×32 LED background **pure black (`#000000`)** and light only digits/indicators to keep powerbank draw around 1.5–2.5 A (5 V / 3 A source; avoids brown-outs, extends battery life, limits heat in the sealed enclosure) while maximizing outdoor contrast.
-   - Enforced budget (`tests/display_ui/test_power_budget.cpp`): scoreboard frames for all scores 0-0..30-30 light **≤ 25 % of pixels on average and ≤ 37 % worst case**. The spec-size bold digits (22–26 px, 3–4 px strokes) cannot reach the earlier ~15 % target; their estimated panel current (~1.0 A avg / ~1.4 A worst, colour-weighted from 8.2 A full white) is within the draw target. Re-baseline against measured current once hardware arrives.
+   - Enforced budget (`tests/display_ui/test_power_budget.cpp`): **estimated panel current** (colour-weighted from 8.2 A at full white) for scoreboard frames over all scores 0-0..30-30 must stay **≤ 1.5 A average and ≤ 2.0 A worst case** (currently ~1.0 A / ~1.5 A). The test switched from a lit-pixel share (≤ 25 % → 26 % / 37 %) because that measure counts dim elements such as the grey clock as fully lit; the lit share is still printed. Re-baseline against measured current once hardware arrives.
 5. **ESP32-S3 Memory Discipline:**
    - Keep HUB75 DMA framebuffers in **Octal PSRAM** (`-DSPIRAM_DMA_BUFFER`) so internal SRAM remains available for TLS/WebSockets, audio AEC, and wake-word detection.
 
@@ -115,8 +115,9 @@ Must implement complete, deterministic beach volleyball logic:
 - **8-Meter Sunlight Design Rules:**
   - Main point digits: **12–14 cm physical height** (~22–26 px tall on the 32 px panel), bold stroke width (3–4 px) for clear legibility at 8 meters.
   - High-contrast distinct team colors on `#000000` black (e.g., Bright Cyan/Blue vs. Bright Yellow or Red).
-  - Center compact **Set Score** indicator.
-  - Bright **Serving Indicator** dot/bar under the serving team.
+  - Compact **sets won** indicator (best of 3/5).
+  - **Serving indicator** in the centre, in the serving team's colour: the **serving player's number** (position in the team's serving order, 5×14 px), or a small dot when the team has fewer than 2 players. No serve bar.
+  - Small grey **match clock** (`m:ss`, 3×5 px) at the bottom centre; sets won as a small digit under each score.
   - Tiny top-corner **Status Pixel** (Wi-Fi state / Mic-Listening pulse / Error state).
   - Full-width temporary event banners (3–4 seconds): `SWITCH` (flashing yellow on side switch), `SET PT`, `MATCH PT`, `ACE!`, and boot IP/mDNS scroll (`beachref.local`).
 

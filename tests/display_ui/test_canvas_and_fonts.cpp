@@ -125,6 +125,9 @@ TEST(Fonts, TinyGlyphs) {
     EXPECT_EQ(g->width, 3);
     EXPECT_EQ(g->height, 5);
   }
+  ASSERT_NE(tiny_glyph(':'), nullptr);  // 1 px wide, for the match clock
+  EXPECT_EQ(tiny_glyph(':')->width, 1);
+  EXPECT_EQ(text_width("12:34", TextStyle::Tiny), 17);
   EXPECT_EQ(tiny_glyph('A'), nullptr);
 }
 
