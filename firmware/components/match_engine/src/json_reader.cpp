@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-#include "json_reader.hpp"
+#include "match_engine/json_reader.hpp"
 
 #include <cstring>
 
-namespace beachref::detail {
+namespace beachref::json {
 
 const JsonValue* JsonValue::get(const char* key) const {
   if (type != Type::Object) return nullptr;
@@ -220,4 +220,4 @@ bool parse_json(const std::string& in, JsonValue* out, std::string* error) {
   return Parser(in, error).document(out);
 }
 
-}  // namespace beachref::detail
+}  // namespace beachref::json

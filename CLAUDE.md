@@ -21,7 +21,7 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
    - All game rules, arithmetic, rotation logic, side-switch triggers, and undo history live in a deterministic C++17 `MatchEngine`.
    - The LLM acts strictly as a natural-language interface and commentator via **structured tool/function calls**.
 2. **Strict Hardware Decoupling (Host-Testable Core):**
-   - `match_engine/` and `display_ui/` MUST contain **zero ESP-IDF, Arduino, or FreeRTOS headers**.
+   - `match_engine/`, `display_ui/` and `voice_core/` MUST contain **zero ESP-IDF, Arduino, or FreeRTOS headers**.
    - Both must compile and pass unit tests natively on Linux/Windows/macOS so contributors without physical hardware can develop and test via PRs and GitHub Actions CI.
    - All display rendering targets an abstract `ICanvas` interface (`setPixel`, `clear`, `present`, etc.).
 3. **Zero Hardcoded Secrets:**
@@ -29,7 +29,7 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
    - On-device secrets are configured exclusively via the web admin portal and stored in encrypted ESP32 NVS. Commit only `*.example.*` templates.
 4. **Power & Sunlight Efficiency:**
    - Keep the 64×32 LED background **pure black (`#000000`)** and light only digits/indicators to keep powerbank draw around 1.5–2.5 A (5 V / 3 A source; avoids brown-outs, extends battery life, limits heat in the sealed enclosure) while maximizing outdoor contrast.
-   - Enforced budget (`tests/display_ui/test_power_budget.cpp`): **estimated panel current** (colour-weighted from 8.2 A at full white) for scoreboard frames over all scores 0-0..30-30 must stay **≤ 1.5 A average and ≤ 2.0 A worst case** (currently ~1.0 A / ~1.5 A). The test switched from a lit-pixel share (≤ 25 % → 26 % / 37 %) because that measure counts dim elements such as the grey clock as fully lit; the lit share is still printed. Re-baseline against measured current once hardware arrives.
+   - Enforced budget (`tests/display_ui/test_power_budget.cpp`): **estimated panel current** (colour-weighted from 8.2 A at full white) for scoreboard frames over all scores 0-0..30-30 must stay **≤ 1.5 A average and ≤ 2.0 A worst case** (currently ~1.1 A / ~1.55 A). The test switched from a lit-pixel share (≤ 25 % → 26 % / 37 %) because that measure counts dim elements such as the grey clock as fully lit; the lit share is still printed. Re-baseline against measured current once hardware arrives.
 5. **ESP32-S3 Memory Discipline:**
    - Keep HUB75 DMA framebuffers in **Octal PSRAM** (`-DSPIRAM_DMA_BUFFER`) so internal SRAM remains available for TLS/WebSockets, audio AEC, and wake-word detection.
 
@@ -77,12 +77,13 @@ beach-volley-ai-scoreboard/
 │   ├── components/
 │   │   ├── match_engine/     # Pure C++17 (NO ESP32 headers) — rules, rotations, side-switch, undo
 │   │   ├── display_ui/       # Pure C++17 — 64x32 layout, bitmap fonts, banners via ICanvas
-│   │   ├── voice_agent/      # Wake-word (ESP-SR), audio pipeline, LLM/MCP tool dispatch
+│   │   ├── voice_core/       # Pure C++17 — LLM tool dispatch onto MatchEngine, commentary/banter policy
+│   │   ├── voice_agent/      # Wake-word (ESP-SR), audio pipeline, LLM transport (uses voice_core)
 │   │   └── web_admin/        # Captive portal, mDNS, REST API, Garmin webhook, NVS config
 │   └── main/                 # Waveshare ESP32-S3-RGB-Matrix hardware glue & HUB75 1/8-scan setup
 ├── web_ui/                   # Lightweight (<50KB gzipped) mobile SPA Admin UI for LittleFS
 ├── simulator/                # Desktop/browser 64x32 LED simulator + voice/HTTP mock test harness
-├── prompts/                  # JSON referee persona packs & commentary rules
+├── prompts/                  # tools.json (LLM tool contract), referee persona packs
 ├── tests/                    # Native C++ unit tests (GoogleTest/Catch2) run in GitHub Actions
 ├── docs/                     # Pinouts, wiring diagram, 1/8-scan notes, API & tool JSON schemas
 └── .github/workflows/        # CI: native unit tests + ESP-IDF compile check
@@ -104,7 +105,7 @@ Must implement complete, deterministic beach volleyball logic:
 - **Game State & Rules:**
   - Tracks current set points, sets won, serving team, and **exact current server per team**.
   - **Server rotation:** Advances a team's server index **only on a side-out** (when serve switches to that team), cycling through the team's player list in order.
-  - **Side switch alerts:** Automatically flags `side_switch_due = true` when `(scoreA + scoreB) % 7 == 0` in 21-point sets, or `% 5 == 0` in 15-point sets (configurable interval).
+  - **Side switch alerts:** Automatically flags `side_switch_due = true` when `(scoreA + scoreB) % 7 == 0` in 21-point sets, or `% 5 == 0` in 15-point sets (configurable interval). With `auto_swap_sides` (default on) the board's left/right orientation swaps automatically on that point, and undoing the point swaps it back; the scoreboard shows a yellow `<-->` switch sign next to the score until the next point.
   - **Technical timeout:** Flags technical timeout at total `21` points in a 21-point set (optional toggle).
   - **Match milestones:** Detects `set_point`, `match_point`, `deuce`, `set_won`, `match_won`, and **serve streaks** (3+ consecutive points by the same server).
   - **Event Log & Undo:** Stores an ordered history of immutable state transitions so `undo_last_point()` accurately reverts score, side-outs, server rotation, and set boundaries.
@@ -126,64 +127,16 @@ Must implement complete, deterministic beach volleyball logic:
   - Local `ESP-SR` wake word (e.g., *"Hey Ref"*) → play short local chime → capture 3–5 s audio clip via ES7210 AEC → send to Cloud AI (**Gemini Flash native audio** or **STT → LLM → TTS**) with tool calling → execute tool on `MatchEngine` → update P5 display → play spoken response.
 - **Optional Realtime Mode:** Support swappable transport for **Gemini Live / OpenAI Realtime WebSocket** (auto-close after ~15 s silence to avoid burning idle audio tokens).
 - **Offline Fallback:** Keep a minimal local `ESP-SR` MultiNet command set (`"point team one"`, `"point team two"`, `"undo"`, `"reset"`) + local Flash sound clips (whistle, airhorn, wake chime) so the board remains usable if mobile signal drops.
-- **Banter & Commentary Cooldown:**
+- **Banter & Commentary Cooldown** (implemented deterministically by `voice::CommentaryPolicy`, levels Silent / Helpful / Trash-Talk):
   - Always announce score + server + side switch concisely.
   - Only add jokes, encouragement, or playful roasts when `commentary_cooldown` expires (e.g., every 3–4 points), on a 3+ point streak, at side switches/set point, or when explicitly prompted (*"Hey Ref, roast Kirill"*).
-- **LLM Tool-Calling Contract:**
-  ```json
-  [
-    {
-      "name": "start_match",
-      "description": "Start a new beach volleyball match with teams, players, and target score.",
-      "parameters": {
-        "win_points": "integer (default 21)",
-        "best_of_sets": "integer (1 or 3, default 1)",
-        "point_cap": "integer (optional, 0 = no cap; first to this score wins a regular set)",
-        "deciding_set_point_cap": "integer (optional, 0 = no cap; same for the deciding set)",
-        "team_a_name": "string (default 'Team 1')",
-        "team_a_players": "string[]",
-        "team_b_name": "string (default 'Team 2')",
-        "team_b_players": "string[]",
-        "first_server_team": "'A' | 'B'"
-      }
-    },
-    {
-      "name": "add_point",
-      "description": "Award one point to a team.",
-      "parameters": {
-        "team": "'A' | 'B'",
-        "reason": "'normal' | 'ace' | 'block' | 'out' | 'net' (optional)"
-      }
-    },
-    {
-      "name": "undo_last_point",
-      "description": "Revert the last point and restore previous score and server rotation.",
-      "parameters": {}
-    },
-    {
-      "name": "query_status",
-      "description": "Return current score, sets, server name, and points remaining until side switch.",
-      "parameters": {}
-    },
-    {
-      "name": "swap_sides",
-      "description": "Swap left/right display orientation of Team A and Team B after a court side switch.",
-      "parameters": {}
-    },
-    {
-      "name": "set_sides",
-      "description": "Set which team is shown on the left of the board (idempotent; never changes the score). Prefer over swap_sides when the user names a side, e.g. 'Blue is on the left'.",
-      "parameters": {
-        "left_team": "'A' | 'B'"
-      }
-    },
-    {
-      "name": "reset_match",
-      "description": "Reset the current match back to 0-0.",
-      "parameters": {}
-    }
-  ]
-  ```
+- **LLM Tool-Calling Contract:** the single source of truth is [`prompts/tools.json`](prompts/tools.json) (JSON Schema parameters). It is sent to the LLM by the desktop harness, embedded in firmware, and checked against the C++ `voice::ToolDispatcher` by `tests/voice_core`. Tools:
+  - `start_match` — `win_points`, `best_of_sets` (1/3/5), `point_cap`, `deciding_set_point_cap`, `win_by_two`, `team_a_name` / `team_a_players`, `team_b_name` / `team_b_players` (default names `Team 1` / `Team 2`), `first_server_team` (`A`/`B`).
+  - `add_point` — `team` (`A`/`B`), optional `reason` (`normal`/`ace`/`block`/`out`/`net`).
+  - `undo_last_point`, `query_status`, `swap_sides`, `reset_match` — no parameters.
+  - `set_sides` — `left_team` (`A`/`B`); idempotent, prefer it when the user names a side.
+  - `show_text` — `text` (≤ 50 ASCII chars, running line on the board), optional `seconds`.
+  - Every tool result carries a fresh engine status and a deterministic `announcement` sentence; `add_point` also returns `events` and a `commentary` decision (speak / banter / instruction). The LLM must state scores only from these, never from memory.
 
 ### D. `web_admin/` & `web_ui/` (Networking, Admin & Garmin Fallback)
 - **Wi-Fi Provisioning:** On boot, attempt saved Wi-Fi / phone hotspot networks. If unconnected after 15 seconds, start captive portal AP `BeachRef-Setup` at `192.168.4.1`.

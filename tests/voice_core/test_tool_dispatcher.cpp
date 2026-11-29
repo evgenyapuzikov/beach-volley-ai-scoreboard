@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MIT
+#include <gtest/gtest.h>
+
+#include <fstream>
+#include <set>
+#include <sstream>
+
+#include "match_engine/helpers.hpp"
+#include "match_engine/json_reader.hpp"
+#include "voice_core/tool_dispatcher.hpp"
+
+using namespace beachref;
+using namespace beachref::test;
+using beachref::voice::ToolDispatcher;
+using beachref::voice::ToolResult;
+
+namespace {
+struct Rig {
+  MatchEngine engine;
+  voice::CommentaryPolicy policy;
+  ToolDispatcher dispatcher{engine, &policy};
+  explicit Rig(const MatchConfig& c = make_config()) { engine.start_match(c, 0); }
+  ToolResult call(const std::string& name, const std::string& args = "{}", uint64_t now = 0) {
+    ToolResult r = dispatcher.call(name, args, now);
+    EXPECT_TRUE(JsonValidator::valid(r.json)) << r.json;
+    return r;
+  }
+};
+
+std::string read_file(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+}  // namespace
+
+// ---- Contract: prompts/tools.json is the single source of truth -----------------
+
+TEST(ToolContract, ToolsJsonMatchesDispatcher) {
+  const std::string text = read_file(std::string(BEACHREF_PROMPTS_DIR) + "/tools.json");
+  ASSERT_FALSE(text.empty()) << "prompts/tools.json not found";
+  json::JsonValue root;
+  std::string err;
+  ASSERT_TRUE(json::parse_json(text, &root, &err)) << err;
+  const json::JsonValue* tools = root.get("tools");
+  ASSERT_NE(tools, nullptr);
+
+  std::set<std::string> in_file;
+  for (const json::JsonValue& t : tools->items) {
+    const json::JsonValue* name = t.get("name");
+    ASSERT_NE(name, nullptr);
+    in_file.insert(name->text);
+    ASSERT_NE(t.get("description"), nullptr) << name->text;
+    const json::JsonValue* params = t.get("parameters");
+    ASSERT_NE(params, nullptr) << name->text;
+    EXPECT_EQ(params->get("type")->text, "object") << name->text;
+    // Every declared parameter is accepted by the dispatcher's parser (no
+    // "unknown tool" and no type error for a well-typed sample value).
+    for (std::size_t i = 0; i < params->get("properties")->keys.size(); ++i) {
+      const std::string& key = params->get("properties")->keys[i];
+      const json::JsonValue& schema = params->get("properties")->items[i];
+      const std::string type = schema.get("type")->text;
+      std::string sample;
+      if (const json::JsonValue* en = schema.get("enum"))
+        sample = en->items[0].is(json::JsonValue::Type::String) ? "\"" + en->items[0].text + "\""
+                                                                 : en->items[0].text;
+      else if (type == "integer") sample = key == "seconds" ? "5" : (key == "win_points" ? "21" : "0");
+      else if (type == "boolean") sample = "true";
+      else if (type == "array") sample = "[\"P\"]";
+      else sample = "\"Hi\"";
+      std::string args = "{\"" + key + "\":" + sample;
+      if (name->text == "add_point" && key != "team") args += ",\"team\":\"A\"";
+      if (name->text == "show_text" && key != "text") args += ",\"text\":\"Hi\"";
+      args += "}";
+      Rig r;
+      const ToolResult res = r.call(name->text, args);
+      EXPECT_TRUE(res.ok) << name->text << " " << args << " -> " << res.json;
+    }
+  }
+  const auto& names = ToolDispatcher::tool_names();
+  EXPECT_EQ(in_file, std::set<std::string>(names.begin(), names.end()));
+}
+
+// ---- Individual tools ----------------------------------------------------------------
+
+TEST(ToolDispatcher, AddPointReturnsStatusEventsAnnouncementAndCommentary) {
+  Rig r;
+  const ToolResult res = r.call("add_point", R"({"team":"B","reason":"ace"})", 1000);
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_TRUE(res.engine_changed);
+  EXPECT_EQ(r.engine.score(Team::B), 1);
+  EXPECT_TRUE(contains(res.json, R"("tool":"add_point")"));
+  EXPECT_TRUE(contains(res.json, R"("score":{"A":0,"B":1})"));
+  EXPECT_TRUE(contains(res.json, R"("side_out":true)"));
+  EXPECT_TRUE(contains(res.json, R"("ace":true)"));
+  EXPECT_TRUE(contains(res.json, R"("announcement":"Team 1 0, Team 2 1. Boris (Team 2) to serve.")"))
+      << res.json;
+  EXPECT_TRUE(contains(res.json, R"("commentary":{"level":"helpful","speak":true)"));
+}
+
+TEST(ToolDispatcher, ArgumentErrors) {
+  Rig r;
+  EXPECT_TRUE(contains(r.call("add_point", R"({"team":"C"})").json, R"(\"team\")"));
+  EXPECT_TRUE(contains(r.call("add_point", "{}").json, R"("ok":false)"));
+  EXPECT_TRUE(contains(r.call("add_point", "[1]").json, "JSON object"));
+  EXPECT_TRUE(contains(r.call("add_point", "{oops").json, "not valid JSON"));
+  EXPECT_TRUE(contains(r.call("set_sides", R"({"left_team":1})").json, R"(\"left_team\")"));
+  EXPECT_TRUE(contains(r.call("fly").json, R"(unknown tool \"fly\")"));
+  EXPECT_TRUE(contains(r.call("start_match", R"({"best_of_sets":2})").json, "best_of_sets"));
+  EXPECT_TRUE(contains(r.call("start_match", R"({"win_points":"21"})").json, "wrong type"));
+  EXPECT_EQ(r.engine.state().total_points, 0u);
+}
+
+TEST(ToolDispatcher, EngineStatusErrorsAreReported) {
+  Rig r;
+  const ToolResult undo = r.call("undo_last_point");
+  EXPECT_FALSE(undo.ok);
+  EXPECT_TRUE(contains(undo.json, R"("error":"nothing_to_undo")"));
+  add_points(r.engine, Team::A, 21);
+  const ToolResult late = r.call("add_point", R"({"team":"B"})");
+  EXPECT_FALSE(late.ok);
+  EXPECT_TRUE(contains(late.json, R"("error":"match_over")"));
+  EXPECT_FALSE(late.engine_changed);
+}
+
+TEST(ToolDispatcher, StartMatchWithContractParameters) {
+  Rig r;
+  const ToolResult res = r.call("start_match", R"({"win_points":15,"best_of_sets":3,
+      "point_cap":17,"team_a_name":"Sharks","team_a_players":["Kirill","Max"],
+      "team_b_name":"Gulls","team_b_players":["Olga","Ira"],"first_server_team":"B",
+      "unknown_extra":42})");
+  ASSERT_TRUE(res.ok) << res.json;
+  const MatchConfig& c = r.engine.config();
+  EXPECT_EQ(c.win_points, 15);
+  EXPECT_EQ(c.best_of_sets, 3);
+  EXPECT_EQ(c.point_cap, 17);
+  EXPECT_EQ(c.team_b.players.size(), 2u);
+  EXPECT_EQ(r.engine.current_server_name(), "Olga");
+  EXPECT_TRUE(contains(res.json, R"("announcement":"Sharks 0, Gulls 0. Olga (Gulls) to serve.")"));
+}
+
+TEST(ToolDispatcher, DefaultsWhenStartMatchHasNoArguments) {
+  Rig r(make_config({"X"}, {"Y"}, 15, 3));
+  ASSERT_TRUE(r.call("start_match").ok);
+  EXPECT_EQ(r.engine.config().win_points, 21);
+  EXPECT_EQ(r.engine.config().best_of_sets, 1);
+  EXPECT_EQ(r.engine.config().team_a.name, "Team 1");
+}
+
+TEST(ToolDispatcher, QueryUndoSwapSetSidesReset) {
+  Rig r;
+  r.call("add_point", R"({"team":"A"})");
+  const ToolResult q = r.call("query_status");
+  ASSERT_TRUE(q.ok);
+  EXPECT_FALSE(q.engine_changed);
+  EXPECT_TRUE(contains(q.json, R"("score":{"A":1,"B":0})"));
+  EXPECT_FALSE(contains(q.json, "\"events\""));  // events only after a point
+  EXPECT_TRUE(r.call("swap_sides").engine_changed);
+  EXPECT_EQ(r.engine.left_team(), Team::B);
+  EXPECT_TRUE(r.call("set_sides", R"({"left_team":"A"})").ok);
+  EXPECT_EQ(r.engine.left_team(), Team::A);
+  EXPECT_TRUE(r.call("undo_last_point").ok);
+  EXPECT_EQ(r.engine.score(Team::A), 0);
+  r.call("add_point", R"({"team":"A"})");
+  EXPECT_TRUE(r.call("reset_match").ok);
+  EXPECT_EQ(r.engine.score(Team::A), 0);
+  EXPECT_FALSE(r.engine.can_undo());
+}
+
+TEST(ToolDispatcher, ShowTextSanitizesAndCaps) {
+  Rig r;
+  ToolResult res = r.call("show_text", R"({"text":"  Nice block, Kirill!  ","seconds":8})");
+  ASSERT_TRUE(res.ok);
+  EXPECT_FALSE(res.engine_changed);
+  ASSERT_TRUE(res.has_message);
+  EXPECT_EQ(res.message.text, "Nice block, Kirill!");
+  EXPECT_EQ(res.message.seconds, 8u);
+
+  res = r.call("show_text", R"({"text":"Ole Ð\u009eÐ»Ñ\u008f 😀!","seconds":99})");
+  ASSERT_TRUE(res.ok);
+  EXPECT_EQ(res.message.seconds, 30u);  // clamped
+  for (char c : res.message.text) EXPECT_TRUE(c >= 0x20 && c < 0x7F) << res.message.text;
+
+  res = r.call("show_text", R"({"text":")" + std::string(80, 'x') + R"("})");
+  ASSERT_TRUE(res.ok);
+  EXPECT_EQ(res.message.text.size(), ToolDispatcher::kMaxTextLength);
+  EXPECT_TRUE(contains(res.json, R"("truncated":true)"));
+
+  EXPECT_FALSE(r.call("show_text", R"({"text":"   "})").ok);
+  EXPECT_FALSE(r.call("show_text", "{}").ok);
+}
+
+TEST(ToolDispatcher, SanitizeText) {
+  EXPECT_EQ(ToolDispatcher::sanitize_text("Hi\tthere\n"), "Hi there");
+  EXPECT_EQ(ToolDispatcher::sanitize_text("\xD0\x9E\xD0\xBB\xD1\x8F"), "???");  // one '?' per letter
+  EXPECT_EQ(ToolDispatcher::sanitize_text("a\x01" "b"), "a?b");
+  EXPECT_EQ(ToolDispatcher::sanitize_text("\x80x"), "x");  // stray continuation byte
+}
+
+// ---- Announcements: the facts the LLM must say, computed by the engine ---------------
+
+TEST(Announcement, MidSetWithMilestones) {
+  MatchEngine e = make_engine(make_config({"Anna", "Alex"}, {"Boris", "Bea"}));
+  play_to(e, 11, 10);  // total 21: switch + technical timeout
+  const std::string a = ToolDispatcher::announcement(e);
+  EXPECT_TRUE(contains(a, "Team 1 11, Team 2 10.")) << a;
+  EXPECT_TRUE(contains(a, "Switch sides.")) << a;
+  EXPECT_TRUE(contains(a, "Technical timeout.")) << a;
+}
+
+TEST(Announcement, SetPointMatchPointDeuceAndStreak) {
+  MatchEngine e = make_engine(make_config({"Anna", "Alex"}, {"Boris", "Bea"}, 21, 3));
+  add_points(e, Team::A, 4);
+  EXPECT_TRUE(contains(ToolDispatcher::announcement(e), "Anna has won 4 points in a row on serve."));
+  play_to(e, 20, 18);
+  EXPECT_TRUE(contains(ToolDispatcher::announcement(e), "Set point Team 1."));
+  play_to(e, 20, 20);
+  EXPECT_TRUE(contains(ToolDispatcher::announcement(e), "Deuce."));
+  add_points(e, Team::A, 2);  // set 1 to A
+  const std::string set = ToolDispatcher::announcement(e);
+  EXPECT_TRUE(contains(set, "Set 1 to Team 1, 22-20. Sets: Team 1 1, Team 2 0.")) << set;
+  EXPECT_TRUE(contains(set, "Boris (Team 2) serves first in the next set.")) << set;
+  add_points(e, Team::A, 20);
+  EXPECT_TRUE(contains(ToolDispatcher::announcement(e), "Match point Team 1."));
+  e.add_point(Team::A);
+  EXPECT_EQ(ToolDispatcher::announcement(e), "Team 1 win the match, 2 sets to 0!");
+}
+
+TEST(Announcement, BestOfOneMatchWonGivesFinalScore) {
+  MatchEngine e = make_engine(make_config());
+  play_to(e, 15, 21);
+  EXPECT_EQ(ToolDispatcher::announcement(e), "Team 2 win the match 21-15!");
+}
+
+TEST(Announcement, NoPlayerNamesUsesTeam) {
+  MatchEngine e = make_engine(make_config({}, {}));
+  EXPECT_TRUE(contains(ToolDispatcher::announcement(e), "Team 1 to serve."));
+}

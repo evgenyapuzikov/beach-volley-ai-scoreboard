@@ -15,6 +15,13 @@ const Rect kLeftSets{L::kLeftAreaX + 11, L::kBottomY, 3, 5};
 const Rect kRightSets{L::kRightAreaX + 11, L::kBottomY, 3, 5};
 const Rect kClock{20, L::kBottomY, 24, 5};  // "m:ss" .. "99:59", centred
 const Rect kBottomRow{0, L::kBottomY, 64, 5};
+const Rect kSwitchSign{L::kSwitchSignX, L::kSwitchSignY, L::kSwitchSignWidth,
+                       L::kSwitchSignHeight};
+
+DisplayModel at_switch(DisplayModel m) {
+  m.milestones.side_switch_due = true;
+  return m;
+}
 
 MemoryCanvas draw(const DisplayModel& m, uint64_t now_ms = 0) {
   MemoryCanvas c;
@@ -64,6 +71,11 @@ TEST(Scoreboard, GoldenSwappedSides) {
                              draw(model(7, 15, Team::A, 1, Team::B), 65000)));  // 1:05
 }
 
+TEST(Scoreboard, GoldenSwitchSign) {
+  EXPECT_TRUE(matches_golden("scoreboard_7_7_switch_sign",
+                             draw(at_switch(with_server(model(7, 7, Team::A), 2)), 0)));
+}
+
 TEST(Scoreboard, GoldenServerNumber) {
   EXPECT_TRUE(matches_golden("scoreboard_12_10_server_2",
                              draw(with_server(model(12, 10, Team::B, 3, Team::A, 1, 0), 2), 0)));
@@ -83,6 +95,11 @@ TEST(Scoreboard, OnlyDesignatedRegionsAreLitForAllScores) {
           ASSERT_TRUE(only_lit_inside(c, {kLeftDigits, kRightDigits, kServerNumber, kBottomRow},
                                       &where))
               << a << "-" << b << " stray pixel at " << where;
+          const MemoryCanvas s = draw(at_switch(m), 3599000);
+          ASSERT_TRUE(only_lit_inside(
+                          s, {kLeftDigits, kRightDigits, kServerNumber, kBottomRow, kSwitchSign},
+                          &where))
+              << a << "-" << b << " (switch) stray pixel at " << where;
         }
 }
 
@@ -100,7 +117,33 @@ TEST(Scoreboard, SmallElementsNeverTouchOtherElements) {
           ASSERT_TRUE(isolated(c, kLeftSets)) << a << "-" << b << " left sets";
           ASSERT_TRUE(isolated(c, kRightSets)) << a << "-" << b << " right sets";
           ASSERT_TRUE(isolated(c, kClock)) << a << "-" << b << " clock";
+          const MemoryCanvas s = draw(at_switch(m), 5999000);
+          ASSERT_TRUE(isolated(s, kSwitchSign)) << a << "-" << b << " switch sign";
+          ASSERT_TRUE(isolated(s, kServerNumber)) << a << "-" << b << " server (switch)";
         }
+}
+
+TEST(Scoreboard, SwitchSignOnlyWhileSwitchIsDue) {
+  const MemoryCanvas due = draw(at_switch(model(7, 0)));
+  EXPECT_EQ(count_color(due, colors::kSwitch, kSwitchSign), 17);
+  EXPECT_EQ(count_lit(due, kSwitchSign), 17);
+  EXPECT_EQ(count_lit(draw(model(7, 0)), kSwitchSign), 0);
+  DisplayModel over = at_switch(model(21, 14));
+  over.phase = Phase::MatchOver;
+  EXPECT_EQ(count_lit(draw(over), kSwitchSign), 0);
+}
+
+TEST(Scoreboard, SwitchSignFromEngineUntilNextPoint) {
+  MatchEngine e = beachref::test::make_engine(beachref::test::make_config());
+  beachref::test::add_points(e, Team::A, 7);
+  MemoryCanvas c;
+  render_scoreboard(c, make_display_model(e));
+  EXPECT_EQ(count_color(c, colors::kSwitch, kSwitchSign), 17);
+  // The board has been swapped automatically: team A's 7 is now on the right.
+  EXPECT_GT(count_color(c, kColorA, kRightDigits), 0);
+  e.add_point(Team::A);
+  render_scoreboard(c, make_display_model(e));
+  EXPECT_EQ(count_lit(c, kSwitchSign), 0);
 }
 
 TEST(Scoreboard, DigitsUseTeamColorsAndFullDigitHeight) {

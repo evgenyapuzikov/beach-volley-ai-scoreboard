@@ -235,6 +235,10 @@ PointResult MatchEngine::add_point(Team team, PointReason reason, uint64_t now_m
   }
 
   state_.milestones = compute_milestones(side_out, reason);
+  if (config_.auto_swap_sides && state_.milestones.side_switch_due) {
+    left_team_ = other(left_team_);
+    ev.auto_swapped = true;
+  }
 
   ev.side_out = side_out;
   ev.score_after = set.score;
@@ -244,6 +248,7 @@ PointResult MatchEngine::add_point(Team team, PointReason reason, uint64_t now_m
 
 Status MatchEngine::undo_last_point() {
   if (history_.empty()) return Status::NothingToUndo;
+  if (events_.back().auto_swapped) left_team_ = other(left_team_);  // switch didn't happen
   state_ = history_.back().before;
   history_.pop_back();
   events_.pop_back();

@@ -315,6 +315,32 @@ constexpr const char* kText_bang[7] = {"..#..", "..#..", "..#..", "..#..", "..#.
 constexpr const char* kText_colon[7] = {".....", ".##..", ".##..", ".....", ".##..", ".##..", "....."};
 constexpr const char* kText_question[7] = {".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."};
 constexpr const char* kText_slash[7] = {"....#", "....#", "...#.", "..#..", ".#...", "#....", "#...."};
+constexpr const char* kText_comma[7] = {".....", ".....", ".....", ".....", ".##..", "..#..", ".#..."};
+constexpr const char* kText_apostrophe[7] = {"..#..", "..#..", ".#...", ".....", ".....", ".....", "....."};
+constexpr const char* kText_quote[7] = {".#.#.", ".#.#.", ".....", ".....", ".....", ".....", "....."};
+constexpr const char* kText_amp[7] = {".##..", "#..#.", "#.#..", ".#...", "#.#.#", "#..#.", ".##.#"};
+constexpr const char* kText_plus[7] = {".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."};
+constexpr const char* kText_lparen[7] = {"...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#."};
+constexpr const char* kText_rparen[7] = {".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#..."};
+constexpr const char* kText_hash[7] = {".#.#.", ".#.#.", "#####", ".#.#.", "#####", ".#.#.", ".#.#."};
+constexpr const char* kText_at[7] = {".###.", "#...#", "#.###", "#.#.#", "#.###", "#....", ".###."};
+constexpr const char* kText_percent[7] = {"##..#", "##..#", "...#.", "..#..", ".#...", "#..##", "#..##"};
+constexpr const char* kText_star[7] = {".....", "..#..", "#.#.#", ".###.", "#.#.#", "..#..", "....."};
+constexpr const char* kText_equals[7] = {".....", ".....", "#####", ".....", "#####", ".....", "....."};
+constexpr const char* kText_semicolon[7] = {".....", ".##..", ".##..", ".....", ".##..", "..#..", ".#..."};
+constexpr const char* kText_underscore[7] = {".....", ".....", ".....", ".....", ".....", ".....", "#####"};
+constexpr const char* kText_lt[7] = {"...#.", "..#..", ".#...", "#....", ".#...", "..#..", "...#."};
+constexpr const char* kText_gt[7] = {".#...", "..#..", "...#.", "....#", "...#.", "..#..", ".#..."};
+constexpr const char* kText_lbracket[7] = {".###.", ".#...", ".#...", ".#...", ".#...", ".#...", ".###."};
+constexpr const char* kText_rbracket[7] = {".###.", "...#.", "...#.", "...#.", "...#.", "...#.", ".###."};
+constexpr const char* kText_dollar[7] = {"..#..", ".####", "#.#..", ".###.", "..#.#", "####.", "..#.."};
+constexpr const char* kText_caret[7] = {"..#..", ".#.#.", "#...#", ".....", ".....", ".....", "....."};
+constexpr const char* kText_backtick[7] = {".#...", "..#..", "...#.", ".....", ".....", ".....", "....."};
+constexpr const char* kText_tilde[7] = {".....", ".....", ".#...", "#.#.#", "...#.", ".....", "....."};
+constexpr const char* kText_lbrace[7] = {"...#.", "..#..", "..#..", ".#...", "..#..", "..#..", "...#."};
+constexpr const char* kText_rbrace[7] = {".#...", "..#..", "..#..", "...#.", "..#..", "..#..", ".#..."};
+constexpr const char* kText_pipe[7] = {"..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."};
+constexpr const char* kText_backslash[7] = {"#....", "#....", ".#...", "..#..", "...#.", "....#", "....#"};
 
 // 3x5 tiny digits.
 constexpr const char* kTiny_0[5] = {"###", "#.#", "#.#", "#.#", "###"};
@@ -393,6 +419,32 @@ const TextEntry kTextGlyphs[] = {
     {':', {kText_colon, 5, 7}},
     {'?', {kText_question, 5, 7}},
     {'/', {kText_slash, 5, 7}},
+    {',', {kText_comma, 5, 7}},
+    {'\'', {kText_apostrophe, 5, 7}},
+    {'"', {kText_quote, 5, 7}},
+    {'&', {kText_amp, 5, 7}},
+    {'+', {kText_plus, 5, 7}},
+    {'(', {kText_lparen, 5, 7}},
+    {')', {kText_rparen, 5, 7}},
+    {'#', {kText_hash, 5, 7}},
+    {'@', {kText_at, 5, 7}},
+    {'%', {kText_percent, 5, 7}},
+    {'*', {kText_star, 5, 7}},
+    {'=', {kText_equals, 5, 7}},
+    {';', {kText_semicolon, 5, 7}},
+    {'_', {kText_underscore, 5, 7}},
+    {'<', {kText_lt, 5, 7}},
+    {'>', {kText_gt, 5, 7}},
+    {'[', {kText_lbracket, 5, 7}},
+    {']', {kText_rbracket, 5, 7}},
+    {'$', {kText_dollar, 5, 7}},
+    {'^', {kText_caret, 5, 7}},
+    {'`', {kText_backtick, 5, 7}},
+    {'~', {kText_tilde, 5, 7}},
+    {'{', {kText_lbrace, 5, 7}},
+    {'}', {kText_rbrace, 5, 7}},
+    {'|', {kText_pipe, 5, 7}},
+    {'\\', {kText_backslash, 5, 7}},
 };
 
 const TextEntry kTinyGlyphs[] = {

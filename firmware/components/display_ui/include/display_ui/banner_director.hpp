@@ -5,19 +5,22 @@
 //   SET WON > SWITCH > TIMEOUT > MATCH PT > SET PT > ACE!
 // A won match shows the match-over screen instead (no banner).
 // A new point replaces the queue; an undo or reset clears it.
+// Free-text messages (show_message, e.g. from the LLM's show_text tool) have
+// the lowest priority: game banners cover them, and they keep their own timer.
 // Time comes from the caller (ms, monotonic), so behaviour is deterministic.
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "display_ui/display_model.hpp"
 
 namespace beachref::display {
 
-enum class BannerKind : uint8_t { SetWon, Switch, Timeout, MatchPoint, SetPoint, Ace };
+enum class BannerKind : uint8_t { SetWon, Switch, Timeout, MatchPoint, SetPoint, Ace, Message };
 
-const char* banner_text(BannerKind kind);  // "SET WON", "SWITCH", ...
+const char* banner_text(BannerKind kind);  // "SET WON", "SWITCH", ... ("" for Message)
 uint32_t banner_duration_ms(BannerKind kind);
 
 struct Banner {
@@ -26,22 +29,36 @@ struct Banner {
   bool both_teams = false;  // set/match point for both teams (cap or no win-by-two)
   uint64_t start_ms = 0;
   uint32_t duration_ms = 0;
+  std::string text;  // BannerKind::Message only
 };
 
 class BannerDirector {
  public:
   /// Call every frame (or after every engine change) with the latest model.
   void update(const DisplayModel& model, uint64_t now_ms);
-  /// The banner to show at `now_ms`, or nullptr.
+  /// Free-text running line. Non-printable bytes become '?', text is capped
+  /// at kMaxMessageLength. Shown for at least `min_seconds`, and long enough
+  /// to scroll past once if it is wider than the panel. Replaces any earlier
+  /// message.
+  void show_message(const std::string& text, uint32_t min_seconds, uint64_t now_ms);
+  static constexpr std::size_t kMaxMessageLength = 50;
+
+  /// The banner to show at `now_ms` (game banners first), or nullptr.
   const Banner* current(uint64_t now_ms) const;
   const std::vector<Banner>& queue() const { return queue_; }
-  void clear() { queue_.clear(); }
+  const Banner* message() const { return has_message_ ? &message_ : nullptr; }
+  void clear() {
+    queue_.clear();
+    has_message_ = false;
+  }
 
  private:
   void push(BannerKind kind, Team team, bool both, uint64_t* t);
 
   uint32_t last_seq_ = 0;
   std::vector<Banner> queue_;
+  bool has_message_ = false;
+  Banner message_;
 };
 
 }  // namespace beachref::display

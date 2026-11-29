@@ -91,10 +91,21 @@ void draw_pair(ICanvas& canvas, int left_value, Rgb left_color, int right_value,
   draw_text(canvas, r, cx, y, right_color, style);
 }
 
+// "<-->" double-headed arrow shown on the scoreboard while a side switch is due.
+constexpr const char* kSwitchSignRows[layout::kSwitchSignHeight] = {
+    "..#...#..",
+    ".#.....#.",
+    "#########",
+    ".#.....#.",
+    "..#...#..",
+};
+const Glyph kSwitchSign{kSwitchSignRows, layout::kSwitchSignWidth, layout::kSwitchSignHeight};
+
 Rgb banner_color(const DisplayModel& model, const Banner& b) {
   switch (b.kind) {
     case BannerKind::Switch: return colors::kSwitch;
     case BannerKind::Timeout: return colors::kTimeout;
+    case BannerKind::Message: return colors::kMessage;
     case BannerKind::SetWon:
     case BannerKind::MatchPoint:
     case BannerKind::SetPoint:
@@ -142,6 +153,11 @@ void render_scoreboard(ICanvas& canvas, const DisplayModel& model, uint64_t now_
   draw_text(canvas, clock, (kWidth - text_width(clock, TextStyle::Tiny)) / 2, kBottomY,
             colors::kClock, TextStyle::Tiny);
 
+  // Switch sign: the score is at a side switch (the board has already been
+  // swapped if auto_swap_sides is on). Shown until the next point.
+  if (model.phase == Phase::InProgress && model.milestones.side_switch_due)
+    draw_glyph(canvas, kSwitchSign, kSwitchSignX, kSwitchSignY, colors::kSwitch);
+
   // Serve indicator, in the serving team's colour (no serve bar any more).
   if (model.phase != Phase::MatchOver) {
     const TeamView& server_team = model.team(model.serving_team);
@@ -162,6 +178,12 @@ void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& ban
   if (banner.kind == BannerKind::Switch) {
     const uint64_t elapsed = now_ms - banner.start_ms;
     if ((elapsed / 250) % 2 == 1) return;  // flash: 250 ms on / 250 ms off
+  }
+  if (banner.kind == BannerKind::Message) {
+    // Running line: centred if it fits, otherwise scrolls in from the right.
+    draw_marquee(canvas, upper(banner.text), kBannerY, colors::kMessage, TextStyle::Banner,
+                 now_ms - banner.start_ms);
+    return;
   }
   const std::string text = banner_text(banner.kind);
   const int w = text_width(text, TextStyle::Banner);

@@ -5,8 +5,8 @@
 #include <initializer_list>
 #include <limits>
 
-#include "json_reader.hpp"
-#include "json_writer.hpp"
+#include "match_engine/json_reader.hpp"
+#include "match_engine/json_writer.hpp"
 #include "match_engine/match_engine.hpp"
 
 namespace beachref {
@@ -122,7 +122,7 @@ Status PlayerRegistry::record_match(const MatchEngine& match, uint64_t now_ms) {
 }
 
 std::string PlayerRegistry::to_json() const {
-  detail::JsonWriter w;
+  json::JsonWriter w;
   w.begin_object();
   w.kv("version", kFormatVersion);
   w.kv("next_id", static_cast<uint64_t>(next_id_));
@@ -141,16 +141,16 @@ std::string PlayerRegistry::to_json() const {
   return std::move(w).str();
 }
 
-Status PlayerRegistry::from_json(const std::string& json, std::string* error) {
+Status PlayerRegistry::from_json(const std::string& text, std::string* error) {
   auto fail = [error](const std::string& msg) {
     if (error) *error = msg;
     return Status::InvalidArgument;
   };
-  using detail::JsonValue;
+  using json::JsonValue;
 
   JsonValue root;
   std::string perr;
-  if (!detail::parse_json(json, &root, &perr)) return fail("malformed JSON: " + perr);
+  if (!json::parse_json(text, &root, &perr)) return fail("malformed JSON: " + perr);
   if (!root.is(JsonValue::Type::Object)) return fail("root must be an object");
 
   uint64_t version = 0;

@@ -165,6 +165,53 @@ TEST(Banners, SwapSidesDoesNotTriggerOrClear) {
   EXPECT_EQ(r.at(0)->kind, BannerKind::Switch);
 }
 
+TEST(Messages, ShortTextStaysForMinSeconds) {
+  BannerDirector d;
+  d.show_message("Nice!", 4, 1000);
+  ASSERT_NE(d.current(1000), nullptr);
+  EXPECT_EQ(d.current(1000)->kind, BannerKind::Message);
+  EXPECT_EQ(d.current(1000)->text, "Nice!");
+  EXPECT_NE(d.current(4999), nullptr);
+  EXPECT_EQ(d.current(5000), nullptr);
+}
+
+TEST(Messages, LongTextStaysUntilScrolledPastOnce) {
+  BannerDirector d;
+  const std::string text = "Kirill serves like a lighthouse";  // much wider than 64 px
+  d.show_message(text, 2, 0);
+  const int w = text_width(text, TextStyle::Banner);
+  const uint64_t scroll = static_cast<uint64_t>(w + 64) * layout::kScrollMsPerPixel;
+  ASSERT_GT(scroll, 2000u);
+  EXPECT_NE(d.current(scroll - 1), nullptr);
+  EXPECT_EQ(d.current(scroll), nullptr);
+}
+
+TEST(Messages, SanitizedCappedAndReplaced) {
+  BannerDirector d;
+  d.show_message("ok\x01" + std::string(80, 'x'), 3, 0);
+  ASSERT_NE(d.message(), nullptr);
+  EXPECT_EQ(d.message()->text.size(), BannerDirector::kMaxMessageLength);
+  EXPECT_EQ(d.message()->text.substr(0, 3), "ok?");
+  d.show_message("second", 3, 100);
+  EXPECT_EQ(d.current(100)->text, "second");
+  d.show_message("   ", 3, 200);  // blank: ignored
+  EXPECT_EQ(d.current(200)->text, "second");
+  d.clear();
+  EXPECT_EQ(d.current(200), nullptr);
+}
+
+TEST(Messages, GameBannersTakePriority) {
+  Rig r;
+  r.director.show_message("Go Sharks", 10, r.now);
+  ASSERT_EQ(r.at(0)->kind, BannerKind::Message);
+  r.points(Team::A, 7);  // SWITCH for 4 s
+  EXPECT_EQ(r.at(0)->kind, BannerKind::Switch);
+  EXPECT_EQ(r.at(4000)->kind, BannerKind::Message);  // message resumes afterwards
+  r.point(Team::A);  // an ordinary point does not cancel the message
+  EXPECT_EQ(r.at(0)->kind, BannerKind::Message);
+  EXPECT_EQ(r.at(10000), nullptr);  // it keeps its own timer
+}
+
 TEST(Banners, MissedUpdatesUseLatestPointOnly) {
   Rig r;
   et::add_points(r.engine, Team::A, 7);  // 7th point is a switch...

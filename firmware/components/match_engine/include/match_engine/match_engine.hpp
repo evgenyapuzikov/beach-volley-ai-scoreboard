@@ -55,11 +55,14 @@ class MatchEngine {
   /// Chooses which roster player starts `team`'s serving order this set.
   Status set_starting_server(Team team, int player_index);
 
-  // ---- Display orientation (not part of undo history) ---------------------
+  // ---- Display orientation ---------------------------------------------------
 
-  // Manual court-side control. These only change which team is drawn on the
-  // left of the board: score, serve, rotation, milestones and the undo log are
-  // untouched, and they are allowed in any phase (even after the match).
+  // Which team is drawn on the left of the board. With
+  // MatchConfig::auto_swap_sides the engine swaps it on the point that makes a
+  // side switch due, and undoing that point swaps it back. Manual control
+  // below only changes orientation: score, serve, rotation, milestones and the
+  // undo log are untouched, undo never reverts a manual swap, and it is
+  // allowed in any phase (even after the match).
 
   /// Toggles orientation (e.g. "switch sides" button / swap_sides tool).
   void swap_sides() { left_team_ = other(left_team_); }

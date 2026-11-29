@@ -29,11 +29,7 @@ add_executable(match_engine_tests
   match_engine/test_json_reader.cpp
 )
 target_link_libraries(match_engine_tests PRIVATE beachref::match_engine GTest::gtest_main)
-# src/ is on the path only so white-box tests can reach internal headers
-# (json_reader.hpp); production code uses include/ exclusively.
-target_include_directories(match_engine_tests PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${PROJECT_SOURCE_DIR}/firmware/components/match_engine/src)
+target_include_directories(match_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_executable(display_ui_tests
   display_ui/test_canvas_and_fonts.cpp
@@ -50,6 +46,16 @@ target_compile_definitions(display_ui_tests PRIVATE
 include(GoogleTest)
 gtest_discover_tests(match_engine_tests DISCOVERY_TIMEOUT 60)
 gtest_discover_tests(display_ui_tests DISCOVERY_TIMEOUT 60)
+
+add_executable(voice_core_tests
+  voice_core/test_tool_dispatcher.cpp
+  voice_core/test_commentary.cpp
+)
+target_link_libraries(voice_core_tests PRIVATE beachref::voice_core GTest::gtest_main)
+target_include_directories(voice_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(voice_core_tests PRIVATE
+  BEACHREF_PROMPTS_DIR="${PROJECT_SOURCE_DIR}/prompts")
+gtest_discover_tests(voice_core_tests DISCOVERY_TIMEOUT 60)
 
 if(BEACHREF_BUILD_SIMULATOR)
   add_executable(simulator_tests simulator/test_session.cpp)

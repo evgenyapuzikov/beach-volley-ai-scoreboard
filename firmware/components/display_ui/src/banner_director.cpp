@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "display_ui/banner_director.hpp"
 
+#include <algorithm>
+
+#include "display_ui/fonts.hpp"
+#include "display_ui/renderer.hpp"
+
 namespace beachref::display {
 
 const char* banner_text(BannerKind kind) {
@@ -11,6 +16,7 @@ const char* banner_text(BannerKind kind) {
     case BannerKind::MatchPoint: return "MATCH PT";
     case BannerKind::SetPoint: return "SET PT";
     case BannerKind::Ace: return "ACE!";
+    case BannerKind::Message: return "";
   }
   return "";
 }
@@ -55,9 +61,33 @@ void BannerDirector::update(const DisplayModel& model, uint64_t now_ms) {
   if (m.ace) push(BannerKind::Ace, model.last_point_team, false, &t);
 }
 
+void BannerDirector::show_message(const std::string& text, uint32_t min_seconds,
+                                  uint64_t now_ms) {
+  std::string clean;
+  for (char c : text) {
+    const auto u = static_cast<unsigned char>(c);
+    clean += (u >= 0x20 && u < 0x7F) ? c : '?';
+    if (clean.size() == kMaxMessageLength) break;
+  }
+  if (clean.find_first_not_of(' ') == std::string::npos) return;
+  const int w = text_width(clean, TextStyle::Banner);
+  const uint64_t scroll_ms =
+      w > layout::kWidth ? static_cast<uint64_t>(w + layout::kWidth) * layout::kScrollMsPerPixel : 0;
+  message_ = Banner{};
+  message_.kind = BannerKind::Message;
+  message_.text = clean;
+  message_.start_ms = now_ms;
+  message_.duration_ms =
+      static_cast<uint32_t>(std::max<uint64_t>(static_cast<uint64_t>(min_seconds) * 1000u, scroll_ms));
+  has_message_ = true;
+}
+
 const Banner* BannerDirector::current(uint64_t now_ms) const {
   for (const Banner& b : queue_)
     if (now_ms >= b.start_ms && now_ms < b.start_ms + b.duration_ms) return &b;
+  if (has_message_ && now_ms >= message_.start_ms &&
+      now_ms < message_.start_ms + message_.duration_ms)
+    return &message_;
   return nullptr;
 }
 

@@ -25,6 +25,7 @@ endif()
 
 add_subdirectory(firmware/components/match_engine)
 add_subdirectory(firmware/components/display_ui)
+add_subdirectory(firmware/components/voice_core)
 
 if(BEACHREF_BUILD_SIMULATOR)
   add_subdirectory(simulator)
