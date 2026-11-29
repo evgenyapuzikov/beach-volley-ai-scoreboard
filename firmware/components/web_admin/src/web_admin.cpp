@@ -30,18 +30,25 @@ bool start(const Deps& deps) {
   static EspClock clock;
   static EspRandom random;
   static DeviceStore store(mount_storage());
-  static WifiManager wifi(&secrets, deps);
+#if CONFIG_BEACHREF_TARGET_QEMU
+  static QemuEthernet link(deps);  // QEMU: emulated Ethernet, no Wi-Fi radio
+#else
+  static WifiManager link(&secrets, deps);
+#endif
 
   admin::AdminOptions options;
   options.personas = {BEACHREF_PERSONAS};
-  static AdminService admin(admin::Ports{&store, &secrets, deps.match, &wifi, &clock, &random},
+  static AdminService admin(admin::Ports{&store, &secrets, deps.match, &link, &clock, &random},
                             std::move(options));
   g_admin.store(&admin);
 
-  if (!wifi.start(admin.saved_networks())) return false;
+  if (!link.start(admin.saved_networks())) return false;
   start_mdns();
-  bool ok = start_dns_server(&wifi);
-  ok = start_http_server(&admin, deps.match, &wifi) && ok;
+  bool ok = true;
+#if !CONFIG_BEACHREF_TARGET_QEMU
+  ok = start_dns_server(&link);  // captive portal for the setup hotspot
+#endif
+  ok = start_http_server(&admin, deps.match, &link) && ok;
   return ok;
 }
 

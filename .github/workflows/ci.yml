@@ -125,3 +125,26 @@ jobs:
             firmware/build/partition_table/partition-table.bin
             firmware/build/flasher_args.json
           if-no-files-found: error
+
+  # The same firmware in Espressif QEMU (sdkconfig.qemu: virtual screen instead
+  # of HUB75, emulated Ethernet instead of Wi-Fi): boots, serves the admin page
+  # and REST API, and keeps NVS + LittleFS across a restart.
+  firmware-qemu:
+    name: Firmware in QEMU (smoke test)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU
+        shell: bash
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends libslirp0 libsdl2-2.0-0 libpixman-1-0 libglib2.0-0 > /dev/null
+          python3 "$IDF_PATH/tools/idf_tools.py" install qemu-xtensa
+      - name: Build and run in QEMU
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" > /dev/null
+          cd firmware
+          python3 tools/qemu.py smoke

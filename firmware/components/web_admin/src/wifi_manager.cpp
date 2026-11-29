@@ -2,6 +2,10 @@
 //
 // Device Wi-Fi: one task feeds radio events and a 1 s tick into the pure
 // admin::WifiPolicy (host-tested) and executes the actions it returns.
+#include "sdkconfig.h"
+
+#if !CONFIG_BEACHREF_TARGET_QEMU
+
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -304,3 +308,5 @@ void WifiManager::networks_changed(const std::vector<admin::SavedNetwork>& saved
 }
 
 }  // namespace beachref::web
+
+#endif  // !CONFIG_BEACHREF_TARGET_QEMU

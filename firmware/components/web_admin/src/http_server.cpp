@@ -35,7 +35,7 @@ constexpr size_t kMaxBody = 16 * 1024;
 struct Server {
   AdminService* admin = nullptr;
   admin::MatchBackend* match = nullptr;
-  WifiManager* wifi = nullptr;
+  Link* link = nullptr;
 };
 Server g;
 
@@ -117,7 +117,7 @@ esp_err_t redirect_to_page(httpd_req_t* req) {
   const bool ours = host.empty() || host == "192.168.4.1" ||
                     host.rfind(CONFIG_BEACHREF_HOSTNAME, 0) == 0 || std::isdigit(static_cast<unsigned char>(host[0]));
   httpd_resp_set_status(req, "302 Found");
-  httpd_resp_set_hdr(req, "Location", ours || !g.wifi->ap_active() ? "/" : "http://192.168.4.1/");
+  httpd_resp_set_hdr(req, "Location", ours || !g.link->ap_active() ? "/" : "http://192.168.4.1/");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_type(req, "text/html");
   return httpd_resp_sendstr(req, "<a href=\"/\">BeachRef setup</a>");
@@ -232,10 +232,10 @@ esp_err_t handle(httpd_req_t* req) {
 
 }  // namespace
 
-bool start_http_server(AdminService* admin, admin::MatchBackend* match, WifiManager* wifi) {
+bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* link) {
   g.admin = admin;
   g.match = match;
-  g.wifi = wifi;
+  g.link = link;
 
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.stack_size = 8192;  // JSON + PBKDF2 for the PIN
