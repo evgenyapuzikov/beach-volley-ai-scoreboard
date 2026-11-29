@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MIT
+//
+// Renderer for the 64x32 outdoor panel. Every function draws the same pixels
+// for the same inputs (time is passed in), so frames can be golden-tested.
+//
+// Scoreboard layout (x: 0..63, y: 0..31; 1 px = 5 mm):
+//   left team area  x 0..25   two 12x24 digits, 2 px gap, y 2..25
+//   centre column   x 26..37  set score "1-0" in 3x5 digits (best of 3+ only)
+//   right team area x 38..63
+//   serve bar       16x2 px at y 28..29, under the serving team
+//   status pixel    (63, 0)
+// Background is always pure black.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "display_ui/banner_director.hpp"
+#include "display_ui/canvas.hpp"
+#include "display_ui/display_model.hpp"
+#include "display_ui/fonts.hpp"
+
+namespace beachref::display {
+
+namespace layout {
+inline constexpr int kWidth = 64;
+inline constexpr int kHeight = 32;
+inline constexpr int kTeamAreaWidth = 26;
+inline constexpr int kLeftAreaX = 0;
+inline constexpr int kRightAreaX = 38;
+inline constexpr int kCenterX = 26;
+inline constexpr int kCenterWidth = 12;
+inline constexpr int kDigitY = 2;
+inline constexpr int kDigitGap = 2;
+inline constexpr int kSetScoreY = 12;
+inline constexpr int kServeBarY = 28;
+inline constexpr int kServeBarWidth = 16;
+inline constexpr int kServeBarHeight = 2;
+inline constexpr int kStatusX = 63;
+inline constexpr int kStatusY = 0;
+inline constexpr int kBannerY = (kHeight - 14) / 2;  // Banner text is 14 px tall
+inline constexpr uint32_t kScrollMsPerPixel = 40;    // 25 px/s marquee
+}  // namespace layout
+
+namespace colors {
+inline constexpr Rgb kSwitch = Rgb::from_hex(0xFFD000);   // flashing yellow
+inline constexpr Rgb kTimeout = Rgb::from_hex(0xFF8000);  // orange
+inline constexpr Rgb kNeutral = Rgb::from_hex(0xC0C0C0);  // both-teams banners, separators
+inline constexpr Rgb kBootText = Rgb::from_hex(0xA0A0A0);
+inline constexpr Rgb kStatusError = Rgb::from_hex(0xFF0000);
+inline constexpr Rgb kStatusWifiOk = Rgb::from_hex(0x004000);
+inline constexpr Rgb kStatusWifiConnecting = Rgb::from_hex(0x00A000);
+inline constexpr Rgb kStatusWifiDown = Rgb::from_hex(0x603000);
+}  // namespace colors
+
+/// Status pixel colour: error (red, 2 Hz blink) > listening (cyan pulse, 1 s)
+/// > Wi-Fi (connected: dim green, connecting: green 1 Hz blink,
+/// disconnected: dim amber).
+Rgb status_color(const DeviceStatus& device, uint64_t now_ms);
+void draw_status_pixel(ICanvas& canvas, const DeviceStatus& device, uint64_t now_ms);
+
+/// Score for one team, centred in a 26 px team area. 0..99 use the 12x24
+/// digits; 100+ fall back to the banner font.
+void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color);
+
+/// Text centred horizontally if it fits, otherwise a right-to-left marquee
+/// based on `elapsed_ms`.
+void draw_marquee(ICanvas& canvas, const std::string& text, int y, Rgb color, TextStyle style,
+                  uint64_t elapsed_ms);
+
+// ---- Whole screens (each clears the canvas; none calls present()) --------
+
+void render_scoreboard(ICanvas& canvas, const DisplayModel& model);
+void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& banner,
+                   uint64_t now_ms);
+/// Winner name (flashing, marquee if long) + final set score or sets won.
+void render_match_over(ICanvas& canvas, const DisplayModel& model, uint64_t now_ms);
+/// Boot / connection info, e.g. "BEACHREF.LOCAL 192.168.4.1", as a marquee.
+void render_boot(ICanvas& canvas, const std::string& text, const DeviceStatus& device,
+                 uint64_t elapsed_ms);
+
+/// Top-level frame: match-over screen, else the active banner, else the
+/// scoreboard; then the status pixel; then present().
+void render_frame(ICanvas& canvas, const DisplayModel& model, const BannerDirector& banners,
+                  uint64_t now_ms);
+
+}  // namespace beachref::display

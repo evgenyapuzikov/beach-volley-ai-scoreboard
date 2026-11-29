@@ -15,7 +15,7 @@ architectural invariants.
 | Phase | Scope | State |
 |---|---|---|
 | 1 | `match_engine` + native unit tests + CI | ✅ done |
-| 2 | `display_ui` (`ICanvas`) + 64×32 simulator | planned |
+| 2 | `display_ui` (`ICanvas`) + 64×32 simulator | 🚧 `display_ui` done, simulator next |
 | 3 | Web admin UI + desktop voice harness | planned |
 | 4 | ESP-IDF firmware skeleton (compile-only) | planned |
 
@@ -37,7 +37,7 @@ Options: `BEACHREF_BUILD_TESTS` (ON), `BEACHREF_WARNINGS_AS_ERRORS` (OFF),
 
 ```text
 firmware/components/match_engine/  rules, rotation, side switches, undo, JSON (pure C++17)
-firmware/components/display_ui/    64x32 layout via ICanvas (Phase 2)
+firmware/components/display_ui/    64x32 layout, fonts, banners via ICanvas (pure C++17)
 firmware/components/voice_agent/   wake word, audio, LLM tool dispatch
 firmware/components/web_admin/     captive portal, REST, Garmin webhook
 firmware/main/                     ESP32-S3 + HUB75 1/8-scan glue (Phase 4)
@@ -46,7 +46,7 @@ tests/                             native GoogleTest suites
 docs/                              rules/API docs, schemas, wiring
 ```
 
-Engine rules and API: [docs/match_engine.md](docs/match_engine.md).
+Engine rules and API: [docs/match_engine.md](docs/match_engine.md). Display layout and API: [docs/display_ui.md](docs/display_ui.md).
 
 ## License
 

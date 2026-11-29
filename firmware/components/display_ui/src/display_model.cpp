@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+#include "display_ui/display_model.hpp"
+
+#include "match_engine/match_engine.hpp"
+
+namespace beachref::display {
+
+DisplayModel make_display_model(const MatchEngine& engine, const DeviceStatus& device) {
+  DisplayModel m;
+  const MatchConfig& cfg = engine.config();
+  for (Team t : {Team::A, Team::B}) {
+    TeamView& v = m.teams[slot(t)];
+    v.name = cfg.team(t).name;
+    v.color = Rgb::from_hex(cfg.team(t).color_rgb);
+    if (v.color.is_black()) v.color = kDefaultTeamColor[slot(t)];
+    v.score = engine.score(t);
+    v.sets = engine.sets_won(t);
+  }
+  m.left_team = engine.left_team();
+  m.serving_team = engine.serving_team();
+  m.best_of_sets = cfg.best_of_sets;
+  m.phase = engine.phase();
+  if (engine.is_match_over()) m.winner = engine.match_winner();
+  m.milestones = engine.milestones();
+  m.point_seq = engine.state().total_points;
+  if (!engine.events().empty()) m.last_point_team = engine.events().back().team;
+  for (int i = 0; i <= engine.current_set(); ++i) {
+    const SetRecord& s = engine.state().sets[static_cast<std::size_t>(i)];
+    if (s.finished) m.finished_sets.push_back({s.score[0], s.score[1]});
+  }
+  m.device = device;
+  return m;
+}
+
+}  // namespace beachref::display

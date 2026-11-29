@@ -1,5 +1,5 @@
 # display_ui
 
-Pure C++17 64×32 layout, bitmap fonts and banners rendered through the abstract `ICanvas` interface. Must stay free of platform headers.
+Pure C++17 rendering for the 64×32 outdoor panel through the abstract `ICanvas` interface: score layout, bitmap fonts, banners, match-over and boot screens, status pixel. No platform headers.
 
-See [CLAUDE.md](../../../CLAUDE.md) for the specification. Not implemented yet (Phase 2).
+See [docs/display_ui.md](../../../docs/display_ui.md) for the layout and API.

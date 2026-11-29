@@ -35,5 +35,18 @@ target_include_directories(match_engine_tests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${PROJECT_SOURCE_DIR}/firmware/components/match_engine/src)
 
+add_executable(display_ui_tests
+  display_ui/test_canvas_and_fonts.cpp
+  display_ui/test_scoreboard.cpp
+  display_ui/test_banners.cpp
+  display_ui/test_screens.cpp
+  display_ui/test_power_budget.cpp
+)
+target_link_libraries(display_ui_tests PRIVATE beachref::display_ui GTest::gtest_main)
+target_include_directories(display_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(display_ui_tests PRIVATE
+  BEACHREF_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/display_ui/golden")
+
 include(GoogleTest)
 gtest_discover_tests(match_engine_tests DISCOVERY_TIMEOUT 60)
+gtest_discover_tests(display_ui_tests DISCOVERY_TIMEOUT 60)

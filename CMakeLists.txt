@@ -23,6 +23,7 @@ if(BEACHREF_SANITIZERS AND NOT MSVC)
 endif()
 
 add_subdirectory(firmware/components/match_engine)
+add_subdirectory(firmware/components/display_ui)
 
 if(BEACHREF_BUILD_TESTS)
   enable_testing()
