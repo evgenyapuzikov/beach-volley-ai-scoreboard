@@ -222,3 +222,25 @@ Use these repositories as architectural and driver references when building the 
 - **Testing Requirement:** Every PR modifying `match_engine/` or `display_ui/` MUST include unit tests and pass CI before merging to `main`.
 - **Keep `docs/` Synced:** Any change to the LLM tool schema, REST admin API, or Garmin webhook format must update `docs/`.
 - **AI Collaboration Workflow:** Before implementing a new module, propose a concise plan listing files to create/modify and confirm interfaces (`MatchEngine`, `ICanvas`, JSON schemas) stay backward-compatible with both host tests and ESP-IDF builds.
+---
+
+## 9. Local Build & Test
+
+Run the same configurations as CI before pushing. The host build needs CMake ≥ 3.16, a C++17 compiler and network access on first configure (GoogleTest v1.15.2 is fetched if not installed).
+
+- **Linux / macOS / WSL:**
+  ```sh
+  # Ubuntu / WSL one-time setup
+  sudo apt install -y build-essential cmake ninja-build clang git
+
+  # Mirror CI: GCC and Clang with warnings as errors, plus Clang with ASan + UBSan
+  CC=gcc   CXX=g++     cmake -S . -B build/gcc   -G Ninja -DCMAKE_BUILD_TYPE=Release -DBEACHREF_WARNINGS_AS_ERRORS=ON
+  CC=clang CXX=clang++ cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DBEACHREF_WARNINGS_AS_ERRORS=ON
+  CC=clang CXX=clang++ cmake -S . -B build/asan  -G Ninja -DCMAKE_BUILD_TYPE=Debug   -DBEACHREF_WARNINGS_AS_ERRORS=ON -DBEACHREF_SANITIZERS=ON
+  for b in gcc clang asan; do cmake --build build/$b && ctest --test-dir build/$b --output-on-failure; done
+  ```
+- **Windows:** build inside **WSL Ubuntu** using the commands above. It matches the Linux CI jobs and is the only Windows option that supports the sanitizers. Native MSVC (Visual Studio 2022 Build Tools + CMake) also works: `cmake -S . -B build -DBEACHREF_WARNINGS_AS_ERRORS=ON`, `cmake --build build --config Debug`, `ctest --test-dir build -C Debug`.
+- **WSL tips:**
+  - Keep the build directory in the Linux filesystem (e.g. `-B ~/build/beachref-gcc`), not under `/mnt/<drive>/`. Builds there are much faster, and build output stays out of the repo.
+  - When calling `wsl` from Git Bash, set `MSYS_NO_PATHCONV=1`. Otherwise Git Bash rewrites `/mnt/...` paths into Windows paths.
+- **Before pushing:** all three configurations must build with **zero warnings** and pass every test. Check warnings on a clean build (delete the build directory first), because an incremental build does not recompile unchanged files and will not show their warnings again.
