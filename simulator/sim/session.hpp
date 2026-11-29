@@ -21,6 +21,10 @@
 //     players_load {json: "<registry JSON as a string>"}   (restore persisted)
 //   Finished matches are recorded in the registry automatically.
 //   set_device {wifi?: connected|connecting|disconnected, listening?, error?}
+//   Local voice commands (prompts/commands.json, voice_core/local_commands.hpp):
+//     set_commands {json: "<commands.json text>"}       load the phrase list (server.py does)
+//     local_command {id, confidence?}  -> {"kind": executed|ask_confirm|cancelled|rejected|failed,
+//                                          "command", "tool", "args", "clips": [...], "result"}
 //   set_climate {temperature_c, humidity_pct} | {}   fake SHTC3 reading ({} = no sensor);
 //                                 drives show_climate and the overheat dimming
 //   boot {text?, seconds?}        show the boot marquee (seconds 0 = cancel)
@@ -49,6 +53,7 @@
 #include "match_engine/match_engine.hpp"
 #include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
+#include "voice_core/local_commands.hpp"
 #include "voice_core/tool_dispatcher.hpp"
 
 namespace beachref::sim {
@@ -98,7 +103,8 @@ class Session : private admin::MatchBackend,
  private:
   std::string frame_response(uint64_t now_ms);
   std::string ok_with_status() const;
-  std::string run_tool(const std::string& name, const json::JsonValue& args);
+  voice::ToolResult run_tool(const std::string& name, const json::JsonValue& args);
+  std::string local_command(const json::JsonValue& req);
   std::string http(const json::JsonValue& req);
 
   // admin::MatchBackend
@@ -142,6 +148,8 @@ class Session : private admin::MatchBackend,
   double brightness() const { return brightness_pct_ / 100.0 * thermal_.scale(); }
 
   voice::ClimateReading climate_;
+  voice::CommandSet commands_;
+  std::unique_ptr<voice::CommandRouter> router_;  // after set_commands
   display::ThermalGovernor thermal_;
   int brightness_pct_ = 100;  // admin setting (day / sunset)
   bool user_error_ = false;   // set_device error flag

@@ -51,6 +51,28 @@ implements exactly those tools and accepts every declared parameter.
   `display::BannerDirector::show_message()`. Non-ASCII becomes `?`; text is
   trimmed and capped at 50 characters.
 
+## Local commands (no LLM)
+
+[`local_commands.hpp`](../firmware/components/voice_core/include/voice_core/local_commands.hpp):
+the phrases the board recognizes on its own (ESP-SR MultiNet; Vosk in the
+desktop harness), listed for people in [local_commands.md](local_commands.md).
+
+- `CommandSet::parse()` loads and validates `prompts/commands.json`: phrase
+  alphabet (upper-case letters, single spaces), unique ids and phrases, at
+  most 200 phrases (MultiNet), known tools, sides `left` / `right` / `A` / `B`,
+  confirm + cancel present when any command needs confirmation.
+- `CommandRouter::handle(id, confidence, now, exec)`: below `min_confidence`
+  or unknown → `rejected` ("say again", or the LLM in hybrid mode); commands
+  with `confirm` wait for CONFIRM (8 s, dropped by CANCEL or any other
+  command); `left` / `right` resolve to the team on that side now. The tool
+  runs through the owner's `exec` callback, i.e. the same path as an LLM tool
+  call (banners, history).
+- `SpokenReply`: clip ids from `prompts/clips.json` for offline speech. Score
+  serving team first ("twelve ten", "eleven all"), then set / match point,
+  switch sides, technical timeout; "set over" / "match over" with the
+  winner's score first; the box climate. Numbers are composed (`n20` + `n1`).
+  A test checks every id it can produce exists in clips.json.
+
 ## Commentary policy
 
 `CommentaryPolicy::on_point(milestones, point_seq)` decides per point:

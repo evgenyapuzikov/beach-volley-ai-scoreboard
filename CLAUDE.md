@@ -129,7 +129,7 @@ Must implement complete, deterministic beach volleyball logic:
 - **Preferred Architecture (Turn-Based, Low Cost & Wind-Resilient):**
   - Local `ESP-SR` wake word (e.g., *"Hey Ref"*) → play short local chime → capture 3–5 s audio clip via ES7210 AEC → send to Cloud AI (**Gemini Flash native audio** or **STT → LLM → TTS**) with tool calling → execute tool on `MatchEngine` → update P5 display → play spoken response.
 - **Optional Realtime Mode:** Support swappable transport for **Gemini Live / OpenAI Realtime WebSocket** (auto-close after ~15 s silence to avoid burning idle audio tokens).
-- **Offline Fallback:** Keep a minimal local `ESP-SR` MultiNet command set (`"point team one"`, `"point team two"`, `"undo"`, `"reset"`) + local Flash sound clips (whistle, airhorn, wake chime) so the board remains usable if mobile signal drops.
+- **Local commands first, LLM for the rest:** a fixed phrase list recognized on the board by `ESP-SR` MultiNet, executed **without the LLM** through the same tool contract (`voice::CommandRouter`): fast, free, works offline. Side-based (`"point left"` / `"point right"` = the side the team is on now), `"undo"`, `"switch sides"`, `"score"`, `"temperature"`, `"new match"` (needs `"confirm"`). Single source: [`prompts/commands.json`](prompts/commands.json) (MultiNet rules: upper-case letters and spaces, ≤ 200 phrases; checked by `tests/voice_core`). The full list for people is [`docs/local_commands.md`](docs/local_commands.md), **generated** from commands.json by `simulator/voice/commands_doc.py` and checked by ctest: never edit it by hand. Offline replies are pre-recorded clips ([`prompts/clips.json`](prompts/clips.json), `voice::SpokenReply`; ESP-SR has no English TTS), scores called serving team first. Unrecognized or unsure requests go to the LLM when online. Plus local Flash sound clips (whistle, airhorn, wake chime). Wake word: "Hey Ref" needs Espressif's customization service; built-in "Hi ESP" or a button meanwhile.
 - **Banter & Commentary Cooldown** (implemented deterministically by `voice::CommentaryPolicy`, levels Silent / Helpful / Trash-Talk):
   - Always announce score + server + side switch concisely.
   - Only add jokes, encouragement, or playful roasts when `commentary_cooldown` expires (e.g., every 3–4 points), on a 3+ point streak, at side switches/set point, or when explicitly prompted (*"Hey Ref, roast Kirill"*).
@@ -183,7 +183,7 @@ Use these repositories as architectural and driver references when building the 
 
 - **Language Standards:** C++17 for `match_engine`, `display_ui`, and firmware components; vanilla HTML/CSS/JS (or zero-bloat lightweight build) for `web_ui/`; Python or Node.js for `simulator/` harnesses.
 - **Testing Requirement:** Every PR modifying `match_engine/` or `display_ui/` MUST include unit tests and pass CI before merging to `main`.
-- **Keep `docs/` Synced:** Any change to the LLM tool schema, REST admin API, or Garmin webhook format must update `docs/`.
+- **Keep `docs/` Synced:** Any change to the LLM tool schema, REST admin API, or Garmin webhook format must update `docs/`. A change to `prompts/commands.json` must regenerate `docs/local_commands.md` (`python3 simulator/voice/commands_doc.py`; ctest fails otherwise).
 - **AI Collaboration Workflow:** Before implementing a new module, propose a concise plan listing files to create/modify and confirm interfaces (`MatchEngine`, `ICanvas`, JSON schemas) stay backward-compatible with both host tests and ESP-IDF builds.
 ---
 

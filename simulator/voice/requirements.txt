@@ -1,3 +1,5 @@
 # Desktop voice harness (not needed for CI or the simulator itself).
 google-genai>=2.0,<3
 sounddevice>=0.4
+# Optional: local commands (--local / --hybrid), stands in for ESP-SR MultiNet.
+vosk>=0.3.45

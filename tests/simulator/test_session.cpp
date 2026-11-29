@@ -299,3 +299,28 @@ TEST(SimSession, AdminBrightnessDimsTheSimulatedPanel) {
           R"("body":"{\"brightness_sunset\":40,\"brightness_mode\":\"sunset\"}"})");
   EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("brightness":0.4)"));
 }
+
+TEST(SimSession, LocalCommands) {
+  Session s;
+  EXPECT_FALSE(ok(call(s, R"({"cmd":"local_command","id":"point_left"})")));  // no list yet
+  EXPECT_FALSE(ok(call(s, R"({"cmd":"set_commands","json":"{\"commands\":[{\"id\":\"x\",\"phrases\":[\"x\"],\"tool\":\"query_status\"}]}"})")));
+  std::string r = call(s, R"({"cmd":"set_commands","json":"{\"min_confidence\":0.7,\"commands\":[)"
+                          R"({\"id\":\"point_left\",\"phrases\":[\"POINT LEFT\"],\"tool\":\"add_point\",\"args\":{\"team\":\"left\"}},)"
+                          R"({\"id\":\"switch\",\"phrases\":[\"SWITCH SIDES\"],\"tool\":\"swap_sides\"}]}"})");
+  EXPECT_TRUE(contains(r, R"("phrases":2)")) << r;
+
+  r = call(s, R"({"cmd":"local_command","id":"point_left","confidence":0.9})");
+  EXPECT_TRUE(contains(r, R"("kind":"executed")")) << r;
+  EXPECT_TRUE(contains(r, R"("args":{"team":"A"})"));
+  EXPECT_TRUE(contains(r, R"("clips":["n1","n0"])"));
+  EXPECT_EQ(s.engine().score(Team::A), 1);
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("A":1)"));  // went through the normal tool path
+
+  call(s, R"({"cmd":"local_command","id":"switch"})");
+  r = call(s, R"({"cmd":"local_command","id":"point_left"})");  // B is on the left now
+  EXPECT_TRUE(contains(r, R"("args":{"team":"B"})")) << r;
+
+  r = call(s, R"({"cmd":"local_command","id":"point_left","confidence":0.3})");
+  EXPECT_TRUE(contains(r, R"("kind":"rejected")"));
+  EXPECT_TRUE(contains(r, R"("clips":["say_again"])"));
+}

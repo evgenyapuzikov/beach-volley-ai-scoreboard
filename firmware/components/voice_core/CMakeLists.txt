@@ -6,6 +6,7 @@
 set(VOICE_CORE_SOURCES
     src/tool_dispatcher.cpp
     src/commentary.cpp
+    src/local_commands.cpp
 )
 
 if(ESP_PLATFORM)

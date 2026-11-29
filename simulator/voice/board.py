@@ -43,5 +43,9 @@ class Board:
         """Runs an LLM tool on the engine; returns the tool result object."""
         return self._cmd({"cmd": "tool", "name": name, "args": args or {}})
 
+    def local_command(self, command_id: str, confidence: float = 1.0) -> dict:
+        """Runs a local voice command (prompts/commands.json) without the LLM."""
+        return self._cmd({"cmd": "local_command", "id": command_id, "confidence": confidence})
+
     def set_commentary(self, level: str) -> dict:
         return self._cmd({"cmd": "set_commentary", "level": level})

@@ -58,6 +58,7 @@ ALLOWED_COMMANDS = {
     "start_match", "add_point", "undo_last_point", "swap_sides", "set_sides",
     "reset_match", "set_device", "boot", "status", "state", "summary", "frame",
     "query_status", "show_text", "tool", "set_commentary", "set_climate", "show_climate",
+    "local_command",
 }
 MAX_BODY = 16 * 1024
 STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change
@@ -148,6 +149,12 @@ class AdminBridge:
 
     def __init__(self, sim: Sim, pin: str | None = None):
         self.sim = sim
+        # Local voice commands (prompts/commands.json): the C++ router in beachref_sim.
+        commands = ROOT.parent / "prompts" / "commands.json"
+        if commands.is_file():
+            r = sim.call({"cmd": "set_commands", "json": commands.read_text(encoding="utf-8")})
+            if not r.get("ok"):
+                raise SystemExit(f"prompts/commands.json: {r.get('error')}")
         names = sorted(p.stem for p in PERSONAS_DIR.glob("*.json")) if PERSONAS_DIR.is_dir() else []
         sim.call({"cmd": "admin_config", "personas": names or ["classic"]})
         if pin and not self._call("GET", "/api/v1/auth")[2].get("pin_set"):

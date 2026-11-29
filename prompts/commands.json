@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "description": "Local voice commands: recognized on the board without an LLM (ESP-SR MultiNet; Vosk in the desktop harness) and executed through the same tool contract as the LLM (tools.json). Phrases are UPPER-CASE letters and single spaces only (MultiNet: no digits or symbols). Sides mean the side of the board the team is on now, after any swap. Anything not recognized with at least min_confidence goes to the LLM (hybrid) or gets 'say again' (offline). Commands with confirm=true only run after a following CONFIRM within confirm_seconds. docs/local_commands.md is generated from this file (python3 simulator/voice/commands_doc.py).",
+  "min_confidence": 0.7,
+  "confirm_seconds": 8,
+  "commands": [
+    {"id": "point_left", "phrases": ["POINT LEFT", "LEFT POINT"], "tool": "add_point", "args": {"team": "left"},
+     "description": "Point for the team on the left side of the board.", "reply": "twelve ten"},
+    {"id": "point_right", "phrases": ["POINT RIGHT", "RIGHT POINT"], "tool": "add_point", "args": {"team": "right"},
+     "description": "Point for the team on the right side of the board.", "reply": "eleven all"},
+    {"id": "ace_left", "phrases": ["ACE LEFT"], "tool": "add_point", "args": {"team": "left", "reason": "ace"},
+     "description": "Point for the left team, recorded as an ace.", "reply": "Ace! thirteen ten"},
+    {"id": "ace_right", "phrases": ["ACE RIGHT"], "tool": "add_point", "args": {"team": "right", "reason": "ace"},
+     "description": "Point for the right team, recorded as an ace.", "reply": "Ace! twelve eleven"},
+    {"id": "undo", "phrases": ["UNDO", "UNDO LAST POINT", "TAKE IT BACK"], "tool": "undo_last_point",
+     "description": "Take back the last point (score, server and sides restored).", "reply": "Undone. twelve ten"},
+    {"id": "switch_sides", "phrases": ["SWITCH SIDES", "SWAP SIDES"], "tool": "swap_sides",
+     "description": "Swap the teams' sides on the board without changing the score.", "reply": "Sides switched."},
+    {"id": "score", "phrases": ["SCORE", "WHAT IS THE SCORE"], "tool": "query_status",
+     "description": "Say the score, serving team first.", "reply": "twenty eighteen, Match point."},
+    {"id": "temperature", "phrases": ["TEMPERATURE", "HOW HOT IS IT"], "tool": "show_climate",
+     "description": "Show the box temperature and humidity on the board for 8 s and say them (inside the box: hotter than the air).",
+     "reply": "Inside the box, forty one degrees, thirty percent humidity."},
+    {"id": "new_match", "phrases": ["NEW MATCH", "START A NEW MATCH"], "tool": "reset_match", "confirm": true,
+     "description": "Start again with the same teams and settings. Asks for CONFIRM first.",
+     "reply": "Say confirm to start a new match."},
+    {"id": "confirm", "phrases": ["CONFIRM"], "control": "confirm",
+     "description": "Confirm the command that asked for it (within 8 s).", "reply": "New match. zero all"},
+    {"id": "cancel", "phrases": ["CANCEL"], "control": "cancel",
+     "description": "Drop a command that is waiting for CONFIRM.", "reply": "Cancelled."}
+  ]
+}

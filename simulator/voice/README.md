@@ -61,6 +61,30 @@ call, ~3 s for speech.
 **Cost:** each turn is one or more Gemini requests (more when the model calls
 tools), plus one TTS request unless `--no-tts`.
 
+## Local commands (no LLM)
+
+The phrases the board will recognize on its own are listed in
+[docs/local_commands.md](../../docs/local_commands.md) (generated from
+`prompts/commands.json`). Try them here:
+
+```sh
+pip install vosk                                    # once; the ~40 MB English model downloads on first use
+python simulator/voice/make_clips.py                # once: the spoken replies (Windows voice, or espeak-ng)
+python simulator/voice/harness.py --local           # push-to-talk, local commands only: no key, offline
+python simulator/voice/harness.py --local --text    # type the phrases instead
+python simulator/voice/harness.py --hybrid          # local commands first, Gemini for anything else
+```
+
+Vosk stands in for ESP-SR MultiNet: it only listens for the listed phrases
+and returns "unknown" for anything else. A recognized phrase goes to the
+simulator's `local_command` (the C++ `voice::CommandRouter`), the reply is a
+sequence of pre-recorded clips (`clips/`, git-ignored). Synthetic test
+phrases were recognized in 20-40 ms; real accuracy (accents, wind) is what
+this mode is for.
+
+After editing `prompts/commands.json`, run
+`python3 simulator/voice/commands_doc.py` to regenerate the doc.
+
 ## How a turn works (referee.py)
 
 1. Read the board status from the engine.
