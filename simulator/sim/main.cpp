@@ -4,16 +4,33 @@
 // line per command on stdout. See session.hpp for the protocol. Driven by
 // simulator/server.py, or by hand:
 //   echo '{"cmd":"add_point","team":"A"}' | beachref_sim
+//
+// Options:
+//   --state FILE   keep the admin state (PIN hash, settings, Wi-Fi list,
+//                  players, history) in FILE across runs; secrets (LLM key,
+//                  Wi-Fi passwords) are never written. Default: memory only.
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <iostream>
+#include <memory>
 #include <string>
 
 #include "session.hpp"
 
-int main() {
+int main(int argc, char** argv) {
+  std::unique_ptr<beachref::sim::FileStore> store;
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--state") == 0 && i + 1 < argc) {
+      store = std::make_unique<beachref::sim::FileStore>(argv[++i]);
+    } else {
+      std::fprintf(stderr, "usage: beachref_sim [--state FILE]\n");
+      return 2;
+    }
+  }
+
   const auto t0 = std::chrono::steady_clock::now();
-  beachref::sim::Session session;
+  beachref::sim::Session session(store.get());
   std::string line;
   while (std::getline(std::cin, line)) {
     if (line.find_first_not_of(" \t\r") == std::string::npos) continue;  // blank line

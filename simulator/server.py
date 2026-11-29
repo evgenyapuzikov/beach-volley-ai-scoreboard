@@ -14,8 +14,10 @@ Endpoints:
     GET  /api/frame        latest frame + status
     GET  /api/stream       Server-Sent Events: a frame whenever the picture or status changes
     /admin/                the admin SPA (web_ui/), as served by the device at /
-    /api/v1/...            admin REST API mock (admin_api.py, docs/rest_api.md)
-    /garmin-score          Garmin watch webhook
+    /api/v1/...            admin REST API (docs/rest_api.md), answered by beachref_sim with
+                           the board's own C++ code (firmware/components/admin_core)
+    /api/v1/events         Server-Sent Events: the match status whenever it changes
+    /garmin-score          Garmin watch webhook (also admin_core)
 """
 
 from __future__ import annotations
@@ -33,10 +35,18 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from admin_api import AdminApi
-
 ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
+WEB_UI_DIR = ROOT.parent / "web_ui"
+PERSONAS_DIR = ROOT.parent / "prompts" / "personas"
+# The admin SPA, served by the board at / and here under /admin/.
+ADMIN_FILES = {
+    "/admin": None,  # redirect to /admin/
+    "/admin/": ("index.html", "text/html; charset=utf-8"),
+    "/admin/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/admin/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/admin/style.css": ("style.css", "text/css; charset=utf-8"),
+}
 STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
@@ -51,14 +61,15 @@ ALLOWED_COMMANDS = {
 }
 MAX_BODY = 16 * 1024
 STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change
+EVENTS_INTERVAL_S = 0.25  # admin status stream
 
 
 class Sim:
     """Thread-safe line-protocol client for the beachref_sim child process."""
 
-    def __init__(self, exe: str | list[str]):
+    def __init__(self, exe: str | list[str], args: list[str] | None = None):
         self._proc = subprocess.Popen(
-            [exe] if isinstance(exe, str) else exe,
+            ([exe] if isinstance(exe, str) else list(exe)) + (args or []),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -121,7 +132,69 @@ def find_sim(explicit: str | None) -> str:
     sys.exit("beachref_sim not found: build it (cmake --build build) or pass --sim PATH")
 
 
-def make_handler(sim: Sim, admin: AdminApi):
+def sim_path(path: str, sim_cmd: str | list[str]) -> str:
+    """A path as the beachref_sim process sees it: D:\\x -> /mnt/d/x when the
+    simulator runs inside WSL (--sim-cmd "wsl ...")."""
+    first = Path(sim_cmd if isinstance(sim_cmd, str) else sim_cmd[0]).name.lower()
+    p = Path(path).resolve()
+    if first in ("wsl", "wsl.exe") and p.drive.endswith(":"):
+        return "/mnt/" + p.drive[0].lower() + p.as_posix()[2:]
+    return str(p)
+
+
+class AdminBridge:
+    """Serves the admin SPA and the status event stream; every other admin
+    request goes to admin_core inside beachref_sim (the "http" command)."""
+
+    def __init__(self, sim: Sim, pin: str | None = None):
+        self.sim = sim
+        names = sorted(p.stem for p in PERSONAS_DIR.glob("*.json")) if PERSONAS_DIR.is_dir() else []
+        sim.call({"cmd": "admin_config", "personas": names or ["classic"]})
+        if pin and not self._call("GET", "/api/v1/auth")[2].get("pin_set"):
+            status, _, body = self._call("PUT", "/api/v1/auth/pin", {"pin": pin})
+            if status != 200:
+                raise SystemExit(f"--pin: {body.get('error')}")
+
+    def _call(self, method: str, target: str, data: dict | None = None):
+        body = json.dumps(data) if data is not None else ""
+        headers = [["Content-Type", "application/json"]] if body else []
+        r = self.sim.call({"cmd": "http", "method": method, "target": target, "headers": headers, "body": body})
+        return r["status"], r["headers"], json.loads(r["body"])
+
+    def handle(self, method: str, raw_path: str, headers, body: bytes):
+        """Returns (status, extra_headers, body_bytes, content_type), or
+        ("stream", generator) for Server-Sent Events."""
+        path = raw_path.split("?", 1)[0]
+        if path in ADMIN_FILES and method == "GET":
+            if ADMIN_FILES[path] is None:
+                return (301, [("Location", "/admin/")], b"", "text/plain")
+            name, ctype = ADMIN_FILES[path]
+            return (200, [("Cache-Control", "no-store")], (WEB_UI_DIR / name).read_bytes(), ctype)
+        if path == "/api/v1/events" and method == "GET":
+            return ("stream", self._events())
+        r = self.sim.call({
+            "cmd": "http", "method": method, "target": raw_path,
+            "headers": [[k, v] for k, v in headers.items()],
+            "body": body.decode("utf-8", "replace"),
+        })
+        if not r.get("ok"):
+            msg = json.dumps({"ok": False, "error": r.get("error", "simulator error")}).encode("utf-8")
+            return (500, [], msg, "application/json")
+        return (r["status"], [tuple(h) for h in r["headers"]], r["body"].encode("utf-8"), r["content_type"])
+
+    def _events(self):
+        """Server-Sent Events: the status whenever it changes."""
+        last = None
+        while True:
+            st = self.sim.call({"cmd": "status"})["status"]
+            key = json.dumps(st, sort_keys=True)
+            if key != last:
+                last = key
+                yield ("data: " + json.dumps({"status": st}) + "\n\n").encode("utf-8")
+            time.sleep(EVENTS_INTERVAL_S)
+
+
+def make_handler(sim: Sim, admin: AdminBridge):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BeachRefSim/1.0"
 
@@ -249,8 +322,8 @@ def make_handler(sim: Sim, admin: AdminApi):
 
 def serve(sim_exe: str | list[str], host: str, port: int, state_path: str | None = None,
           pin: str | None = None) -> tuple[ThreadingHTTPServer, Sim]:
-    sim = Sim(sim_exe)
-    admin = AdminApi(sim, Path(state_path) if state_path else None, pin)
+    sim = Sim(sim_exe, ["--state", sim_path(state_path, sim_exe)] if state_path else None)
+    admin = AdminBridge(sim, pin)
     httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin))
     httpd.daemon_threads = True
     return httpd, sim
@@ -264,7 +337,7 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1",
                     help="bind address (default: this computer only; 0.0.0.0 = reachable on your network)")
     ap.add_argument("--port", type=int, default=8064)
-    ap.add_argument("--state", default=str(ROOT / ".mock_state.json"),
+    ap.add_argument("--state", default=str(ROOT / ".sim_state.json"),
                     help="admin settings/history/players file (git-ignored; never holds secrets)")
     ap.add_argument("--pin", help="set this admin PIN at startup if none is set yet (dev convenience)")
     args = ap.parse_args()

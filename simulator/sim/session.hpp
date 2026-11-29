@@ -22,6 +22,10 @@
 //   Finished matches are recorded in the registry automatically.
 //   set_device {wifi?: connected|connecting|disconnected, listening?, error?}
 //   boot {text?, seconds?}        show the boot marquee (seconds 0 = cancel)
+//   Admin REST API (firmware/components/admin_core, the same code as the board):
+//     http {method, target, headers?: [[name, value], ...], body?: "..."}
+//       -> {"ok": true, "status": N, "content_type", "headers": [[..]], "body": "..."}
+//     admin_config {personas: [...]}      persona names offered by /api/v1/options
 //   status | state | summary      engine JSON (query_status / full / post-match)
 //   frame                         {width, height, screen, banner, rgb(base64), status}
 //   quit
@@ -30,8 +34,12 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "admin_core/admin_core.hpp"
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
 #include "match_engine/match_engine.hpp"
@@ -41,9 +49,35 @@
 
 namespace beachref::sim {
 
-class Session {
+/// Admin state kept in memory (default) ...
+class MemoryStore : public admin::Store {
  public:
-  Session();
+  bool get(const std::string& key, std::string* value) override;
+  void set(const std::string& key, const std::string& value) override;
+
+ protected:
+  std::map<std::string, std::string> values_;
+};
+
+/// ... or in a JSON file, one member per key, rewritten atomically on every
+/// change (simulator --state FILE). Secrets never go here.
+class FileStore : public MemoryStore {
+ public:
+  explicit FileStore(std::string path);
+  void set(const std::string& key, const std::string& value) override;
+
+ private:
+  std::string path_;
+};
+
+class Session : private admin::MatchBackend,
+                private admin::SecretStore,
+                private admin::Network,
+                private admin::Clock,
+                private admin::Random {
+ public:
+  /// `store` holds the admin state; nullptr keeps it in memory.
+  explicit Session(admin::Store* store = nullptr);
   Session(const Session&) = delete;  // dispatcher_ refers to engine_/policy_
   Session& operator=(const Session&) = delete;
 
@@ -60,6 +94,32 @@ class Session {
  private:
   std::string frame_response(uint64_t now_ms);
   std::string ok_with_status() const;
+  std::string run_tool(const std::string& name, const json::JsonValue& args);
+  std::string http(const json::JsonValue& req);
+
+  // admin::MatchBackend
+  std::string tool(const std::string& name, const std::string& args_json) override;
+  std::string status_json() override { return engine_.status_json(); }
+  std::string state_json() override { return engine_.to_json(); }
+  std::string summary_json() override { return engine_.summary_json(); }
+  void display_state(std::string* screen, std::string* banner) override;
+  std::string players_json() override { return players_.to_json(); }
+  std::string player_add(const std::string& name, uint32_t* id) override;
+  std::string player_rename(uint32_t id, const std::string& name) override;
+  std::string player_remove(uint32_t id) override;
+  bool players_load(const std::string& json) override;
+  void set_commentary(const std::string& level) override;
+  // admin::SecretStore (memory only in the simulator)
+  bool get(const std::string& key, std::string* value) override;
+  void set(const std::string& key, const std::string& value) override;
+  void erase(const std::string& key) override { secrets_.erase(key); }
+  // admin::Network (canned answers)
+  admin::WifiStatus status(const std::vector<admin::SavedNetwork>& saved) override;
+  std::vector<admin::ScanResult> scan() override;
+  // admin::Clock / admin::Random
+  uint64_t monotonic_ms() override { return now_ms_; }
+  int64_t unix_seconds() override;
+  void fill(uint8_t* buf, std::size_t len) override;
 
   MatchEngine engine_;
   voice::CommentaryPolicy policy_;
@@ -71,6 +131,11 @@ class Session {
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;
   bool quit_ = false;
+  uint64_t now_ms_ = 0;  // clock of the request being handled
+
+  MemoryStore memory_store_;
+  std::map<std::string, std::string> secrets_;
+  std::unique_ptr<admin::AdminCore> admin_;  // last: uses everything above
 };
 
 std::string base64_encode(const std::string& bytes);

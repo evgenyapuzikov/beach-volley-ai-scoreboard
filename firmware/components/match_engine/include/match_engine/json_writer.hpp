@@ -37,6 +37,12 @@ class JsonWriter {
   JsonWriter& value(int v) { return raw(std::to_string(v)); }
   JsonWriter& value(unsigned v) { return raw(std::to_string(v)); }
   JsonWriter& value(uint64_t v) { return raw(std::to_string(v)); }
+  /// Shortest round-trippable-enough form for settings values ("1.3").
+  JsonWriter& value(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.6g", v);
+    return raw(buf);
+  }
   JsonWriter& null() { return raw("null"); }
   /// Embeds an already-serialized JSON value verbatim (caller guarantees validity).
   JsonWriter& raw_json(const std::string& json) { return raw(json); }

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""End-to-end tests of the admin REST API mock (docs/rest_api.md) and web_ui/.
+"""End-to-end tests of the admin REST API (docs/rest_api.md), answered by admin_core
+ inside beachref_sim, and of web_ui/.
 
 Run via ctest (sets BEACHREF_SIM), or:
     BEACHREF_SIM=build/simulator/beachref_sim python -m unittest -v test_admin_api
@@ -20,7 +21,6 @@ from http.cookiejar import CookieJar
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import admin_api  # noqa: E402
 import server  # noqa: E402
 
 SIM = os.environ.get("BEACHREF_SIM")
@@ -186,7 +186,7 @@ class AdminApiTest(unittest.TestCase):
     def test_login_lockout(self):
         self.set_pin()
         other = Client(self.base)
-        for _ in range(admin_api.MAX_FAILED_LOGINS):
+        for _ in range(5):
             self.assertEqual(other.post("/api/v1/auth/login", {"pin": "0000"})[0], 401)
         status, r = other.post("/api/v1/auth/login", {"pin": "2468"})
         self.assertEqual(status, 429, r)  # even the right PIN waits out the lockout

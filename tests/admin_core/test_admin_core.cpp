@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: MIT
+//
+// AdminCore against fake ports. The full API is also exercised end-to-end,
+// with the real engine, by simulator/tests/test_admin_api.py.
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "admin_core/admin_core.hpp"
+#include "match_engine/json_reader.hpp"
+
+using namespace beachref::admin;
+using beachref::json::JsonValue;
+
+namespace {
+
+struct MapStore : Store {
+  std::map<std::string, std::string> m;
+  bool get(const std::string& k, std::string* v) override {
+    auto it = m.find(k);
+    if (it == m.end()) return false;
+    *v = it->second;
+    return true;
+  }
+  void set(const std::string& k, const std::string& v) override { m[k] = v; }
+};
+
+struct MapSecrets : SecretStore {
+  std::map<std::string, std::string> m;
+  bool get(const std::string& k, std::string* v) override {
+    auto it = m.find(k);
+    if (it == m.end()) return false;
+    *v = it->second;
+    return true;
+  }
+  void set(const std::string& k, const std::string& v) override { m[k] = v; }
+  void erase(const std::string& k) override { m.erase(k); }
+};
+
+/// Scores points without real rules; "match_won" once A reaches `win`.
+struct FakeMatch : MatchBackend {
+  int a = 0, b = 0, win = 3;
+  std::vector<char> scored;  // undo stack
+  std::vector<std::string> calls;
+  std::string commentary;
+  std::string players = R"({"next_id":1,"players":[]})";
+  std::string tool(const std::string& name, const std::string& args) override {
+    calls.push_back(name + " " + args);
+    if (name == "add_point") {
+      if (a >= win) return R"({"ok":false,"tool":"add_point","error":"match_over"})";
+      const bool to_a = args.find("\"A\"") != std::string::npos;
+      (to_a ? a : b) += 1;
+      scored.push_back(to_a ? 'A' : 'B');
+      return std::string(R"({"ok":true,"events":{"match_won":)") + (a >= win ? "true" : "false") + "}}";
+    }
+    if (name == "undo_last_point") {
+      if (scored.empty()) return R"({"ok":false,"tool":"undo_last_point","error":"nothing_to_undo"})";
+      (scored.back() == 'A' ? a : b) -= 1;
+      scored.pop_back();
+      return R"({"ok":true})";
+    }
+    if (name == "start_match" && args.find("bad") != std::string::npos)
+      return R"({"ok":false,"tool":"start_match","error":"win_points must be 5..99"})";
+    return R"({"ok":true})";
+  }
+  std::string status_json() override {
+    return R"({"score":{"A":)" + std::to_string(a) + R"(,"B":)" + std::to_string(b) + "}}";
+  }
+  std::string state_json() override { return R"({"phase":"in_progress"})"; }
+  std::string summary_json() override { return R"({"winner":"A"})"; }
+  void display_state(std::string* screen, std::string* banner) override {
+    *screen = "scoreboard";
+    banner->clear();
+  }
+  std::string players_json() override { return players; }
+  std::string player_add(const std::string& name, uint32_t* id) override {
+    if (name.empty()) return "invalid_argument";
+    *id = 7;
+    return "";
+  }
+  std::string player_rename(uint32_t id, const std::string&) override { return id == 7 ? "" : "not_found"; }
+  std::string player_remove(uint32_t id) override { return id == 7 ? "" : "not_found"; }
+  bool players_load(const std::string& json) override {
+    players = json;
+    return true;
+  }
+  void set_commentary(const std::string& level) override { commentary = level; }
+};
+
+struct FakeNetwork : Network {
+  int changes = 0;
+  WifiStatus status(const std::vector<SavedNetwork>& saved) override {
+    WifiStatus s;
+    if (!saved.empty()) s.connected_ssid = saved[0].ssid;
+    s.ip = "192.168.1.50";
+    return s;
+  }
+  std::vector<ScanResult> scan() override { return {{"Phone", -40, true}}; }
+  void networks_changed(const std::vector<SavedNetwork>&) override { ++changes; }
+};
+
+struct FakeClock : Clock {
+  uint64_t ms = 1000;
+  uint64_t monotonic_ms() override { return ms; }
+  int64_t unix_seconds() override { return 1700000000; }
+};
+
+struct CountingRandom : Random {
+  uint8_t next = 1;
+  void fill(uint8_t* buf, std::size_t len) override {
+    for (std::size_t i = 0; i < len; ++i) buf[i] = next++;
+  }
+};
+
+class AdminCoreTest : public ::testing::Test {
+ protected:
+  MapStore store;
+  MapSecrets secrets;
+  FakeMatch match;
+  FakeNetwork network;
+  FakeClock clock;
+  CountingRandom random;
+  Ports ports{&store, &secrets, &match, &network, &clock, &random};
+  AdminCore core{ports, AdminCore::Options{{"classic", "hype"}}};
+  std::string cookie;
+
+  HttpResponse req(const std::string& method, const std::string& target, const std::string& body = "",
+                   bool with_cookie = true) {
+    HttpRequest r;
+    r.method = method;
+    r.target = target;
+    r.body = body;
+    if (!body.empty()) r.headers.push_back({"content-type", "application/json; charset=utf-8"});
+    if (with_cookie && !cookie.empty()) r.headers.push_back({"Cookie", "other=1; " + cookie});
+    HttpResponse resp = core.handle(r);
+    for (const auto& h : resp.headers)
+      if (h.first == "Set-Cookie") cookie = h.second.substr(0, h.second.find(';'));
+    return resp;
+  }
+
+  static JsonValue parse(const HttpResponse& r) {
+    JsonValue v;
+    std::string why;
+    EXPECT_TRUE(beachref::json::parse_json(r.body, &v, &why)) << r.body;
+    return v;
+  }
+  static std::string err(const HttpResponse& r) {
+    const JsonValue v = parse(r);
+    const JsonValue* e = v.get("error");
+    return e ? e->text : "";
+  }
+
+  void set_pin(const std::string& pin) { ASSERT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":")" + pin + "\"}").status, 200); }
+};
+
+}  // namespace
+
+TEST_F(AdminCoreTest, OpenWithoutPin) {
+  const JsonValue v = parse(req("GET", "/api/v1/auth"));
+  EXPECT_FALSE(v.get("pin_set")->boolean);
+  EXPECT_TRUE(v.get("authenticated")->boolean);
+  EXPECT_EQ(req("GET", "/api/v1/settings").status, 200);
+  EXPECT_EQ(err(req("POST", "/api/v1/auth/login", R"({"pin":"1234"})")), "no PIN set");
+}
+
+TEST_F(AdminCoreTest, PinLoginLogoutAndProtection) {
+  set_pin("1234");
+  EXPECT_FALSE(cookie.empty()) << "setting the PIN logs this client in";
+  EXPECT_EQ(req("GET", "/api/v1/settings").status, 200);
+
+  const std::string saved = cookie;
+  EXPECT_EQ(req("POST", "/api/v1/auth/logout").status, 200);
+  EXPECT_EQ(cookie, "beachref_session=");
+  cookie = saved;  // the old token is revoked
+  EXPECT_EQ(req("GET", "/api/v1/settings").status, 401);
+  cookie.clear();
+
+  // Score controls stay open.
+  EXPECT_EQ(req("POST", "/api/v1/match/point", R"({"team":"A"})").status, 200);
+  EXPECT_EQ(req("GET", "/api/v1/status").status, 200);
+
+  EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"9999"})").status, 401);
+  EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"1234"})").status, 200);
+  EXPECT_EQ(req("GET", "/api/v1/llm").status, 200);
+}
+
+TEST_F(AdminCoreTest, PinIsHashedWithIterationsAndPersists) {
+  set_pin("4321");
+  const std::string& pin = store.m.at("pin");
+  EXPECT_EQ(pin.find("4321"), std::string::npos);
+  EXPECT_NE(pin.find("\"iter\":10000"), std::string::npos);
+
+  AdminCore reloaded(ports);
+  EXPECT_TRUE(reloaded.pin_set());
+  HttpRequest r;
+  r.method = "POST";
+  r.target = "/api/v1/auth/login";
+  r.body = R"({"pin":"4321"})";
+  r.headers.push_back({"Content-Type", "application/json"});
+  EXPECT_EQ(reloaded.handle(r).status, 200);
+}
+
+TEST_F(AdminCoreTest, ChangePinNeedsCurrentPin) {
+  set_pin("1234");
+  EXPECT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":"5678"})").status, 403);
+  EXPECT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":"56","current_pin":"1234"})").status, 400);
+  EXPECT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":"5678","current_pin":"1234"})").status, 200);
+  cookie.clear();
+  EXPECT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":"1111","current_pin":"5678"})").status, 401);
+}
+
+TEST_F(AdminCoreTest, LockoutAfterFiveFailures) {
+  set_pin("1234");
+  cookie.clear();
+  for (int i = 0; i < 5; ++i) EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"0000"})").status, 401);
+  const HttpResponse locked = req("POST", "/api/v1/auth/login", R"({"pin":"1234"})");
+  EXPECT_EQ(locked.status, 429);
+  EXPECT_EQ(err(locked), "too many attempts, retry in 60 s");
+  EXPECT_EQ(parse(req("GET", "/api/v1/auth")).get("locked_seconds")->text, "60");
+  clock.ms += AdminCore::kLockoutMs;
+  EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"1234"})").status, 200);
+}
+
+TEST_F(AdminCoreTest, SessionExpires) {
+  set_pin("1234");
+  clock.ms += AdminCore::kSessionTtlMs;
+  EXPECT_EQ(req("GET", "/api/v1/settings").status, 401);
+}
+
+TEST_F(AdminCoreTest, ContentTypeAndRouting) {
+  HttpRequest r;
+  r.method = "POST";
+  r.target = "/api/v1/match/point";
+  r.body = R"({"team":"A"})";
+  r.headers.push_back({"Content-Type", "text/plain"});
+  EXPECT_EQ(core.handle(r).status, 415);
+  EXPECT_EQ(req("GET", "/api/v1/nope").status, 404);
+  EXPECT_EQ(req("GET", "/elsewhere").status, 404);
+  EXPECT_EQ(req("POST", "/api/v1/match/point", "[1]").status, 400);
+  EXPECT_EQ(err(req("POST", "/api/v1/match/point", "{x")), "body must be JSON");
+}
+
+TEST_F(AdminCoreTest, ToolErrorsMapToStatusCodes) {
+  EXPECT_EQ(req("POST", "/api/v1/match/undo").status, 409);
+  const HttpResponse bad = req("POST", "/api/v1/match/start", R"({"win_points":"bad"})");
+  EXPECT_EQ(bad.status, 400);
+  EXPECT_EQ(err(bad), "win_points must be 5..99");
+  ASSERT_FALSE(match.calls.empty());
+  EXPECT_EQ(match.calls.back(), R"(start_match {"win_points":"bad"})");
+  EXPECT_EQ(req("POST", "/api/v1/match/fly").status, 404);
+}
+
+TEST_F(AdminCoreTest, StatusAndOptions) {
+  const JsonValue s = parse(req("GET", "/api/v1/status"));
+  EXPECT_EQ(s.get("screen")->text, "scoreboard");
+  EXPECT_TRUE(s.get("banner")->is(JsonValue::Type::Null));
+  EXPECT_EQ(s.get("status")->get("score")->get("A")->text, "0");
+  const JsonValue o = parse(req("GET", "/api/v1/options"));
+  ASSERT_EQ(o.get("personas")->items.size(), 2u);
+  EXPECT_EQ(o.get("personas")->items[1].text, "hype");
+  EXPECT_EQ(o.get("commentary")->items.size(), 3u);
+}
+
+TEST_F(AdminCoreTest, SettingsValidation) {
+  EXPECT_EQ(err(req("PUT", "/api/v1/settings", R"({"colour":1})")), "unknown setting \"colour\"");
+  EXPECT_EQ(err(req("PUT", "/api/v1/settings", R"({"volume":101})")), "\"volume\" must be an integer 0..100");
+  EXPECT_EQ(err(req("PUT", "/api/v1/settings", R"({"volume":5.5})")), "\"volume\" must be an integer 0..100");
+  EXPECT_EQ(err(req("PUT", "/api/v1/settings", R"({"brightness_day":4})")),
+            "\"brightness_day\" must be an integer 5..100");
+  EXPECT_EQ(err(req("PUT", "/api/v1/settings", R"({"persona":"x"})")), "\"persona\" must be one of classic, hype");
+  EXPECT_EQ(err(req("PUT", "/api/v1/settings", R"({"speech_rate":3})")), "\"speech_rate\" must be a number 0.5..2.0");
+  EXPECT_EQ(err(req("PUT", "/api/v1/settings", R"({"speech_rate":true})")), "\"speech_rate\" must be a number 0.5..2.0");
+
+  const HttpResponse ok = req("PUT", "/api/v1/settings", R"({"commentary":"trash_talk","speech_rate":1.25,"volume":30})");
+  ASSERT_EQ(ok.status, 200) << ok.body;
+  const JsonValue s = *parse(ok).get("settings");
+  EXPECT_EQ(s.get("volume")->text, "30");
+  EXPECT_EQ(s.get("speech_rate")->text, "1.25");
+  EXPECT_EQ(match.commentary, "trash_talk");
+
+  // Failed validation changes nothing; settings persist.
+  req("PUT", "/api/v1/settings", R"({"volume":1,"brightness_mode":"night"})");
+  AdminCore reloaded(ports);
+  EXPECT_EQ(match.commentary, "trash_talk");
+  (void)reloaded;
+  EXPECT_NE(store.m.at("settings").find("\"volume\":30"), std::string::npos);
+}
+
+TEST_F(AdminCoreTest, LlmKeyIsWriteOnlyAndSecret) {
+  const HttpResponse r = req("PUT", "/api/v1/llm", R"({"provider":"groq","api_key":"  sk-secret  "})");
+  ASSERT_EQ(r.status, 200);
+  EXPECT_EQ(r.body.find("sk-secret"), std::string::npos);
+  EXPECT_TRUE(parse(r).get("api_key_set")->boolean);
+  EXPECT_EQ(secrets.m.at("llm_api_key"), "sk-secret");
+  for (const auto& kv : store.m) EXPECT_EQ(kv.second.find("sk-secret"), std::string::npos) << kv.first;
+
+  EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"provider":"acme"})")), "\"provider\" must be one of gemini, openai, groq");
+  EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"model":""})")), "\"model\" must be a string of 1..64 characters");
+  EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"key":"x"})")), "unknown field \"key\"");
+
+  EXPECT_FALSE(parse(req("PUT", "/api/v1/llm", R"({"api_key":""})")).get("api_key_set")->boolean);
+  EXPECT_EQ(secrets.m.count("llm_api_key"), 0u);
+}
+
+TEST_F(AdminCoreTest, WifiNetworks) {
+  EXPECT_EQ(req("POST", "/api/v1/wifi/networks", R"({"ssid":"Home","password":"short"})").status, 400);
+  EXPECT_EQ(req("POST", "/api/v1/wifi/networks", R"({"ssid":"Home","password":"longenough","priority":1})").status, 200);
+  EXPECT_EQ(req("POST", "/api/v1/wifi/networks", R"({"ssid":"Phone","priority":5})").status, 200);
+  EXPECT_EQ(secrets.m.at("wifi_pw:Home"), "longenough");
+  EXPECT_EQ(network.changes, 2);
+
+  const HttpResponse g = req("GET", "/api/v1/wifi");
+  EXPECT_EQ(g.body.find("longenough"), std::string::npos);
+  const JsonValue v = parse(g);
+  const JsonValue& nets = *v.get("networks");
+  ASSERT_EQ(nets.items.size(), 2u);
+  EXPECT_EQ(nets.items[0].get("ssid")->text, "Phone");  // higher priority first
+  EXPECT_FALSE(nets.items[0].get("has_password")->boolean);
+  EXPECT_TRUE(nets.items[1].get("has_password")->boolean);
+  EXPECT_EQ(v.get("status")->get("connected_ssid")->text, "Phone");
+
+  // Limit is checked before anything changes; re-saving an existing SSID is fine.
+  for (int i = 0; i < 3; ++i)
+    EXPECT_EQ(req("POST", "/api/v1/wifi/networks", R"({"ssid":"N)" + std::to_string(i) + "\"}").status, 200);
+  EXPECT_EQ(err(req("POST", "/api/v1/wifi/networks", R"({"ssid":"Six"})")), "at most 5 saved networks");
+  EXPECT_EQ(store.m.at("wifi").find("Six"), std::string::npos);
+  EXPECT_EQ(req("POST", "/api/v1/wifi/networks", R"({"ssid":"Home","priority":9})").status, 200);
+
+  EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/Home").status, 200);
+  EXPECT_EQ(secrets.m.count("wifi_pw:Home"), 0u);
+  EXPECT_EQ(err(req("DELETE", "/api/v1/wifi/networks/Home")), "unknown network");
+  EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/N%200").status, 404);  // decoded "N 0"
+  EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/N0").status, 200);
+  EXPECT_EQ(parse(req("GET", "/api/v1/wifi/scan")).get("networks")->items.size(), 1u);
+}
+
+TEST_F(AdminCoreTest, PlayersRoutes) {
+  EXPECT_EQ(req("POST", "/api/v1/players", R"({"name":"Kirill"})").body, R"({"ok":true,"id":7})");
+  EXPECT_EQ(req("POST", "/api/v1/players", R"({"name":""})").status, 400);
+  EXPECT_EQ(req("PUT", "/api/v1/players/8", R"({"name":"X"})").status, 404);
+  EXPECT_EQ(req("DELETE", "/api/v1/players/7").status, 200);
+  EXPECT_EQ(req("GET", "/api/v1/players").body, R"({"ok":true,"next_id":1,"players":[]})");
+  EXPECT_TRUE(store.m.count("players"));
+  set_pin("1234");
+  cookie.clear();
+  EXPECT_EQ(req("DELETE", "/api/v1/players/7").status, 401);
+  EXPECT_EQ(req("POST", "/api/v1/players", R"({"name":"Open"})").status, 200);
+}
+
+TEST_F(AdminCoreTest, HistoryRecordedOnMatchWon) {
+  core.on_tool_result(R"({"ok":true,"events":{"match_won":false}})");
+  EXPECT_EQ(req("GET", "/api/v1/history").body, R"({"ok":true,"history":[]})");
+  core.on_tool_result(R"({"ok":true,"events":{"match_won":true}})");
+  core.on_tool_result(R"({"ok":true,"events":{"match_won":true}})");
+  EXPECT_EQ(req("GET", "/api/v1/history").body,
+            R"({"ok":true,"history":[{"winner":"A","finished_at":1700000000},{"winner":"A","finished_at":1700000000}]})");
+
+  AdminCore reloaded(ports);
+  HttpRequest r;
+  r.method = "GET";
+  r.target = "/api/v1/history";
+  EXPECT_EQ(parse(reloaded.handle(r)).get("history")->items.size(), 2u);
+
+  for (int i = 0; i < 60; ++i) core.on_tool_result(R"({"ok":true,"events":{"match_won":true}})");
+  EXPECT_EQ(parse(req("GET", "/api/v1/history")).get("history")->items.size(), AdminCore::kMaxHistory);
+  EXPECT_EQ(req("DELETE", "/api/v1/history").status, 200);
+  EXPECT_EQ(req("GET", "/api/v1/history").body, R"({"ok":true,"history":[]})");
+}
+
+TEST_F(AdminCoreTest, GarminTeamAndUndo) {
+  EXPECT_EQ(err(req("GET", "/garmin-score")), "send a point, e.g. /garmin-score?team=A");
+  EXPECT_EQ(req("PUT", "/garmin-score").status, 405);
+  EXPECT_EQ(req("GET", "/garmin-score?team=home").status, 200);
+  EXPECT_EQ(req("GET", "/garmin-score?team=2").status, 200);
+  EXPECT_EQ(match.a, 1);
+  EXPECT_EQ(match.b, 1);
+  EXPECT_EQ(err(req("GET", "/garmin-score?team=c")), "unknown team \"c\"");
+
+  HttpRequest form;  // form-encoded, no JSON content type needed
+  form.method = "POST";
+  form.target = "/garmin-score";
+  form.body = "team=b";
+  EXPECT_EQ(core.handle(form).status, 200);
+  EXPECT_EQ(match.b, 2);
+  form.body = R"({"undo":true})";
+  EXPECT_EQ(core.handle(form).status, 200);
+  EXPECT_EQ(match.b, 1);
+
+  EXPECT_EQ(req("PUT", "/api/v1/garmin", R"({"home_team":"B"})").status, 200);
+  EXPECT_EQ(req("GET", "/garmin-score?team=home").status, 200);
+  EXPECT_EQ(match.b, 2);
+  EXPECT_EQ(err(req("PUT", "/api/v1/garmin", R"({"home_team":"C"})")), "\"home_team\" must be one of A, B");
+  EXPECT_EQ(err(req("PUT", "/api/v1/garmin", R"({"x":"C"})")), "unknown field \"x\"");
+}
+
+TEST_F(AdminCoreTest, GarminTotals) {
+  EXPECT_EQ(req("GET", "/garmin-score?home=0&away=0").body, R"({"ok":true,"changed":false})");
+  EXPECT_EQ(req("GET", "/garmin-score?home=1&away=0").status, 200);
+  EXPECT_EQ(req("GET", "/garmin-score?home=1&away=1").status, 200);
+  EXPECT_EQ(req("GET", "/garmin-score?home=1&away=0").status, 200);  // undo
+  EXPECT_EQ(match.a, 1);
+  EXPECT_EQ(match.b, 0);
+  EXPECT_EQ(err(req("GET", "/garmin-score?home=5&away=0")), "watch 5-0 does not follow board 1-0");
+  EXPECT_EQ(err(req("GET", "/garmin-score?home=x&away=0")), "home/away totals must be integers");
+  EXPECT_EQ(err(req("GET", "/garmin-score?foo=1")), "unrecognized payload (see docs/garmin_payload.md)");
+}

@@ -3,6 +3,7 @@
 // Protocol tests for the simulator session (simulator/sim/session.hpp).
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <string>
 
 #include "display_ui/banner_director.hpp"
@@ -218,4 +219,49 @@ TEST(SimSession, Quit) {
   EXPECT_FALSE(s.quit_requested());
   EXPECT_TRUE(ok(call(s, R"({"cmd":"quit"})")));
   EXPECT_TRUE(s.quit_requested());
+}
+
+TEST(SimSession, HttpCommandReachesAdminCore) {
+  Session s;
+  std::string r = call(s, R"({"cmd":"http","method":"GET","target":"/api/v1/auth"})");
+  EXPECT_TRUE(contains(r, R"("status":200)")) << r;
+  EXPECT_TRUE(contains(r, R"(\"pin_set\":false)")) << r;
+
+  r = call(s, R"({"cmd":"http","method":"POST","target":"/api/v1/match/point",)"
+              R"("headers":[["Content-Type","application/json"]],"body":"{\"team\":\"A\"}"})");
+  EXPECT_TRUE(contains(r, R"("status":200)")) << r;
+  EXPECT_EQ(s.engine().score(Team::A), 1);
+
+  r = call(s, R"({"cmd":"http","method":"PUT","target":"/api/v1/auth/pin",)"
+              R"("headers":[["Content-Type","application/json"]],"body":"{\"pin\":\"2468\"}"})");
+  EXPECT_TRUE(contains(r, R"(["Set-Cookie","beachref_session=)")) << r;
+
+  EXPECT_FALSE(ok(call(s, R"({"cmd":"http","method":"GET"})")));
+  EXPECT_FALSE(ok(call(s, R"({"cmd":"http","method":"GET","target":"/","headers":{}})")));
+}
+
+TEST(SimSession, AdminConfigSetsPersonas) {
+  Session s;
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"admin_config","personas":["classic","hype"]})")));
+  const std::string r = call(s, R"({"cmd":"http","method":"GET","target":"/api/v1/options"})");
+  EXPECT_TRUE(contains(r, R"(\"personas\":[\"classic\",\"hype\"])")) << r;
+  EXPECT_FALSE(ok(call(s, R"({"cmd":"admin_config","personas":[1]})")));
+}
+
+TEST(SimFileStore, RoundTripsJsonValues) {
+  const std::string path = ::testing::TempDir() + "beachref_filestore_test.json";
+  std::remove(path.c_str());
+  {
+    sim::FileStore store(path);
+    store.set("settings", R"({"volume":30,"speech_rate":1.25})");
+    store.set("history", R"([{"winner":"A","note":"x\"y"}])");
+  }
+  sim::FileStore reloaded(path);
+  std::string v;
+  ASSERT_TRUE(reloaded.get("settings", &v));
+  EXPECT_EQ(v, R"({"volume":30,"speech_rate":1.25})");
+  ASSERT_TRUE(reloaded.get("history", &v));
+  EXPECT_EQ(v, R"([{"winner":"A","note":"x\"y"}])");
+  EXPECT_FALSE(reloaded.get("pin", &v));
+  std::remove(path.c_str());
 }

@@ -21,12 +21,13 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
    - All game rules, arithmetic, rotation logic, side-switch triggers, and undo history live in a deterministic C++17 `MatchEngine`.
    - The LLM acts strictly as a natural-language interface and commentator via **structured tool/function calls**.
 2. **Strict Hardware Decoupling (Host-Testable Core):**
-   - `match_engine/`, `display_ui/` and `voice_core/` MUST contain **zero ESP-IDF, Arduino, or FreeRTOS headers**.
+   - `match_engine/`, `display_ui/`, `voice_core/` and `admin_core/` MUST contain **zero ESP-IDF, Arduino, or FreeRTOS headers**.
    - Both must compile and pass unit tests natively on Linux/Windows/macOS so contributors without physical hardware can develop and test via PRs and GitHub Actions CI.
    - All display rendering targets an abstract `ICanvas` interface (`setPixel`, `clear`, `present`, etc.).
 3. **Zero Hardcoded Secrets:**
    - Never commit Wi-Fi credentials, LLM API keys, or admin PINs to the repository.
    - On-device secrets are configured exclusively via the web admin portal and stored in encrypted ESP32 NVS. Commit only `*.example.*` templates.
+   - *Temporary exception (until hardware bring-up):* secrets are stored in plain NVS; NVS encryption is enabled at bring-up (`docs/firmware.md`, "Known temporary exception").
 4. **Power & Sunlight Efficiency:**
    - Keep the 64×32 LED background **pure black (`#000000`)** and light only digits/indicators to keep powerbank draw around 1.5–2.5 A (5 V / 3 A source; avoids brown-outs, extends battery life, limits heat in the sealed enclosure) while maximizing outdoor contrast.
    - Enforced budget (`tests/display_ui/test_power_budget.cpp`): **estimated panel current** (colour-weighted from 8.2 A at full white) for scoreboard frames over all scores 0-0..30-30 must stay **≤ 1.5 A average and ≤ 2.0 A worst case** (currently ~1.1 A / ~1.55 A). The test switched from a lit-pixel share (≤ 25 % → 26 % / 37 %) because that measure counts dim elements such as the grey clock as fully lit; the lit share is still printed. Re-baseline against measured current once hardware arrives.
@@ -79,7 +80,8 @@ beach-volley-ai-scoreboard/
 │   │   ├── display_ui/       # Pure C++17 — 64x32 layout, bitmap fonts, banners via ICanvas
 │   │   ├── voice_core/       # Pure C++17 — LLM tool dispatch onto MatchEngine, commentary/banter policy
 │   │   ├── voice_agent/      # Wake-word (ESP-SR), audio pipeline, LLM transport (uses voice_core)
-│   │   └── web_admin/        # Captive portal, mDNS, REST API, Garmin webhook, NVS config
+│   │   ├── admin_core/       # Pure C++17 — admin REST API logic (PIN, settings, Wi-Fi list, players, history, Garmin)
+│   │   └── web_admin/        # Captive portal, mDNS, HTTP server adapter for admin_core, NVS config
 │   └── main/                 # Waveshare ESP32-S3-RGB-Matrix hardware glue & HUB75 1/8-scan setup
 ├── web_ui/                   # Lightweight (<50KB gzipped) mobile SPA Admin UI for LittleFS
 ├── simulator/                # Browser 64x32 LED simulator, admin API mock, voice/ desktop harness (Gemini)
@@ -140,7 +142,7 @@ Must implement complete, deterministic beach volleyball logic:
 
 ### D. `web_admin/` & `web_ui/` (Networking, Admin & Garmin Fallback)
 - **Wi-Fi Provisioning:** On boot, attempt saved Wi-Fi / phone hotspot networks. If unconnected after 15 seconds, start captive portal AP `BeachRef-Setup` at `192.168.4.1`.
-- **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. Protect configuration endpoints with a configurable PIN/password (no default PIN; score controls stay open). The REST contract is [`docs/rest_api.md`](docs/rest_api.md); `simulator/admin_api.py` is its reference mock.
+- **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. Protect configuration endpoints with a configurable PIN/password (no default PIN; score controls stay open). The REST contract is [`docs/rest_api.md`](docs/rest_api.md), implemented once in pure C++17 by `firmware/components/admin_core` (`AdminCore::handle`: request in, response out; platform access through ports). The simulator runs it inside `beachref_sim`; the firmware serves it via `esp_http_server`.
 - **Admin UI Features (<50 KB gzipped mobile-first SPA in LittleFS):**
   - Wi-Fi hotspot manager.
   - LLM provider selector (`Gemini` / `OpenAI` / `Groq`) + API key entry (write-only masked field).
@@ -161,7 +163,7 @@ Must implement complete, deterministic beach volleyball logic:
 1. **Phase 1 — Core Engine & CI:** Implement `firmware/components/match_engine/` (pure C++17), comprehensive unit tests in `tests/`, and `.github/workflows/ci.yml` running native tests on every push/PR.
 2. **Phase 2 — Display UI & 64×32 Simulator:** Implement `ICanvas` and `firmware/components/display_ui/` along with a browser/desktop 64×32 LED simulator in `simulator/`. Include a **1:1 physical scale mode (`320 × 160 mm`)** so fonts and colors can be checked visually from 8 meters away.
 3. **Phase 3 — Mobile Web UI & Desktop Voice Harness:** Build `web_ui/` backed by a local mock HTTP server, plus a desktop harness (using laptop mic/speakers + real LLM API) wired to `match_engine` to tune tool calling, personas, and banter cooldowns.
-4. **Phase 4 — Firmware Skeleton (Compile-Only):** ESP-IDF **v6.1.1** project in `firmware/` targeting `esp32s3`, integrating `match_engine/`, `display_ui/` and `voice_core/` as components, built in GitHub Actions CI (`espressif/idf:v6.1.1`). Staged: 4A skeleton (panel, engine owner, display task), 4B Wi-Fi + REST API + web UI on device, 4C audio/voice after the hardware arrives. Pins: `docs/pinout.md`.
+4. **Phase 4 — Firmware Skeleton (Compile-Only):** ESP-IDF **v6.1.1** project in `firmware/` targeting `esp32s3`, integrating `match_engine/`, `display_ui/` and `voice_core/` as components, built in GitHub Actions CI (`espressif/idf:v6.1.1`). Staged: 4A skeleton (panel, engine owner, display task), 4B Wi-Fi + REST API + web UI on device (4B-1 host-testable `admin_core`, 4B-2 device networking: Wi-Fi manager, captive portal, mDNS, HTTP adapter, LittleFS), 4C audio/voice after the hardware arrives. Pins: `docs/pinout.md`.
 
 ---
 

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "session.hpp"
 
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <random>
+#include <sstream>
 #include <vector>
 
 #include "display_ui/canvas.hpp"
@@ -86,9 +91,214 @@ bool opt_string(const JsonValue& req, const char* key, std::string* out) {
   *out = v->text;
   return true;
 }
+/// Re-serializes a parsed value (numbers keep their literal text).
+void write_value(JsonWriter& w, const JsonValue& v) {
+  switch (v.type) {
+    case JsonValue::Type::Null: w.null(); break;
+    case JsonValue::Type::Bool: w.value(v.boolean); break;
+    case JsonValue::Type::Number: w.raw_json(v.text); break;
+    case JsonValue::Type::String: w.value(v.text); break;
+    case JsonValue::Type::Array:
+      w.begin_array();
+      for (const JsonValue& item : v.items) write_value(w, item);
+      w.end_array();
+      break;
+    case JsonValue::Type::Object:
+      w.begin_object();
+      for (std::size_t i = 0; i < v.items.size(); ++i) {
+        w.key(v.keys[i].c_str());
+        write_value(w, v.items[i]);
+      }
+      w.end_object();
+      break;
+  }
+}
+
+std::string to_text(const JsonValue& v) {
+  JsonWriter w;
+  write_value(w, v);
+  return std::move(w).str();
+}
+
 }  // namespace
 
-Session::Session() { device_.wifi = WifiState::Connected; }
+// ---- admin state stores ------------------------------------------------------------
+
+bool MemoryStore::get(const std::string& key, std::string* value) {
+  auto it = values_.find(key);
+  if (it == values_.end()) return false;
+  *value = it->second;
+  return true;
+}
+
+void MemoryStore::set(const std::string& key, const std::string& value) { values_[key] = value; }
+
+FileStore::FileStore(std::string path) : path_(std::move(path)) {
+  std::ifstream in(path_, std::ios::binary);
+  if (!in) return;  // first run
+  std::stringstream ss;
+  ss << in.rdbuf();
+  JsonValue root;
+  std::string why;
+  if (!json::parse_json(ss.str(), &root, &why) || !root.is(JsonValue::Type::Object)) {
+    std::fprintf(stderr, "beachref_sim: ignoring unreadable state file %s (%s)\n", path_.c_str(), why.c_str());
+    return;
+  }
+  for (std::size_t i = 0; i < root.keys.size(); ++i) values_[root.keys[i]] = to_text(root.items[i]);
+}
+
+void FileStore::set(const std::string& key, const std::string& value) {
+  MemoryStore::set(key, value);
+  // Values are JSON texts written by AdminCore, embedded as members.
+  std::string out = "{\n";
+  bool first = true;
+  for (const auto& kv : values_) {
+    JsonWriter k;
+    k.value(kv.first);
+    out += (first ? "  " : ",\n  ") + std::move(k).str() + ": " + kv.second;
+    first = false;
+  }
+  out += "\n}\n";
+  const std::string tmp = path_ + ".tmp";
+  {
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    f << out;
+    if (!f) {
+      std::fprintf(stderr, "beachref_sim: cannot write %s\n", tmp.c_str());
+      return;
+    }
+  }
+  std::remove(path_.c_str());  // Windows rename does not replace
+  if (std::rename(tmp.c_str(), path_.c_str()) != 0)
+    std::fprintf(stderr, "beachref_sim: cannot replace %s\n", path_.c_str());
+}
+
+// ---- session --------------------------------------------------------------------------
+
+Session::Session(admin::Store* store) {
+  device_.wifi = WifiState::Connected;
+  const admin::Ports ports{store ? store : &memory_store_, this, this, this, this, this};
+  admin_ = std::make_unique<admin::AdminCore>(ports);
+}
+
+std::string Session::run_tool(const std::string& name, const JsonValue& args) {
+  const voice::ToolResult r = dispatcher_.call(name, args, now_ms_);
+  if (r.ok && name == "start_match") banners_.clear();
+  // Remember who played once a match is decided (stats + name suggestions).
+  if (r.ok && name == "add_point" && engine_.milestones().match_won) players_.record_match(engine_, now_ms_);
+  if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms_);
+  banners_.update(display::make_display_model(engine_, device_), now_ms_);
+  // Finished matches go to the admin history, whatever triggered the point.
+  if (r.ok) admin_->on_tool_result(r.json);
+  return r.json;
+}
+
+std::string Session::http(const JsonValue& req) {
+  admin::HttpRequest r;
+  if (!opt_string(req, "method", &r.method) || !opt_string(req, "target", &r.target) ||
+      !opt_string(req, "body", &r.body) || r.method.empty() || r.target.empty())
+    return error("http: \"method\" and \"target\" must be strings, \"body\" a string");
+  if (const JsonValue* h = req.get("headers")) {
+    if (!h->is(JsonValue::Type::Array)) return error("http: \"headers\" must be [[name, value], ...]");
+    for (const JsonValue& pair : h->items) {
+      if (!pair.is(JsonValue::Type::Array) || pair.items.size() != 2 ||
+          !pair.items[0].is(JsonValue::Type::String) || !pair.items[1].is(JsonValue::Type::String))
+        return error("http: \"headers\" must be [[name, value], ...]");
+      r.headers.push_back({pair.items[0].text, pair.items[1].text});
+    }
+  }
+  const admin::HttpResponse resp = admin_->handle(r);
+  JsonWriter w;
+  w.begin_object().kv("ok", true).kv("status", resp.status).kv("content_type", resp.content_type);
+  w.key("headers").begin_array();
+  for (const auto& h : resp.headers) w.begin_array().value(h.first).value(h.second).end_array();
+  w.end_array();
+  w.kv("body", resp.body).end_object();
+  return std::move(w).str();
+}
+
+// ---- admin ports ------------------------------------------------------------------------
+
+std::string Session::tool(const std::string& name, const std::string& args_json) {
+  JsonValue args;
+  std::string why;
+  if (!json::parse_json(args_json, &args, &why)) return error("bad arguments: " + why);
+  return run_tool(name, args);
+}
+
+void Session::display_state(std::string* screen, std::string* banner) {
+  banner->clear();
+  if (now_ms_ < boot_until_ms_) {
+    *screen = "boot";
+    return;
+  }
+  const display::DisplayModel model = display::make_display_model(engine_, device_);
+  banners_.update(model, now_ms_);
+  if (model.phase == Phase::MatchOver) {
+    *screen = "match_over";
+  } else if (const display::Banner* b = banners_.current(now_ms_)) {
+    *screen = "banner";
+    *banner = b->kind == display::BannerKind::Message ? b->text : display::banner_text(b->kind);
+  } else {
+    *screen = "scoreboard";
+  }
+}
+
+std::string Session::player_add(const std::string& name, uint32_t* id) {
+  const Status st = players_.add(name, id);
+  return st == Status::Ok ? "" : to_string(st);
+}
+
+std::string Session::player_rename(uint32_t id, const std::string& name) {
+  const Status st = players_.rename(id, name);
+  return st == Status::Ok ? "" : to_string(st);
+}
+
+std::string Session::player_remove(uint32_t id) {
+  const Status st = players_.remove(id);
+  return st == Status::Ok ? "" : to_string(st);
+}
+
+bool Session::players_load(const std::string& json) {
+  std::string why;
+  return players_.from_json(json, &why) == Status::Ok;
+}
+
+void Session::set_commentary(const std::string& level) {
+  voice::CommentaryLevel l = voice::CommentaryLevel::Helpful;
+  if (voice::parse_commentary_level(level, &l)) policy_.set_level(l);
+}
+
+bool Session::get(const std::string& key, std::string* value) {
+  auto it = secrets_.find(key);
+  if (it == secrets_.end()) return false;
+  *value = it->second;
+  return true;
+}
+
+void Session::set(const std::string& key, const std::string& value) { secrets_[key] = value; }
+
+admin::WifiStatus Session::status(const std::vector<admin::SavedNetwork>& saved) {
+  admin::WifiStatus s;
+  if (saved.empty()) {
+    s.ip = "192.168.4.1";
+  } else {
+    s.connected_ssid = saved.front().ssid;
+    s.ip = "192.168.1.50";
+  }
+  return s;
+}
+
+std::vector<admin::ScanResult> Session::scan() {
+  return {{"Phone hotspot", -48, true}, {"BeachBar-Guest", -67, false}, {"Kiosk-WiFi", -81, true}};
+}
+
+int64_t Session::unix_seconds() { return static_cast<int64_t>(std::time(nullptr)); }
+
+void Session::fill(uint8_t* buf, std::size_t len) {
+  std::random_device rd;
+  for (std::size_t i = 0; i < len; ++i) buf[i] = static_cast<uint8_t>(rd() & 0xffu);
+}
 
 std::string Session::ok_with_status() const {
   JsonWriter w;
@@ -110,20 +320,27 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
   if (!c || !c->is(JsonValue::Type::String)) return error("missing \"cmd\"");
   const std::string& cmd = c->text;
 
-  auto sync = [&] { banners_.update(display::make_display_model(engine_, device_), now); };
-  // Match commands and the LLM tools share one implementation: voice::ToolDispatcher.
-  auto run_tool = [&](const std::string& name, const JsonValue& args) {
-    const voice::ToolResult r = dispatcher_.call(name, args, now);
-    if (r.ok && name == "start_match") banners_.clear();
-    // Remember who played once a match is decided (stats + name suggestions).
-    if (r.ok && name == "add_point" && engine_.milestones().match_won)
-      players_.record_match(engine_, now);
-    if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now);
-    sync();
-    return r.json;
-  };
+  now_ms_ = now;
 
   if (cmd == "frame") return frame_response(now);
+  if (cmd == "http") return http(req);
+  if (cmd == "admin_config") {
+    admin::AdminOptions opts;
+    if (const JsonValue* p = req.get("personas")) {
+      if (!p->is(JsonValue::Type::Array)) return error("admin_config: \"personas\" must be an array");
+      opts.personas.clear();
+      for (const JsonValue& n : p->items) {
+        if (!n.is(JsonValue::Type::String) || n.text.empty())
+          return error("admin_config: \"personas\" must be non-empty strings");
+        opts.personas.push_back(n.text);
+      }
+      if (opts.personas.empty()) opts.personas.push_back("classic");
+    }
+    admin_->set_options(std::move(opts));
+    JsonWriter w;
+    w.begin_object().kv("ok", true).end_object();
+    return std::move(w).str();
+  }
   if (cmd == "status") return ok_with_status();
   if (cmd == "state" || cmd == "summary") {
     JsonWriter w;

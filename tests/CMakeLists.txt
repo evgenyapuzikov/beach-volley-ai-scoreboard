@@ -57,6 +57,14 @@ target_compile_definitions(voice_core_tests PRIVATE
   BEACHREF_PROMPTS_DIR="${PROJECT_SOURCE_DIR}/prompts")
 gtest_discover_tests(voice_core_tests DISCOVERY_TIMEOUT 60)
 
+add_executable(admin_core_tests
+  admin_core/test_crypto.cpp
+  admin_core/test_admin_core.cpp
+)
+target_link_libraries(admin_core_tests PRIVATE beachref::admin_core GTest::gtest_main)
+target_include_directories(admin_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+gtest_discover_tests(admin_core_tests DISCOVERY_TIMEOUT 60)
+
 if(BEACHREF_BUILD_SIMULATOR)
   add_executable(simulator_tests simulator/test_session.cpp)
   target_link_libraries(simulator_tests PRIVATE beachref_sim_core GTest::gtest_main)
