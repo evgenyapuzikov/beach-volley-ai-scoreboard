@@ -6,7 +6,7 @@ box, player list, match history, and (behind the PIN) voice & display
 settings, AI provider and key, Wi-Fi, Garmin mapping and PIN management.
 
 Plain HTML/CSS/JS, no build step, no external resources; light and dark
-themes. Budget: **< 50 KB gzipped** (it lives in LittleFS on the ESP32),
+themes. Budget: **< 50 KB gzipped** (it is embedded gzipped in the ESP32 firmware, about 8.5 KB),
 checked by `simulator/tests/test_admin_api.py` (currently ~8.5 KB).
 
 It talks only to `/api/v1` ([docs/rest_api.md](../docs/rest_api.md)), so

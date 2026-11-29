@@ -15,13 +15,35 @@ dependencies:
     - esp32c6
     - esp32p4
     version: 0.4.0
+  espressif/mdns:
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.15.1
   idf:
     source:
       type: idf
     version: 6.1.1
+  joltwallet/littlefs:
+    component_hash: f633efcd615b58206ec1b131591f7fc5b212716603ebc24697900aab71e9d3bd
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.23.3
 direct_dependencies:
 - esphome/esp-hub75
+- espressif/mdns
 - idf
-manifest_hash: 84ef6bc0df42b99e4c4247a9d78cc9a031b7e23af106757faac6cb5c66313a81
+- joltwallet/littlefs
+manifest_hash: c373ecf3a66800759ae09d1fd4e71b9bb6734b97c2a04b56dc1eeb7f5365adba
 target: esp32s3
 version: 3.0.0

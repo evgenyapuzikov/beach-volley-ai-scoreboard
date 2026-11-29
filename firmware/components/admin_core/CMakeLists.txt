@@ -6,6 +6,8 @@
 set(ADMIN_CORE_SOURCES
     src/admin_core.cpp
     src/crypto.cpp
+    src/dns_reply.cpp
+    src/wifi_policy.cpp
 )
 
 if(ESP_PLATFORM)

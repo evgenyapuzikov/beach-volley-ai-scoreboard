@@ -168,6 +168,8 @@ class AdminCore {
   void on_tool_result(const std::string& result_json);
 
   bool pin_set() const { return !pin_json_.empty(); }
+  /// Saved Wi-Fi networks, highest priority first (passwords are secrets).
+  const std::vector<SavedNetwork>& saved_networks() const { return networks_; }
   void set_options(Options options) { options_ = std::move(options); }
 
  private:

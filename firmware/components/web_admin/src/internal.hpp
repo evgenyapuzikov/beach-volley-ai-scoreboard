@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: MIT
+//
+// web_admin internals: the device implementations of admin_core's ports and
+// the server pieces. Not part of the component's public API.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "admin_core/admin_core.hpp"
+#include "admin_core/wifi_policy.hpp"
+#include "esp_netif.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "web_admin/web_admin.hpp"
+
+namespace beachref::web {
+
+inline constexpr const char* kTag = "web_admin";
+inline constexpr const char* kStorageBase = "/storage";
+
+uint64_t now_ms();
+
+// ---- storage (device_store.cpp) ----
+
+/// Settings, PIN hash, Wi-Fi list, Garmin mapping in NVS (namespace "admin");
+/// history and players as files on the LittleFS "storage" partition, which
+/// has room for them (NVS is 24 KB).
+class DeviceStore : public admin::Store {
+ public:
+  explicit DeviceStore(bool files_ok) : files_ok_(files_ok) {}
+  bool get(const std::string& key, std::string* value) override;
+  void set(const std::string& key, const std::string& value) override;
+
+ private:
+  bool files_ok_;
+};
+
+/// LLM key and Wi-Fi passwords in NVS (namespace "secrets"). Plain NVS until
+/// hardware bring-up; then encrypted NVS (docs/firmware.md, known exception).
+class NvsSecretStore : public admin::SecretStore {
+ public:
+  bool get(const std::string& key, std::string* value) override;
+  void set(const std::string& key, const std::string& value) override;
+  void erase(const std::string& key) override;
+};
+
+bool mount_storage();
+
+// ---- clock / random (platform_ports.cpp) ----
+
+class EspClock : public admin::Clock {
+ public:
+  uint64_t monotonic_ms() override { return now_ms(); }
+  int64_t unix_seconds() override;  // 0 until SNTP set the time
+};
+
+class EspRandom : public admin::Random {
+ public:
+  void fill(uint8_t* buf, std::size_t len) override;
+};
+
+// ---- admin core behind one lock (web_admin.cpp) ----
+
+class AdminService {
+ public:
+  AdminService(const admin::Ports& ports, admin::AdminOptions options) : core_(ports, std::move(options)) {}
+  admin::HttpResponse handle(const admin::HttpRequest& req) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return core_.handle(req);
+  }
+  void on_tool_result(const std::string& json) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    core_.on_tool_result(json);
+  }
+  std::vector<admin::SavedNetwork> saved_networks() {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return core_.saved_networks();
+  }
+
+ private:
+  // Recursive: a tool run by the API re-enters through on_tool_result.
+  std::recursive_mutex mu_;
+  admin::AdminCore core_;
+};
+
+// ---- Wi-Fi (wifi_manager.cpp) ----
+
+class WifiManager : public admin::Network {
+ public:
+  enum class Ev : uint8_t { Start, GotIp, Disconnected, NetworksChanged };
+  struct Event {
+    Ev type;
+    uint16_t reason;  // Disconnected: wifi_err_reason_t
+    char text[20];    // GotIp: dotted IPv4
+  };
+
+  WifiManager(admin::SecretStore* secrets, const Deps& deps) : secrets_(secrets), deps_(deps) {}
+  bool start(const std::vector<admin::SavedNetwork>& saved);
+
+  admin::WifiStatus status(const std::vector<admin::SavedNetwork>& saved) override;
+  std::vector<admin::ScanResult> scan() override;
+  void networks_changed(const std::vector<admin::SavedNetwork>& saved) override;
+
+  bool ap_active();
+  /// The hotspot address, as the four bytes of the IPv4 address.
+  void ap_address(uint8_t out[4]);
+
+  void post(const Event& e);  // from the ESP event loop
+
+ private:
+  static void task_entry(void* self);
+  void task();
+  void handle(const Event& e);
+  void execute(const std::vector<admin::WifiAction>& actions);
+  void connect(const std::string& ssid);
+  void set_ap(bool on);
+
+  admin::SecretStore* secrets_;
+  Deps deps_;
+  admin::WifiPolicy policy_;  // manager task only
+  QueueHandle_t queue_ = nullptr;
+  esp_netif_t* sta_netif_ = nullptr;
+  esp_netif_t* ap_netif_ = nullptr;
+  std::mutex radio_mu_;  // serializes esp_wifi calls (manager task vs scan)
+  std::mutex mu_;        // guards the members below
+  std::vector<admin::SavedNetwork> pending_;
+  admin::WifiStatus status_;
+  bool ap_ = false;
+  bool connected_ = false;
+  bool sntp_started_ = false;
+};
+
+// ---- captive DNS (dns_server.cpp) ----
+
+bool start_dns_server(WifiManager* wifi);
+
+// ---- HTTP (http_server.cpp) ----
+
+bool start_http_server(AdminService* admin, admin::MatchBackend* match, WifiManager* wifi);
+
+}  // namespace beachref::web

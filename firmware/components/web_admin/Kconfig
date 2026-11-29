@@ -1,0 +1,26 @@
+menu "BeachRef network"
+
+    config BEACHREF_HOSTNAME
+        string "Host name (mDNS: <name>.local, DHCP)"
+        default "beachref"
+
+    config BEACHREF_SETUP_AP_SSID
+        string "Setup hotspot name (open network)"
+        default "BeachRef-Setup"
+        help
+            Started when no saved network connects. Open (no password) by
+            design: the admin PIN protects the settings.
+
+    config BEACHREF_WIFI_CONNECT_WINDOW_S
+        int "Seconds to try saved networks before starting the setup hotspot"
+        range 5 120
+        default 15
+
+    config BEACHREF_EVENT_CLIENTS
+        int "Live status streams (/api/v1/events) at the same time"
+        range 1 5
+        default 3
+        help
+            Each open admin page holds one connection.
+
+endmenu

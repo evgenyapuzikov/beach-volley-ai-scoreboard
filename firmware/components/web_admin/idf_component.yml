@@ -1,0 +1,9 @@
+## Managed dependencies of web_admin (ESP Component Registry).
+dependencies:
+  idf: ">=6.1.0"
+  # beachref.local on the station and setup-hotspot interfaces.
+  espressif/mdns:
+    version: "^1.15.0"
+  # History and players on the "storage" partition (power-loss safe).
+  joltwallet/littlefs:
+    version: "^1.23.0"

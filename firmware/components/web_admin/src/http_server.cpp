@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: MIT
+//
+// esp_http_server adapter for admin_core:
+//   /, /index.html, /app.js, /style.css   the admin page (gzipped, embedded in the app)
+//   /api/v1/events                        Server-Sent Events (async requests, own task)
+//   /api/v1/..., /garmin-score            AdminCore::handle
+//   anything else                         redirect to the page (captive portal)
+#include <cctype>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "internal.hpp"
+#include "sdkconfig.h"
+
+// Embedded by CMakeLists.txt (target_add_binary_data ... RENAME_TO).
+extern const uint8_t index_html_gz_start[] asm("_binary_index_html_gz_start");
+extern const uint8_t index_html_gz_end[] asm("_binary_index_html_gz_end");
+extern const uint8_t app_js_gz_start[] asm("_binary_app_js_gz_start");
+extern const uint8_t app_js_gz_end[] asm("_binary_app_js_gz_end");
+extern const uint8_t style_css_gz_start[] asm("_binary_style_css_gz_start");
+extern const uint8_t style_css_gz_end[] asm("_binary_style_css_gz_end");
+
+namespace beachref::web {
+
+namespace {
+
+constexpr size_t kMaxBody = 16 * 1024;
+
+struct Server {
+  AdminService* admin = nullptr;
+  admin::MatchBackend* match = nullptr;
+  WifiManager* wifi = nullptr;
+};
+Server g;
+
+struct StaticFile {
+  const char* path;
+  const uint8_t* start;
+  const uint8_t* end;
+  const char* type;
+};
+
+const StaticFile* find_static(const std::string& path) {
+  static const StaticFile kFiles[] = {
+      {"/", index_html_gz_start, index_html_gz_end, "text/html; charset=utf-8"},
+      {"/index.html", index_html_gz_start, index_html_gz_end, "text/html; charset=utf-8"},
+      {"/app.js", app_js_gz_start, app_js_gz_end, "text/javascript; charset=utf-8"},
+      {"/style.css", style_css_gz_start, style_css_gz_end, "text/css; charset=utf-8"},
+  };
+  for (const StaticFile& f : kFiles)
+    if (path == f.path) return &f;
+  return nullptr;
+}
+
+const char* status_line(int code) {
+  switch (code) {
+    case 200: return "200 OK";
+    case 301: return "301 Moved Permanently";
+    case 302: return "302 Found";
+    case 400: return "400 Bad Request";
+    case 401: return "401 Unauthorized";
+    case 403: return "403 Forbidden";
+    case 404: return "404 Not Found";
+    case 405: return "405 Method Not Allowed";
+    case 409: return "409 Conflict";
+    case 413: return "413 Content Too Large";
+    case 415: return "415 Unsupported Media Type";
+    case 429: return "429 Too Many Requests";
+    case 503: return "503 Service Unavailable";
+    default: return "500 Internal Server Error";
+  }
+}
+
+const char* method_name(int m) {
+  switch (m) {
+    case HTTP_GET: return "GET";
+    case HTTP_POST: return "POST";
+    case HTTP_PUT: return "PUT";
+    case HTTP_DELETE: return "DELETE";
+    default: return "OTHER";
+  }
+}
+
+std::string header(httpd_req_t* req, const char* name) {
+  const size_t len = httpd_req_get_hdr_value_len(req, name);
+  if (len == 0) return {};
+  std::string v(len + 1, '\0');
+  if (httpd_req_get_hdr_value_str(req, name, v.data(), v.size()) != ESP_OK) return {};
+  v.resize(len);
+  return v;
+}
+
+esp_err_t send_json_error(httpd_req_t* req, int code, const char* msg) {
+  httpd_resp_set_status(req, status_line(code));
+  httpd_resp_set_type(req, "application/json");
+  std::string body = std::string(R"({"ok":false,"error":")") + msg + "\"}";
+  return httpd_resp_send(req, body.data(), static_cast<ssize_t>(body.size()));
+}
+
+esp_err_t serve_static(httpd_req_t* req, const StaticFile& f) {
+  httpd_resp_set_type(req, f.type);
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, reinterpret_cast<const char*>(f.start), f.end - f.start);
+}
+
+/// Captive portal: phones probe fixed URLs on other hosts; anything that is
+/// not ours goes to the admin page. iOS needs a body to show the portal.
+esp_err_t redirect_to_page(httpd_req_t* req) {
+  const std::string host = header(req, "Host");
+  const bool ours = host.empty() || host == "192.168.4.1" ||
+                    host.rfind(CONFIG_BEACHREF_HOSTNAME, 0) == 0 || std::isdigit(static_cast<unsigned char>(host[0]));
+  httpd_resp_set_status(req, "302 Found");
+  httpd_resp_set_hdr(req, "Location", ours || !g.wifi->ap_active() ? "/" : "http://192.168.4.1/");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_type(req, "text/html");
+  return httpd_resp_sendstr(req, "<a href=\"/\">BeachRef setup</a>");
+}
+
+// ---- Server-Sent Events ----------------------------------------------------------
+
+struct EventClient {
+  httpd_req_t* req;
+  bool started = false;
+  std::string last;
+  uint64_t last_send_ms = 0;
+};
+std::mutex g_events_mu;
+std::vector<EventClient> g_events;
+
+bool send_chunk(httpd_req_t* req, const std::string& s) {
+  return httpd_resp_send_chunk(req, s.data(), static_cast<ssize_t>(s.size())) == ESP_OK;
+}
+
+void events_task(void*) {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(250));
+    std::vector<EventClient> clients;
+    {
+      std::lock_guard<std::mutex> lock(g_events_mu);
+      if (g_events.empty()) continue;
+      clients.swap(g_events);
+    }
+    const std::string status = g.match->status_json();
+    const uint64_t t = now_ms();
+    std::vector<EventClient> alive;
+    for (EventClient& c : clients) {
+      bool ok = true;
+      if (!c.started) {
+        httpd_resp_set_type(c.req, "text/event-stream");
+        httpd_resp_set_hdr(c.req, "Cache-Control", "no-store");
+        c.started = true;
+      }
+      if (status != c.last) {
+        ok = send_chunk(c.req, "data: {\"status\":" + status + "}\n\n");
+        c.last = status;
+        c.last_send_ms = t;
+      } else if (t - c.last_send_ms >= 15000) {
+        ok = send_chunk(c.req, ": keep-alive\n\n");  // detects closed connections too
+        c.last_send_ms = t;
+      }
+      if (ok) {
+        alive.push_back(std::move(c));
+      } else {
+        httpd_req_async_handler_complete(c.req);
+      }
+    }
+    std::lock_guard<std::mutex> lock(g_events_mu);
+    for (EventClient& c : alive) g_events.push_back(std::move(c));
+  }
+}
+
+esp_err_t start_events(httpd_req_t* req) {
+  {
+    std::lock_guard<std::mutex> lock(g_events_mu);
+    if (g_events.size() >= static_cast<size_t>(CONFIG_BEACHREF_EVENT_CLIENTS))
+      return send_json_error(req, 503, "too many live views, close one");
+  }
+  httpd_req_t* copy = nullptr;
+  if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) return send_json_error(req, 500, "async failed");
+  std::lock_guard<std::mutex> lock(g_events_mu);
+  g_events.push_back(EventClient{copy, false, std::string(), 0});
+  return ESP_OK;
+}
+
+// ---- the one handler ---------------------------------------------------------------------
+
+esp_err_t handle(httpd_req_t* req) {
+  const std::string target = req->uri;
+  const std::string path = target.substr(0, target.find('?'));
+
+  if (req->method == HTTP_GET) {
+    if (const StaticFile* f = find_static(path)) return serve_static(req, *f);
+    if (path == "/api/v1/events") return start_events(req);
+  }
+  const bool api = path.rfind("/api/v1/", 0) == 0 || path == "/garmin-score";
+  if (!api) {
+    if (req->method == HTTP_GET) return redirect_to_page(req);
+    return send_json_error(req, 404, "not found");
+  }
+
+  if (req->content_len > kMaxBody) return send_json_error(req, 413, "body too large");
+  admin::HttpRequest ar;
+  ar.method = method_name(req->method);
+  ar.target = target;
+  ar.body.resize(req->content_len);
+  size_t got = 0;
+  while (got < req->content_len) {
+    const int n = httpd_req_recv(req, ar.body.data() + got, req->content_len - got);
+    if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+    if (n <= 0) return ESP_FAIL;  // connection closed
+    got += static_cast<size_t>(n);
+  }
+  for (const char* h : {"Content-Type", "Cookie"}) {
+    std::string v = header(req, h);
+    if (!v.empty()) ar.headers.push_back({h, std::move(v)});
+  }
+
+  const admin::HttpResponse r = g.admin->handle(ar);
+  httpd_resp_set_status(req, status_line(r.status));
+  httpd_resp_set_type(req, r.content_type.c_str());
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  for (const auto& h : r.headers) httpd_resp_set_hdr(req, h.first.c_str(), h.second.c_str());  // r outlives send
+  return httpd_resp_send(req, r.body.data(), static_cast<ssize_t>(r.body.size()));
+}
+
+}  // namespace
+
+bool start_http_server(AdminService* admin, admin::MatchBackend* match, WifiManager* wifi) {
+  g.admin = admin;
+  g.match = match;
+  g.wifi = wifi;
+
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  config.stack_size = 8192;  // JSON + PBKDF2 for the PIN
+  config.uri_match_fn = httpd_uri_match_wildcard;
+  config.max_open_sockets = 7;
+  config.lru_purge_enable = true;  // phones open many connections
+  config.core_id = 0;              // keep the display task (core 1) undisturbed
+  httpd_handle_t server = nullptr;
+  if (httpd_start(&server, &config) != ESP_OK) {
+    ESP_LOGE(kTag, "HTTP server failed to start");
+    return false;
+  }
+  for (httpd_method_t m : {HTTP_GET, HTTP_POST, HTTP_PUT, HTTP_DELETE}) {
+    httpd_uri_t uri{};
+    uri.uri = "/*";
+    uri.method = m;
+    uri.handler = handle;
+    httpd_register_uri_handler(server, &uri);
+  }
+  // Probes for captive-portal detection flood the log otherwise.
+  esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
+  esp_log_level_set("httpd_txrx", ESP_LOG_ERROR);
+  esp_log_level_set("httpd_parse", ESP_LOG_ERROR);
+  if (xTaskCreate(events_task, "sse", 4096, nullptr, 3, nullptr) != pdPASS) {
+    ESP_LOGE(kTag, "cannot start the event stream task");
+    return false;
+  }
+  ESP_LOGI(kTag, "HTTP server on port %d", config.server_port);
+  return true;
+}
+
+}  // namespace beachref::web
