@@ -111,7 +111,10 @@ jobs:
           . "$IDF_PATH/export.sh" > /dev/null
           cd firmware
           idf.py size
-          idf.py size-components | head -40
+          # Write to a file first: piping into `head` closes the pipe early and
+          # idf.py then fails with BrokenPipeError under bash's pipefail.
+          idf.py size-components > build/size-components.txt
+          head -40 build/size-components.txt
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
