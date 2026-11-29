@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Internal (not installed) compact JSON writer shared by the engine's
-// serializers. UTF-8 passthrough with RFC 8259 escaping of quotes,
+// Compact JSON writer shared by the pure components and host tools. UTF-8 passthrough with RFC 8259 escaping of quotes,
 // backslashes and control characters. No exceptions, no allocation beyond
 // the output string.
 #pragma once
@@ -11,7 +10,7 @@
 #include <string>
 #include <utility>
 
-namespace beachref::detail {
+namespace beachref::json {
 
 class JsonWriter {
  public:
@@ -104,4 +103,4 @@ class JsonWriter {
   bool after_key_ = false;
 };
 
-}  // namespace beachref::detail
+}  // namespace beachref::json

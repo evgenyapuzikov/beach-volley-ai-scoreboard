@@ -1,0 +1,61 @@
+# voice_core — LLM tools and commentary policy
+
+`firmware/components/voice_core/` is the pure C++17 part of the voice referee.
+The LLM only *requests* actions through tool calls; this component executes
+them on the `MatchEngine` and tells the LLM what to say. Audio, wake word and
+the LLM transport live elsewhere (`voice_agent/` on the device,
+`simulator/voice/` on the desktop).
+
+## Tool contract
+
+[`prompts/tools.json`](../prompts/tools.json) is the single source of truth
+(JSON Schema parameters). `tests/voice_core` checks that `ToolDispatcher`
+implements exactly those tools and accepts every declared parameter.
+
+| Tool | Effect |
+|---|---|
+| `start_match` | new match from the given settings (defaults otherwise) |
+| `add_point {team, reason?}` | award a rally |
+| `undo_last_point` | exact undo |
+| `query_status` | read-only |
+| `swap_sides` / `set_sides {left_team}` | board orientation |
+| `reset_match` | back to 0-0 |
+| `show_text {text, seconds?}` | running line on the board (≤ 50 ASCII chars) |
+
+## Tool results
+
+`ToolDispatcher::call(name, args_json, now_ms)` returns a `ToolResult` whose
+`json` is handed back to the LLM as the function response:
+
+```json
+{"ok":true,"tool":"add_point",
+ "status":{...query_status...},
+ "announcement":"Sharks 12, Gulls 10. Kirill (Sharks) to serve. Switch sides.",
+ "events":{"side_out":true,"side_switch_due":true,"set_point":[],"match_point":[],
+           "deuce":false,"set_won":false,"match_won":false,"ace":false,"serve_streak":0,...},
+ "commentary":{"level":"helpful","speak":true,"banter":true,"reason":"side switch",
+               "instruction":"Announce the score and the server, then add one short line of banter (side switch)."}}
+```
+
+- `announcement` is computed by the engine: scores, deuce, set/match point,
+  server, serve streaks, side switch, technical timeout, set and match
+  results. The LLM must take scores from it (CLAUDE.md invariant #1).
+- Errors: `{"ok":false,"tool":"...","error":"..."}`, e.g. `match_over`,
+  `nothing_to_undo`, `"team" must be "A" or "B"`.
+- `show_text` returns the sanitized text; the caller shows it via
+  `display::BannerDirector::show_message()`. Non-ASCII becomes `?`; text is
+  trimmed and capped at 50 characters.
+
+## Commentary policy
+
+`CommentaryPolicy::on_point(milestones, point_seq)` decides per point:
+
+| Level | Speaks | Banter |
+|---|---|---|
+| `silent` | only side switch, technical timeout, set/match won | never |
+| `helpful` | score + server every point | key moments (match/set won, match/set point, side switch, timeout, 3+ serve streak, ace), at least 2 points apart; match won always |
+| `trash_talk` | score + server every point | key moments (2+ points apart) and every 3 points otherwise |
+
+Undo/reset rewinds the cooldown. Explicit player requests ("roast Kirill")
+are up to the LLM; the policy only governs unprompted commentary. The
+decision's `instruction()` is the sentence passed to the LLM.

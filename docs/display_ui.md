@@ -43,8 +43,12 @@ x: 0          25 26     37 38         63
 
 - 24 px digits = **12 cm** tall (CLAUDE.md: 12–14 cm / 22–26 px for 8 m).
 - The left team is `engine.left_team()`, so `swap_sides` mirrors the board.
+- **Switch sign:** while the score is at a side switch
+  (`milestones.side_switch_due`, until the next point), a 9×5 yellow `<-->`
+  arrow at x 27–35, y 1–5, above the server number. With `auto_swap_sides`
+  the teams have already been swapped on the board.
 - **Serve indicator** (centre, serving team's colour, no serve bar): the
-  server's number, 5×14 px (7 cm), x 29–33, y 7–20 — the next server's
+  server's number, 5×14 px (7 cm), x 29–33, y 10–23 — the next server's
   position in that team's player list, i.e. the serving order entered at
   match start (1 = first player). With fewer than 2 players in the serving
   team, a 4×4 dot instead. Between sets it already shows the next set's first
@@ -72,7 +76,14 @@ Full-screen, 5×14 text centred vertically, one queue per point, in priority ord
 | `ACE!` | scoring team | 3 s |
 
 A new point replaces the queue; undo and reset clear it; swapping sides
-doesn't touch it. A won match shows the match-over screen instead: winner
+doesn't touch it.
+
+**Running text** (`BannerDirector::show_message(text, min_seconds, now)`,
+e.g. from the LLM's `show_text` tool): light grey, 5×14 font, centred if it
+fits, otherwise scrolling in from the right. It stays up for at least
+`min_seconds` and long enough to scroll past once. Printable ASCII only
+(other bytes become `?`), at most 50 characters. Game banners cover it while
+they run; it keeps its own timer and is not cleared by new points. A won match shows the match-over screen instead: winner
 name (flashing 700/300 ms, marquee if wider than the panel) and the final
 score (best of 1) or sets won.
 
@@ -92,15 +103,15 @@ Priority: error > listening > Wi-Fi.
 
 `render_boot(canvas, "beachref.local 192.168.4.1", status, elapsed_ms)` shows
 the text in the 5×14 font, centred if it fits, otherwise as a marquee at
-25 px/s.
+~33 px/s.
 
 ## Power budget
 
 `frame_stats()` reports the lit-pixel share and a colour-weighted current
 estimate (8.2 A for full white). The test enforces the **estimated panel
 current**, over all scores 0-0..30-30 in the busiest layout (sets digits,
-server number "2", clock "28:28"): **≤ 1.5 A on average, ≤ 2.0 A worst
-case**. Current measurement: ~1.0 A / ~1.5 A. The lit share (~26 % / ~37 %)
+server number "2", clock "28:28", switch sign): **≤ 1.5 A on average, ≤ 2.0 A worst
+case**. Current measurement: ~1.1 A / ~1.55 A. The lit share (~28 % / ~39 %)
 is printed for reference only: it counts dim elements like the grey clock as
 fully lit, which is why the budget moved to current. See CLAUDE.md
 invariant #4.

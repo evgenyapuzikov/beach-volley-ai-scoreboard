@@ -107,10 +107,14 @@ TEST(Fonts, ScoreDigitsHaveSpecSizeAndStrokes) {
 
 TEST(Fonts, TextGlyphLookup) {
   EXPECT_EQ(text_glyph('a').rows, text_glyph('A').rows);
-  EXPECT_EQ(text_glyph('~').rows, text_glyph('?').rows);
+  EXPECT_EQ(text_glyph('').rows, text_glyph('?').rows);  // DEL: not printable
+  EXPECT_EQ(text_glyph('').rows, text_glyph('?').rows);
   EXPECT_EQ(text_glyph('\xD0').rows, text_glyph('?').rows);  // non-ASCII byte
   EXPECT_NE(text_glyph('O').rows, text_glyph('0').rows);
-  for (char c : std::string("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .-!:?/")) {
+  // Every printable ASCII character has its own glyph (running text, names).
+  for (int i = 0x20; i < 0x7F; ++i) {
+    const char c = static_cast<char>(i);
+    if (c >= 'a' && c <= 'z') continue;  // drawn as upper-case
     const Glyph& g = text_glyph(c);
     EXPECT_EQ(g.width, 5) << c;
     EXPECT_EQ(g.height, 7) << c;

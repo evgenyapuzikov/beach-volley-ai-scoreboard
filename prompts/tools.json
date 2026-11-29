@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "description": "LLM tool contract for the BeachRef voice referee. Single source of truth: sent to the LLM by the desktop harness, embedded in firmware, and checked against the C++ ToolDispatcher by tests/voice_core. Parameters are JSON Schema (lower-case types).",
+  "tools": [
+    {
+      "name": "start_match",
+      "description": "Start a new beach volleyball match. Replaces any match in progress. Call only when the players clearly ask for a new match.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "win_points": {"type": "integer", "minimum": 1, "maximum": 255, "description": "Points to win a set (default 21)."},
+          "best_of_sets": {"type": "integer", "enum": [1, 3, 5], "description": "Number of sets, best of (default 1)."},
+          "point_cap": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Score cap for regular sets; 0 = no cap. With win-by-two, the first team to reach the cap wins the set."},
+          "deciding_set_point_cap": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Score cap for the deciding set; 0 = no cap."},
+          "win_by_two": {"type": "boolean", "description": "Sets must be won by two points (default true)."},
+          "auto_swap_sides": {"type": "boolean", "description": "Swap the teams on the board automatically at each side switch (default true)."},
+          "team_a_name": {"type": "string", "description": "Name of team A (default 'Team 1')."},
+          "team_a_players": {"type": "array", "items": {"type": "string"}, "description": "Team A player names in serving order."},
+          "team_b_name": {"type": "string", "description": "Name of team B (default 'Team 2')."},
+          "team_b_players": {"type": "array", "items": {"type": "string"}, "description": "Team B player names in serving order."},
+          "first_server_team": {"type": "string", "enum": ["A", "B"], "description": "Team that serves first (default A)."}
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "add_point",
+      "description": "Award one point to a team after a rally.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "team": {"type": "string", "enum": ["A", "B"], "description": "Team that won the rally."},
+          "reason": {"type": "string", "enum": ["normal", "ace", "block", "out", "net"], "description": "How the point was won (optional)."}
+        },
+        "required": ["team"]
+      }
+    },
+    {
+      "name": "undo_last_point",
+      "description": "Revert the last point and restore the previous score and server rotation.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "query_status",
+      "description": "Return the current score, sets, server and points until the next side switch. Use it whenever you need to state the score.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "swap_sides",
+      "description": "Swap which team is shown on the left of the board after the players change court sides.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "set_sides",
+      "description": "Set which team is shown on the left of the board (does not change the score). Prefer over swap_sides when the user names a side, e.g. 'Blue is on the left'.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "left_team": {"type": "string", "enum": ["A", "B"], "description": "Team shown on the left."}
+        },
+        "required": ["left_team"]
+      }
+    },
+    {
+      "name": "reset_match",
+      "description": "Reset the current match back to 0-0 with the same teams and settings.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "show_text",
+      "description": "Show a short message on the LED board as running text (a joke punchline, a player's name, a cheer). Keep it very short: the board shows about 9 characters at a time. Plain ASCII, no emoji.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string", "maxLength": 50, "description": "Message, at most 50 ASCII characters."},
+          "seconds": {"type": "integer", "minimum": 2, "maximum": 30, "description": "Minimum display time (default 5); long text stays up until it has scrolled past once."}
+        },
+        "required": ["text"]
+      }
+    }
+  ]
+}

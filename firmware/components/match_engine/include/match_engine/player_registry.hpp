@@ -62,7 +62,7 @@ class PlayerRegistry {
   std::string to_json() const;
   /// Replaces the registry with the parsed content. On any error the
   /// registry is left unchanged and InvalidArgument is returned.
-  Status from_json(const std::string& json, std::string* error = nullptr);
+  Status from_json(const std::string& text, std::string* error = nullptr);
 
   /// Trims surrounding ASCII whitespace.
   static std::string normalize_name(const std::string& name);

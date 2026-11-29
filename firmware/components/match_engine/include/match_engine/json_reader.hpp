@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// Internal (not installed) minimal strict JSON reader for loading persisted
-// data (e.g. the player registry from NVS/LittleFS). RFC 8259 grammar,
+// Minimal strict JSON reader shared by the pure components (player registry,
+// voice tool dispatch) and host tools. RFC 8259 grammar,
 // \uXXXX escapes (incl. surrogate pairs) decoded to UTF-8, bounded nesting
 // depth so hostile input cannot exhaust a small embedded task stack.
 // No exceptions.
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace beachref::detail {
+namespace beachref::json {
 
 class JsonValue {
  public:
@@ -35,4 +35,4 @@ inline constexpr int kJsonMaxDepth = 16;
 /// Parses `in` into `out`. Returns false (with a message) on malformed input.
 bool parse_json(const std::string& in, JsonValue* out, std::string* error);
 
-}  // namespace beachref::detail
+}  // namespace beachref::json

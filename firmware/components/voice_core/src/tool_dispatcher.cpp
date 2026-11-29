@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: MIT
+#include "voice_core/tool_dispatcher.hpp"
+
+#include <initializer_list>
+#include <utility>
+
+#include "match_engine/json_writer.hpp"
+
+namespace beachref::voice {
+
+using json::JsonValue;
+using json::JsonWriter;
+
+const std::vector<std::string>& ToolDispatcher::tool_names() {
+  static const std::vector<std::string> kNames = {
+      "start_match", "add_point",   "undo_last_point", "query_status",
+      "swap_sides",  "set_sides",   "reset_match",     "show_text"};
+  return kNames;
+}
+
+namespace {
+
+// ---- Argument helpers: absent -> true (unchanged); wrong type -> false ------
+
+bool parse_int(const JsonValue& v, int* out) {
+  if (!v.is(JsonValue::Type::Number)) return false;
+  const std::string& t = v.text;
+  std::size_t i = 0;
+  const bool neg = !t.empty() && t[0] == '-';
+  if (neg) i = 1;
+  if (i >= t.size()) return false;
+  long long n = 0;
+  for (; i < t.size(); ++i) {
+    if (t[i] < '0' || t[i] > '9') return false;  // no fractions/exponents
+    n = n * 10 + (t[i] - '0');
+    if (n > 1000000) return false;
+  }
+  *out = static_cast<int>(neg ? -n : n);
+  return true;
+}
+bool opt_int(const JsonValue& a, const char* key, int* out) {
+  const JsonValue* v = a.get(key);
+  return !v || parse_int(*v, out);
+}
+bool opt_bool(const JsonValue& a, const char* key, bool* out) {
+  const JsonValue* v = a.get(key);
+  if (!v) return true;
+  if (!v->is(JsonValue::Type::Bool)) return false;
+  *out = v->boolean;
+  return true;
+}
+bool opt_string(const JsonValue& a, const char* key, std::string* out) {
+  const JsonValue* v = a.get(key);
+  if (!v) return true;
+  if (!v->is(JsonValue::Type::String)) return false;
+  *out = v->text;
+  return true;
+}
+bool opt_string_array(const JsonValue& a, const char* key, std::vector<std::string>* out) {
+  const JsonValue* v = a.get(key);
+  if (!v) return true;
+  if (!v->is(JsonValue::Type::Array)) return false;
+  std::vector<std::string> items;
+  for (const JsonValue& item : v->items) {
+    if (!item.is(JsonValue::Type::String)) return false;
+    items.push_back(item.text);
+  }
+  *out = std::move(items);
+  return true;
+}
+bool parse_team(const std::string& s, Team* out) {
+  if (s == "A" || s == "a") *out = Team::A;
+  else if (s == "B" || s == "b") *out = Team::B;
+  else return false;
+  return true;
+}
+bool parse_color(const std::string& s, uint32_t* out) {
+  if (s.size() != 7 || s[0] != '#') return false;
+  uint32_t v = 0;
+  for (std::size_t i = 1; i < 7; ++i) {
+    const char c = s[i];
+    uint32_t d;
+    if (c >= '0' && c <= '9') d = static_cast<uint32_t>(c - '0');
+    else if (c >= 'a' && c <= 'f') d = static_cast<uint32_t>(c - 'a' + 10);
+    else if (c >= 'A' && c <= 'F') d = static_cast<uint32_t>(c - 'A' + 10);
+    else return false;
+    v = (v << 4) | d;
+  }
+  *out = v;
+  return true;
+}
+
+// ---- Result builders -----------------------------------------------------------
+
+ToolResult failure(const std::string& tool, const std::string& msg) {
+  JsonWriter w;
+  w.begin_object().kv("ok", false).kv("tool", tool).kv("error", msg).end_object();
+  ToolResult r;
+  r.json = std::move(w).str();
+  return r;
+}
+
+void write_team_list(JsonWriter& w, const char* key, const std::array<bool, 2>& flags) {
+  w.key(key).begin_array();
+  if (flags[0]) w.value("A");
+  if (flags[1]) w.value("B");
+  w.end_array();
+}
+
+void write_events(JsonWriter& w, const Milestones& m) {
+  w.key("events").begin_object();
+  w.kv("side_out", m.side_out);
+  w.kv("side_switch_due", m.side_switch_due);
+  w.kv("technical_timeout_due", m.technical_timeout_due);
+  w.kv("deuce", m.deuce);
+  write_team_list(w, "set_point", m.set_point);
+  write_team_list(w, "match_point", m.match_point);
+  w.kv("set_won", m.set_won);
+  w.kv("match_won", m.match_won);
+  w.kv("ace", m.ace);
+  w.kv("serve_streak", static_cast<int>(m.serve_streak));
+  w.end_object();
+}
+
+std::string server_phrase(const MatchEngine& e) {
+  const std::string& team = e.config().team(e.serving_team()).name;
+  const std::string player = e.current_server_name();
+  return player.empty() ? team : player + " (" + team + ")";
+}
+
+}  // namespace
+
+std::string ToolDispatcher::announcement(const MatchEngine& e) {
+  const MatchConfig& c = e.config();
+  const std::string& a = c.team_a.name;
+  const std::string& b = c.team_b.name;
+  const Milestones& m = e.milestones();
+  const std::string sets =
+      " Sets: " + a + " " + std::to_string(e.sets_won(Team::A)) + ", " + b + " " +
+      std::to_string(e.sets_won(Team::B)) + ".";
+
+  if (e.is_match_over()) {
+    const Team w = e.match_winner();
+    const SetRecord& last = e.state().sets[static_cast<std::size_t>(e.current_set())];
+    std::string s = c.team(w).name + " win the match";
+    if (c.best_of_sets == 1)
+      s += " " + std::to_string(last.score[slot(w)]) + "-" +
+           std::to_string(last.score[slot(other(w))]) + "!";
+    else
+      s += ", " + std::to_string(e.sets_won(w)) + " sets to " +
+           std::to_string(e.sets_won(other(w))) + "!";
+    return s;
+  }
+  if (e.phase() == Phase::SetOver) {
+    const SetRecord& s = e.state().sets[static_cast<std::size_t>(e.current_set())];
+    const Team w = s.winner;
+    return "Set " + std::to_string(e.current_set() + 1) + " to " + c.team(w).name + ", " +
+           std::to_string(s.score[slot(w)]) + "-" + std::to_string(s.score[slot(other(w))]) +
+           "." + sets + " " + server_phrase(e) + " serves first in the next set.";
+  }
+
+  std::string s = a + " " + std::to_string(e.score(Team::A)) + ", " + b + " " +
+                  std::to_string(e.score(Team::B)) + ".";
+  if (m.deuce) s += " Deuce.";
+  const bool mp = m.match_point[0] || m.match_point[1];
+  const auto& flags = mp ? m.match_point : m.set_point;
+  const char* what = mp ? "Match point" : "Set point";
+  if (flags[0] && flags[1]) s += std::string(" ") + what + " for both teams.";
+  else if (flags[0]) s += std::string(" ") + what + " " + a + ".";
+  else if (flags[1]) s += std::string(" ") + what + " " + b + ".";
+  s += " " + server_phrase(e) + " to serve.";
+  if (m.serve_streak >= kServeStreakThreshold && !e.current_server_name().empty())
+    s += " " + e.current_server_name() + " has won " + std::to_string(m.serve_streak) +
+         " points in a row on serve.";
+  if (m.side_switch_due) s += " Switch sides.";
+  if (m.technical_timeout_due) s += " Technical timeout.";
+  return s;
+}
+
+std::string ToolDispatcher::sanitize_text(const std::string& text) {
+  std::string out;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const auto c = static_cast<unsigned char>(text[i]);
+    if (c >= 0x20 && c < 0x7F) {
+      out += static_cast<char>(c);
+    } else if (c >= 0xC0) {  // start of a multi-byte UTF-8 sequence: one '?'
+      out += '?';
+      while (i + 1 < text.size() && (static_cast<unsigned char>(text[i + 1]) & 0xC0) == 0x80) ++i;
+    } else if (c == '\t' || c == '\n' || c == '\r') {
+      out += ' ';
+    } else if (c < 0x80) {
+      out += '?';  // other control characters
+    }  // stray UTF-8 continuation bytes (0x80..0xBF) are dropped
+  }
+  std::size_t b = out.find_first_not_of(' ');
+  if (b == std::string::npos) return {};
+  std::size_t e = out.find_last_not_of(' ');
+  out = out.substr(b, e - b + 1);
+  if (out.size() > kMaxTextLength) out.resize(kMaxTextLength);
+  return out;
+}
+
+ToolResult ToolDispatcher::call(const std::string& name, const std::string& args_json,
+                                uint64_t now_ms) {
+  JsonValue args;
+  std::string err;
+  if (args_json.find_first_not_of(" \t\r\n") == std::string::npos) {
+    args.type = JsonValue::Type::Object;
+  } else if (!json::parse_json(args_json, &args, &err)) {
+    return failure(name, "arguments are not valid JSON: " + err);
+  }
+  return call(name, args, now_ms);
+}
+
+ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, uint64_t now_ms) {
+  if (!args.is(JsonValue::Type::Object)) return failure(name, "arguments must be a JSON object");
+
+  Status status = Status::Ok;
+  bool changed = false;
+  bool with_events = false;
+  ToolResult r;
+
+  if (name == "add_point") {
+    std::string team_s, reason_s = "normal";
+    Team team = Team::A;
+    if (!opt_string(args, "team", &team_s) || !parse_team(team_s, &team))
+      return failure(name, "\"team\" must be \"A\" or \"B\"");
+    if (!opt_string(args, "reason", &reason_s)) return failure(name, "\"reason\" must be a string");
+    status = engine_.add_point(team, point_reason_from_string(reason_s), now_ms).status;
+    changed = status == Status::Ok;
+    with_events = changed;
+  } else if (name == "undo_last_point") {
+    status = engine_.undo_last_point();
+    changed = status == Status::Ok;
+  } else if (name == "query_status") {
+    // read-only
+  } else if (name == "swap_sides") {
+    engine_.swap_sides();
+    changed = true;
+  } else if (name == "set_sides") {
+    std::string s;
+    Team left = Team::A;
+    if (!opt_string(args, "left_team", &s) || !parse_team(s, &left))
+      return failure(name, "\"left_team\" must be \"A\" or \"B\"");
+    engine_.set_left_team(left);
+    changed = true;
+  } else if (name == "reset_match") {
+    engine_.reset_match(now_ms);
+    if (policy_) policy_->reset();
+    changed = true;
+  } else if (name == "start_match") {
+    MatchConfig cfg;
+    std::string first = "A", color_a, color_b;
+    const bool ok =
+        opt_int(args, "win_points", &cfg.win_points) &&
+        opt_int(args, "best_of_sets", &cfg.best_of_sets) &&
+        opt_int(args, "deciding_set_points", &cfg.deciding_set_points) &&
+        opt_int(args, "point_cap", &cfg.point_cap) &&
+        opt_int(args, "deciding_set_point_cap", &cfg.deciding_set_point_cap) &&
+        opt_int(args, "side_switch_interval", &cfg.side_switch_interval) &&
+        opt_int(args, "technical_timeout_at", &cfg.technical_timeout_at) &&
+        opt_bool(args, "win_by_two", &cfg.win_by_two) &&
+        opt_bool(args, "auto_swap_sides", &cfg.auto_swap_sides) &&
+        opt_bool(args, "technical_timeout_enabled", &cfg.technical_timeout_enabled) &&
+        opt_string(args, "team_a_name", &cfg.team_a.name) &&
+        opt_string(args, "team_b_name", &cfg.team_b.name) &&
+        opt_string_array(args, "team_a_players", &cfg.team_a.players) &&
+        opt_string_array(args, "team_b_players", &cfg.team_b.players) &&
+        opt_string(args, "team_a_color", &color_a) && opt_string(args, "team_b_color", &color_b) &&
+        opt_string(args, "first_server_team", &first);
+    if (!ok) return failure(name, "start_match: a parameter has the wrong type");
+    if (!parse_team(first, &cfg.first_server))
+      return failure(name, "\"first_server_team\" must be \"A\" or \"B\"");
+    if (!color_a.empty() && !parse_color(color_a, &cfg.team_a.color_rgb))
+      return failure(name, "\"team_a_color\" must look like #RRGGBB");
+    if (!color_b.empty() && !parse_color(color_b, &cfg.team_b.color_rgb))
+      return failure(name, "\"team_b_color\" must look like #RRGGBB");
+    std::string why;
+    if (engine_.start_match(cfg, now_ms, &why) != Status::Ok) return failure(name, why);
+    if (policy_) policy_->reset();
+    changed = true;
+  } else if (name == "show_text") {
+    std::string text;
+    int seconds = 5;
+    if (!opt_string(args, "text", &text) || !opt_int(args, "seconds", &seconds))
+      return failure(name, "show_text: \"text\" must be a string and \"seconds\" an integer");
+    const std::string clean = sanitize_text(text);
+    if (clean.empty()) return failure(name, "show_text: \"text\" is empty");
+    if (seconds < 2) seconds = 2;
+    if (seconds > 30) seconds = 30;
+    r.has_message = true;
+    r.message.text = clean;
+    r.message.seconds = static_cast<uint32_t>(seconds);
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("tool", name).kv("shown", clean);
+    w.kv("truncated", clean.size() == kMaxTextLength && text.size() > kMaxTextLength);
+    w.end_object();
+    r.ok = true;
+    r.json = std::move(w).str();
+    return r;
+  } else {
+    return failure(name, "unknown tool \"" + name + "\"");
+  }
+
+  if (status != Status::Ok) return failure(name, to_string(status));
+
+  JsonWriter w;
+  w.begin_object().kv("ok", true).kv("tool", name);
+  w.key("status").raw_json(engine_.status_json());
+  w.kv("announcement", announcement(engine_));
+  if (with_events) {
+    write_events(w, engine_.milestones());
+    if (policy_) {
+      const CommentaryDecision d =
+          policy_->on_point(engine_.milestones(), engine_.state().total_points);
+      w.key("commentary").begin_object();
+      w.kv("level", to_string(policy_->level()));
+      w.kv("speak", d.speak).kv("banter", d.banter).kv("reason", d.reason);
+      w.kv("instruction", d.instruction());
+      w.end_object();
+    }
+  }
+  w.end_object();
+  r.ok = true;
+  r.json = std::move(w).str();
+  r.engine_changed = changed;
+  return r;
+}
+
+}  // namespace beachref::voice

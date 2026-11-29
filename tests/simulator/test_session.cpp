@@ -148,6 +148,37 @@ TEST(SimSession, DeviceStatus) {
   EXPECT_TRUE(contains(call(s, R"({"cmd":"set_device","wifi":"maybe"})"), R"("ok":false)"));
 }
 
+TEST(SimSession, ToolCommandMatchesDirectCommand) {
+  Session s;
+  const std::string r = call(s, R"({"cmd":"tool","name":"add_point","args":{"team":"A"}})");
+  EXPECT_TRUE(ok(r)) << r;
+  EXPECT_TRUE(contains(r, R"("announcement":)"));
+  EXPECT_TRUE(contains(r, R"("commentary":{"level":"helpful")"));
+  EXPECT_EQ(s.engine().score(Team::A), 1);
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"tool","name":"query_status"})"), R"("score":{"A":1,"B":0})"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"tool","name":"nope","args":{}})"), "unknown tool"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"tool"})"), "missing"));
+}
+
+TEST(SimSession, ShowTextAppearsOnTheBoard) {
+  Session s;
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"tool","name":"show_text","args":{"text":"Nice block!"},"now_ms":1000})")));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":1500})"),
+                       R"("screen":"banner","banner":"Nice block!")"));
+  // "Nice block!" (75 px) scrolls past once in (75 + 64) px * 30 ms = 4.2 s,
+  // so the 5 s minimum applies: shown from 1.0 s to 6.0 s.
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":5999})"), R"("screen":"banner")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":6000})"), R"("screen":"scoreboard")"));
+}
+
+TEST(SimSession, CommentaryLevel) {
+  Session s;
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"set_commentary","level":"trash_talk"})")));
+  EXPECT_EQ(s.commentary().level(), voice::CommentaryLevel::TrashTalk);
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"add_point","team":"B"})"), R"("level":"trash_talk")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"set_commentary","level":"loud"})"), R"("ok":false)"));
+}
+
 TEST(SimSession, Quit) {
   Session s;
   EXPECT_FALSE(s.quit_requested());

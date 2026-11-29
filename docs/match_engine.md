@@ -18,6 +18,7 @@ Header: [`match_engine/match_engine.hpp`](../firmware/components/match_engine/in
 | `point_cap` | `0` (none) | regular sets; must be > `win_points`, ≤ 255 |
 | `deciding_set_point_cap` | `0` (none) | deciding set; must be > `deciding_set_points` |
 | `side_switch_interval` | `0` (auto) | auto = 7 when the set target ≥ 21, else 5 |
+| `auto_swap_sides` | `true` | swap the board orientation at each side switch |
 | `technical_timeout_enabled` | `true` | |
 | `technical_timeout_at` | `21` | flagged at this set total, only in sets whose target ≥ it |
 | `team_a` / `team_b` | `Team 1` `#00A0FF` / `Team 2` `#FF2020` | `players` = serving order, 0..8 players |
@@ -46,7 +47,9 @@ without touching the running match if the config is bad.
   `start_next_set()` explicitly if you want to change it; otherwise the next
   `add_point()` starts the next set automatically.
 - **Side switch:** `side_switch_due` when the set total is a multiple of the
-  interval (never on the set-winning point).
+  interval (never on the set-winning point). With `auto_swap_sides` (default
+  on) the engine also swaps `left_team()` on that point; the `PointEvent`
+  records `auto_swapped`, and undoing the point swaps the board back.
 - **Technical timeout:** `technical_timeout_due` at total 21 in 21-point sets.
 - **Milestones** (recomputed after every point, see `Milestones`):
   `side_out`, `side_switch_due`, `technical_timeout_due`, `deuce`
@@ -63,7 +66,9 @@ so it reverts score, sets, set boundaries (including an auto-started next set),
 serving team, rotation, streaks, stats and milestones exactly.
 
 Not undoable by design: `reset_match()` (clears history), `start_match()`, and
-`swap_sides()` (physical court orientation, kept outside the point history).
+manual `swap_sides()` / `set_left_team()` (physical court orientation, kept
+outside the point history). An *automatic* swap belongs to its point and is
+undone with it.
 
 ## Manual side switch
 

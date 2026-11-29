@@ -26,10 +26,12 @@ TEST(PowerBudget, ScoreboardFramesStayWithinCurrentBudget) {
   int worst_a = 0, worst_b = 0, frames = 0;
   for (int a = 0; a <= 30; ++a)
     for (int b = 0; b <= 30; ++b) {
-      // Busiest layout: best of 3 (sets digits), server number "2", clock "28:28".
+      // Busiest layout: best of 3 (sets digits), server number "2", clock
+      // "28:28", and the switch sign.
       DisplayModel m = model(a, b, Team::A, 3, Team::A, 1, 1);
       m.teams[0].players = m.teams[1].players = 2;
       m.server_number = 2;
+      m.milestones.side_switch_due = true;
       MemoryCanvas c;
       render_scoreboard(c, m, kClockAt2828);
       const FrameStats s = frame_stats(c);

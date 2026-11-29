@@ -5,14 +5,14 @@
 
 #include "display_ui/canvas.hpp"
 #include "display_ui/renderer.hpp"
-// Internal engine helpers; the simulator is in-repo tooling (same as tests).
-#include "json_reader.hpp"
-#include "json_writer.hpp"
+#include "match_engine/json_reader.hpp"
+#include "match_engine/json_writer.hpp"
+#include "voice_core/tool_dispatcher.hpp"
 
 namespace beachref::sim {
 
-using detail::JsonValue;
-using detail::JsonWriter;
+using json::JsonValue;
+using json::JsonWriter;
 using display::WifiState;
 
 std::string base64_encode(const std::string& bytes) {
@@ -86,42 +86,6 @@ bool opt_string(const JsonValue& req, const char* key, std::string* out) {
   *out = v->text;
   return true;
 }
-bool opt_string_array(const JsonValue& req, const char* key, std::vector<std::string>* out) {
-  const JsonValue* v = req.get(key);
-  if (!v) return true;
-  if (!v->is(JsonValue::Type::Array)) return false;
-  std::vector<std::string> items;
-  for (const JsonValue& item : v->items) {
-    if (!item.is(JsonValue::Type::String)) return false;
-    items.push_back(item.text);
-  }
-  *out = std::move(items);
-  return true;
-}
-bool parse_team(const std::string& s, Team* out) {
-  if (s == "A" || s == "a") *out = Team::A;
-  else if (s == "B" || s == "b") *out = Team::B;
-  else return false;
-  return true;
-}
-bool parse_color(const std::string& s, uint32_t* out) {
-  if (s.size() != 7 || s[0] != '#') return false;
-  uint32_t v = 0;
-  for (std::size_t i = 1; i < 7; ++i) {
-    const char c = s[i];
-    uint32_t d;
-    if (c >= '0' && c <= '9') d = static_cast<uint32_t>(c - '0');
-    else if (c >= 'a' && c <= 'f') d = static_cast<uint32_t>(c - 'a' + 10);
-    else if (c >= 'A' && c <= 'F') d = static_cast<uint32_t>(c - 'A' + 10);
-    else return false;
-    v = (v << 4) | d;
-  }
-  *out = v;
-  return true;
-}
-
-const char* status_error(Status s) { return to_string(s); }
-
 }  // namespace
 
 Session::Session() { device_.wifi = WifiState::Connected; }
@@ -135,7 +99,7 @@ std::string Session::ok_with_status() const {
 std::string Session::handle(const std::string& line, uint64_t clock_ms) {
   JsonValue req;
   std::string perr;
-  if (!detail::parse_json(line, &req, &perr)) return error("bad JSON: " + perr);
+  if (!json::parse_json(line, &req, &perr)) return error("bad JSON: " + perr);
   if (!req.is(JsonValue::Type::Object)) return error("request must be a JSON object");
 
   uint64_t now = clock_ms;
@@ -147,9 +111,13 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
   const std::string& cmd = c->text;
 
   auto sync = [&] { banners_.update(display::make_display_model(engine_, device_), now); };
-  auto from_status = [&](Status s) {
+  // Match commands and the LLM tools share one implementation: voice::ToolDispatcher.
+  auto run_tool = [&](const std::string& name, const JsonValue& args) {
+    const voice::ToolResult r = dispatcher_.call(name, args, now);
+    if (r.ok && name == "start_match") banners_.clear();
+    if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now);
     sync();
-    return s == Status::Ok ? ok_with_status() : error(status_error(s));
+    return r.json;
   };
 
   if (cmd == "frame") return frame_response(now);
@@ -162,62 +130,29 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     return std::move(w).str();
   }
 
-  if (cmd == "add_point") {
-    std::string team_s, reason_s = "normal";
-    Team team = Team::A;
-    if (!opt_string(req, "team", &team_s) || !parse_team(team_s, &team))
-      return error("\"team\" must be \"A\" or \"B\"");
-    if (!opt_string(req, "reason", &reason_s)) return error("\"reason\" must be a string");
-    return from_status(engine_.add_point(team, point_reason_from_string(reason_s), now).status);
-  }
-  if (cmd == "undo_last_point") return from_status(engine_.undo_last_point());
-  if (cmd == "swap_sides") {
-    engine_.swap_sides();
-    return from_status(Status::Ok);
-  }
-  if (cmd == "set_sides") {
-    std::string s;
-    Team left = Team::A;
-    if (!opt_string(req, "left_team", &s) || !parse_team(s, &left))
-      return error("\"left_team\" must be \"A\" or \"B\"");
-    engine_.set_left_team(left);
-    return from_status(Status::Ok);
-  }
-  if (cmd == "reset_match") {
-    engine_.reset_match(now);
-    return from_status(Status::Ok);
+  // Direct form, e.g. {"cmd":"add_point","team":"A"} (extra keys are ignored).
+  for (const std::string& tool : voice::ToolDispatcher::tool_names())
+    if (cmd == tool) return run_tool(cmd, req);
+
+  // LLM form: {"cmd":"tool","name":"add_point","args":{"team":"A"}}.
+  if (cmd == "tool") {
+    const JsonValue* n = req.get("name");
+    if (!n || !n->is(JsonValue::Type::String)) return error("tool: missing \"name\"");
+    JsonValue empty;
+    empty.type = JsonValue::Type::Object;
+    const JsonValue* args = req.get("args");
+    return run_tool(n->text, args ? *args : empty);
   }
 
-  if (cmd == "start_match") {
-    MatchConfig cfg;
-    std::string first = "A", color_a, color_b;
-    const bool ok =
-        opt_int(req, "win_points", &cfg.win_points) &&
-        opt_int(req, "best_of_sets", &cfg.best_of_sets) &&
-        opt_int(req, "deciding_set_points", &cfg.deciding_set_points) &&
-        opt_int(req, "point_cap", &cfg.point_cap) &&
-        opt_int(req, "deciding_set_point_cap", &cfg.deciding_set_point_cap) &&
-        opt_int(req, "side_switch_interval", &cfg.side_switch_interval) &&
-        opt_int(req, "technical_timeout_at", &cfg.technical_timeout_at) &&
-        opt_bool(req, "win_by_two", &cfg.win_by_two) &&
-        opt_bool(req, "technical_timeout_enabled", &cfg.technical_timeout_enabled) &&
-        opt_string(req, "team_a_name", &cfg.team_a.name) &&
-        opt_string(req, "team_b_name", &cfg.team_b.name) &&
-        opt_string_array(req, "team_a_players", &cfg.team_a.players) &&
-        opt_string_array(req, "team_b_players", &cfg.team_b.players) &&
-        opt_string(req, "team_a_color", &color_a) && opt_string(req, "team_b_color", &color_b) &&
-        opt_string(req, "first_server_team", &first);
-    if (!ok) return error("start_match: a parameter has the wrong type");
-    if (!parse_team(first, &cfg.first_server))
-      return error("\"first_server_team\" must be \"A\" or \"B\"");
-    if (!color_a.empty() && !parse_color(color_a, &cfg.team_a.color_rgb))
-      return error("\"team_a_color\" must look like #RRGGBB");
-    if (!color_b.empty() && !parse_color(color_b, &cfg.team_b.color_rgb))
-      return error("\"team_b_color\" must look like #RRGGBB");
-    std::string why;
-    if (engine_.start_match(cfg, now, &why) != Status::Ok) return error(why);
-    banners_.clear();
-    return from_status(Status::Ok);
+  if (cmd == "set_commentary") {
+    std::string level;
+    voice::CommentaryLevel l = voice::CommentaryLevel::Helpful;
+    if (!opt_string(req, "level", &level) || !voice::parse_commentary_level(level, &l))
+      return error("\"level\" must be silent|helpful|trash_talk");
+    policy_.set_level(l);
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("level", voice::to_string(l)).end_object();
+    return std::move(w).str();
   }
 
   if (cmd == "set_device") {
@@ -269,7 +204,8 @@ std::string Session::frame_response(uint64_t now_ms) {
       screen = "match_over";
     } else if (const display::Banner* b = banners_.current(now_ms)) {
       screen = "banner";
-      banner = display::banner_text(b->kind);
+      banner = b->kind == display::BannerKind::Message ? b->text.c_str()
+                                                       : display::banner_text(b->kind);
     }
   }
 

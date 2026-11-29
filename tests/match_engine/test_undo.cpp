@@ -95,8 +95,10 @@ TEST(Undo, RevertsLongestRunAndStats) {
   EXPECT_EQ(e.state().reason_counts[0][static_cast<size_t>(PointReason::Ace)], 3);
 }
 
-TEST(Undo, DoesNotRevertSideOrientation) {
-  auto e = make_engine(make_config());
+TEST(Undo, DoesNotRevertManualSideOrientation) {
+  auto c = make_config();
+  c.auto_swap_sides = false;
+  auto e = make_engine(c);
   add_points(e, Team::A, 7);
   e.swap_sides();
   e.undo_last_point();
@@ -144,6 +146,7 @@ TEST(Undo, RandomMatchUndoRestoresEveryPriorState) {
 TEST(Reset, ResetMatchKeepsConfigAndClearsHistory) {
   auto c = make_config({"Kirill", "Max"}, {"Olga", "Ira"}, 15);
   c.first_server = Team::B;
+  c.auto_swap_sides = false;  // this test is about manual orientation
   auto e = make_engine(c);
   add_points(e, Team::A, 5);
   e.swap_sides();

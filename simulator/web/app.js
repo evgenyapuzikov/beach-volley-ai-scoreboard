@@ -262,6 +262,7 @@ function wire() {
       win_points: Number(f.get("win_points")), best_of_sets: Number(f.get("best_of_sets")),
       point_cap: Number(f.get("point_cap")), deciding_set_point_cap: Number(f.get("deciding_set_point_cap")),
       first_server_team: f.get("first_server_team"), win_by_two: f.get("win_by_two") === "on",
+      auto_swap_sides: f.get("auto_swap_sides") === "on",
     });
     if (res.ok) refreshTeams();
   };

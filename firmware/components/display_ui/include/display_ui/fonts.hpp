@@ -2,7 +2,8 @@
 //
 // Bitmap fonts for the 64x32 panel (5 mm pitch: 1 px = 5 mm).
 //   * Score digits: 12x24 px (12 cm tall), 3 px strokes — readable at 8 m.
-//   * Text: classic 5x7 font, ASCII upper-case + digits + a few symbols.
+//   * Text: classic 5x7 font covering printable ASCII (lower-case is drawn
+//     as upper-case; anything else as '?').
 //     TextStyle::Banner draws it at 2x height (5x14, 7 cm) for banners.
 //   * Tiny: 3x5 digits, '-' and a 1 px ':' for sets won and the match clock.
 // Glyph rows are ASCII art ('#' lit, '.' off) so they are easy to tune.

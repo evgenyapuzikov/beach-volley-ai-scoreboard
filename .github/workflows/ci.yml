@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           dirs=()
-          for d in firmware/components/match_engine firmware/components/display_ui; do
+          for d in firmware/components/match_engine firmware/components/display_ui firmware/components/voice_core; do
             [ -d "$d" ] && dirs+=("$d")
           done
           if grep -rnE '#\s*include\s*[<"](esp_|esp/|freertos/|FreeRTOS|Arduino|driver/|hal/|soc/|sdkconfig)' "${dirs[@]}"; then

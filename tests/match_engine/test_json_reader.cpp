@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 //
-// White-box tests for the engine's internal JSON reader (src/json_reader.hpp).
+// Tests for the shared JSON reader (match_engine/json_reader.hpp).
 #include <gtest/gtest.h>
 
-#include "json_reader.hpp"
+#include "match_engine/json_reader.hpp"
 
-using beachref::detail::JsonValue;
-using beachref::detail::parse_json;
+using beachref::json::JsonValue;
+using beachref::json::parse_json;
 
 namespace {
 bool parses(const std::string& s) {
@@ -69,8 +69,8 @@ TEST(JsonReader, ErrorReportsOffset) {
 TEST(JsonReader, NestingDepthIsBounded) {
   auto nested = [](int n) { return std::string(static_cast<size_t>(n), '[') +
                                    std::string(static_cast<size_t>(n), ']'); };
-  EXPECT_TRUE(parses(nested(beachref::detail::kJsonMaxDepth + 1)));
-  EXPECT_FALSE(parses(nested(beachref::detail::kJsonMaxDepth + 2)));
+  EXPECT_TRUE(parses(nested(beachref::json::kJsonMaxDepth + 1)));
+  EXPECT_FALSE(parses(nested(beachref::json::kJsonMaxDepth + 2)));
   EXPECT_FALSE(parses(nested(100000)));  // must fail cleanly, not overflow the stack
 }
 

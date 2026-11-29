@@ -91,6 +91,61 @@ TEST(Sides, AllowedInAnyPhase) {
   EXPECT_TRUE(e.is_match_over());
 }
 
+TEST(Sides, AutoSwapAtEachSideSwitch) {
+  auto e = make_engine(make_config());  // 21-point set: switch every 7 points
+  add_points(e, Team::A, 6);
+  EXPECT_EQ(e.left_team(), Team::A);
+  e.add_point(Team::B);  // 7th point
+  EXPECT_TRUE(e.milestones().side_switch_due);
+  EXPECT_EQ(e.left_team(), Team::B);
+  EXPECT_TRUE(e.events().back().auto_swapped);
+  add_points(e, Team::A, 6);
+  EXPECT_EQ(e.left_team(), Team::B);  // no swap between switch points
+  e.add_point(Team::A);  // 14th point
+  EXPECT_EQ(e.left_team(), Team::A);
+}
+
+TEST(Sides, UndoOfSwitchPointSwapsBack) {
+  auto e = make_engine(make_config());
+  add_points(e, Team::A, 7);
+  ASSERT_EQ(e.left_team(), Team::B);
+  e.add_point(Team::A);  // 8th point: no swap
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  EXPECT_EQ(e.left_team(), Team::B);
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);  // undo the switch point itself
+  EXPECT_EQ(e.left_team(), Team::A);
+  e.add_point(Team::A);  // replay it: swaps again
+  EXPECT_EQ(e.left_team(), Team::B);
+}
+
+TEST(Sides, ManualSwapAfterAutoSwapIsKeptByUndo) {
+  auto e = make_engine(make_config());
+  add_points(e, Team::A, 7);  // auto: left B
+  e.swap_sides();             // players went back to where they were: left A
+  e.undo_last_point();        // reverts only the auto swap
+  EXPECT_EQ(e.left_team(), Team::B);
+}
+
+TEST(Sides, AutoSwapCanBeDisabled) {
+  auto c = make_config();
+  c.auto_swap_sides = false;
+  auto e = make_engine(c);
+  add_points(e, Team::A, 14);
+  EXPECT_EQ(e.left_team(), Team::A);
+  EXPECT_FALSE(e.events()[6].auto_swapped);
+  EXPECT_TRUE(contains(e.to_json(), R"("auto_swap_sides":false)"));
+}
+
+TEST(Sides, DecidingSetSwapsEveryFivePoints) {
+  auto e = make_engine(make_config({"A1"}, {"B1"}, 21, 3));
+  add_points(e, Team::A, 21);  // set 1: switches at 7 and 14 -> back to A
+  ASSERT_EQ(e.left_team(), Team::A);
+  add_points(e, Team::B, 21);  // set 2: 7, 14 -> A again (21 wins the set: no switch)
+  ASSERT_EQ(e.left_team(), Team::A);
+  add_points(e, Team::A, 5);  // deciding set to 15: switch at 5
+  EXPECT_EQ(e.left_team(), Team::B);
+}
+
 TEST(Sides, ReportedInStatusAndStateJson) {
   auto e = make_engine(make_config());
   EXPECT_TRUE(contains(e.status_json(), R"("left_team":"A")"));

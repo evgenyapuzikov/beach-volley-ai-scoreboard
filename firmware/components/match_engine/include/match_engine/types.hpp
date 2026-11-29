@@ -73,6 +73,9 @@ struct MatchConfig {
   /// Total points between court switches. 0 = auto: 7 for sets played to
   /// >= 21 points, otherwise 5 (FIVB beach rules).
   int side_switch_interval = 0;
+  /// Swap the board orientation automatically on the point that makes a
+  /// side switch due (undone together with that point).
+  bool auto_swap_sides = true;
   bool technical_timeout_enabled = true;
   /// TTO is flagged when the set total reaches this value, in sets whose target
   /// is >= this value (i.e. 21-point sets, not the 15-point decider).
@@ -148,6 +151,7 @@ struct PointEvent {
   int8_t server = -1;           // roster index of the rally's server
   std::array<uint16_t, 2> score_after{0, 0};
   bool side_out = false;
+  bool auto_swapped = false;  // this point swapped the board (auto_swap_sides)
   uint64_t timestamp_ms = 0;
 };
 

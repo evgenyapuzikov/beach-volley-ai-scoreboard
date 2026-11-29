@@ -64,6 +64,34 @@ TEST(Screens, BannerTextIsCentredInMiddleBand) {
   EXPECT_EQ(count_lit(c, {(64 - w) / 2 + w, 0, 64, 32}), 0);
 }
 
+TEST(Screens, MessageBannerIsCentredOrScrolls) {
+  BannerDirector d;
+  d.show_message("hi there", 3, 1000);
+  MemoryCanvas c;
+  render_banner(c, model(0, 0), *d.current(1000), 1000);
+  EXPECT_EQ(count_lit(c, {0, 0, 64, 32}), count_color(c, colors::kMessage, {0, 0, 64, 32}));
+  EXPECT_TRUE(matches_golden("banner_message_short", c));
+
+  d.show_message("Kirill serves like a lighthouse", 3, 0);
+  MemoryCanvas t0, t1;
+  render_banner(t0, model(0, 0), *d.current(800), 800);
+  render_banner(t1, model(0, 0), *d.current(800 + L::kScrollMsPerPixel), 800 + L::kScrollMsPerPixel);
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 63; ++x) ASSERT_EQ(t1.get(x, y), t0.get(x + 1, y)) << x << "," << y;
+}
+
+TEST(Screens, PrintableAsciiRendersWithoutQuestionMarks) {
+  BannerDirector d;
+  // 16 chars scroll in from the right edge; compare 1.5 s in, when text is on screen.
+  d.show_message("{[(A&B)]}=<#1@%>", 3, 0);
+  MemoryCanvas c, q;
+  render_banner(c, model(0, 0), *d.current(1500), 1500);
+  d.show_message("????????????????", 3, 0);
+  render_banner(q, model(0, 0), *d.current(1500), 1500);
+  EXPECT_GT(count_lit(c, {0, 0, 64, 32}), 0);
+  EXPECT_NE(c.to_ascii(), q.to_ascii());
+}
+
 // ---- Match over ---------------------------------------------------------------
 
 TEST(Screens, GoldenMatchOverBestOfThree) {
@@ -172,7 +200,8 @@ TEST(Frame, PicksScreenAndAlwaysDrawsStatusPixel) {
   EXPECT_EQ(c.get(L::kStatusX, L::kStatusY), colors::kStatusWifiOk);
 
   render_frame(c, make_display_model(e, dev), d, 5000);  // banner over
-  EXPECT_EQ(count_color(c, colors::kSwitch, {0, 0, 64, 32}), 0);
+  // Only the 17-pixel switch sign stays yellow (score still at the switch).
+  EXPECT_EQ(count_color(c, colors::kSwitch, {0, 0, 64, 32}), 17);
   EXPECT_GT(count_color(c, kColorA, server_box), 0);
 
   et::add_points(e, Team::A, 14);  // 21-0: match over
