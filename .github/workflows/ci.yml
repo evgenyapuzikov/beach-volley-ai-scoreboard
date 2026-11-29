@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Invariant #2: host-testable components must never include platform headers.
+  hardware-decoupling:
+    name: Platform-free core check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject ESP-IDF / Arduino / FreeRTOS includes in pure components
+        run: |
+          set -euo pipefail
+          dirs=()
+          for d in firmware/components/match_engine firmware/components/display_ui; do
+            [ -d "$d" ] && dirs+=("$d")
+          done
+          if grep -rnE '#\s*include\s*[<"](esp_|esp/|freertos/|FreeRTOS|Arduino|driver/|hal/|soc/|sdkconfig)' "${dirs[@]}"; then
+            echo "::error::Platform header found in a host-testable component (see CLAUDE.md invariant #2)"
+            exit 1
+          fi
+          echo "OK: ${dirs[*]} are platform-free"
+
+  native-tests:
+    name: Tests (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-gcc,    os: ubuntu-latest,  cc: gcc,   cxx: g++ }
+          - { name: linux-clang,  os: ubuntu-latest,  cc: clang, cxx: clang++ }
+          - { name: macos-clang,  os: macos-latest,   cc: clang, cxx: clang++ }
+          - { name: windows-msvc, os: windows-latest, cc: cl,    cxx: cl }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBEACHREF_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  sanitizers:
+    name: Tests (ASan + UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        env:
+          CC: clang
+          CXX: clang++
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DBEACHREF_WARNINGS_AS_ERRORS=ON -DBEACHREF_SANITIZERS=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  # ESP-IDF builds C++ with exceptions and RTTI disabled by default; make sure
+  # the engine keeps compiling that way long before real firmware exists.
+  embedded-flags:
+    name: Library build (-fno-exceptions -fno-rtti)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel
+          -DBEACHREF_BUILD_TESTS=OFF -DBEACHREF_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_CXX_FLAGS="-fno-exceptions -fno-rtti"
+      - name: Build
+        run: cmake --build build --parallel
+
+  # Phase 4: add an `esp-idf-build` job (espressif/esp-idf-ci-action, target
+  # esp32s3) once firmware/ contains the ESP-IDF project.
