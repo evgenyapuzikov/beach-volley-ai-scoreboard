@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: MIT
+#include "match_engine/match_engine.hpp"
+
+#include <algorithm>
+
+namespace beachref {
+
+// ---------------------------------------------------------------------------
+// Enum <-> string helpers
+// ---------------------------------------------------------------------------
+
+const char* to_string(Team t) { return t == Team::A ? "A" : "B"; }
+
+const char* to_string(PointReason r) {
+  switch (r) {
+    case PointReason::Normal: return "normal";
+    case PointReason::Ace: return "ace";
+    case PointReason::Block: return "block";
+    case PointReason::Out: return "out";
+    case PointReason::Net: return "net";
+    case PointReason::kCount: break;
+  }
+  return "normal";
+}
+
+PointReason point_reason_from_string(const std::string& s) {
+  for (int i = 0; i < static_cast<int>(PointReason::kCount); ++i) {
+    const auto r = static_cast<PointReason>(i);
+    if (s == to_string(r)) return r;
+  }
+  return PointReason::Normal;
+}
+
+const char* to_string(Status s) {
+  switch (s) {
+    case Status::Ok: return "ok";
+    case Status::InvalidConfig: return "invalid_config";
+    case Status::InvalidArgument: return "invalid_argument";
+    case Status::InvalidState: return "invalid_state";
+    case Status::MatchOver: return "match_over";
+    case Status::NothingToUndo: return "nothing_to_undo";
+  }
+  return "unknown";
+}
+
+const char* to_string(Phase p) {
+  switch (p) {
+    case Phase::InProgress: return "in_progress";
+    case Phase::SetOver: return "set_over";
+    case Phase::MatchOver: return "match_over";
+  }
+  return "unknown";
+}
+
+// ---------------------------------------------------------------------------
+// Construction / lifecycle
+// ---------------------------------------------------------------------------
+
+MatchEngine::MatchEngine() { reset_match(0); }
+
+bool MatchEngine::validate_config(const MatchConfig& c, std::string* error) {
+  auto fail = [error](const char* msg) {
+    if (error) *error = msg;
+    return false;
+  };
+  if (c.win_points < 1 || c.win_points > 255) return fail("win_points must be 1..255");
+  if (c.best_of_sets < 1 || c.best_of_sets > kMaxSets || c.best_of_sets % 2 == 0)
+    return fail("best_of_sets must be an odd number between 1 and 5");
+  if (c.best_of_sets > 1 && (c.deciding_set_points < 1 || c.deciding_set_points > 255))
+    return fail("deciding_set_points must be 1..255");
+  if (c.side_switch_interval < 0 || c.side_switch_interval > 255)
+    return fail("side_switch_interval must be 0 (auto) or 1..255");
+  if (c.technical_timeout_at < 1) return fail("technical_timeout_at must be >= 1");
+  if (c.team_a.name.empty() || c.team_b.name.empty()) return fail("team names must not be empty");
+  if (c.team_a.players.size() > static_cast<size_t>(kMaxPlayersPerTeam) ||
+      c.team_b.players.size() > static_cast<size_t>(kMaxPlayersPerTeam))
+    return fail("too many players in a team (max 8)");
+  return true;
+}
+
+Status MatchEngine::start_match(const MatchConfig& config, uint64_t now_ms, std::string* error) {
+  if (!validate_config(config, error)) return Status::InvalidConfig;
+  config_ = config;
+  left_team_ = Team::A;
+  reset_match(now_ms);
+  return Status::Ok;
+}
+
+void MatchEngine::reset_match(uint64_t now_ms) {
+  state_ = MatchState{};
+  history_.clear();
+  events_.clear();
+  start_ms_ = now_ms;
+  state_.last_event_ms = now_ms;
+  begin_set(0, config_.first_server, now_ms);
+}
+
+Status MatchEngine::start_next_set(uint64_t now_ms) {
+  if (state_.phase != Phase::SetOver) return Status::InvalidState;
+  const int next = state_.current_set + 1;
+  // Default: the team that received first in the previous set serves first.
+  begin_set(next, other(state_.sets[state_.current_set].first_server), now_ms);
+  return Status::Ok;
+}
+
+void MatchEngine::begin_set(int set_index, Team first_server, uint64_t now_ms) {
+  state_.phase = Phase::InProgress;
+  state_.current_set = static_cast<uint8_t>(set_index);
+  SetRecord& set = state_.sets[static_cast<size_t>(set_index)];
+  set = SetRecord{};
+  set.first_server = first_server;
+  set.start_ms = now_ms;
+
+  state_.serving_team = first_server;
+  state_.starting_server = {0, 0};
+  state_.server_index = {-1, -1};
+  state_.server_index[slot(first_server)] = 0;
+  state_.serve_run = 0;
+  state_.milestones = Milestones{};
+}
+
+// ---------------------------------------------------------------------------
+// Serve configuration
+// ---------------------------------------------------------------------------
+
+namespace {
+bool at_set_start(const MatchState& s) {
+  const auto& sc = s.sets[s.current_set].score;
+  return s.phase == Phase::InProgress && sc[0] == 0 && sc[1] == 0;
+}
+}  // namespace
+
+Status MatchEngine::set_first_server(Team team, int player_index) {
+  if (!at_set_start(state_)) return Status::InvalidState;
+  const int n = roster_size(team);
+  if (player_index < 0 || player_index >= std::max(n, 1)) return Status::InvalidArgument;
+
+  state_.sets[state_.current_set].first_server = team;
+  state_.serving_team = team;
+  state_.server_index = {-1, -1};
+  state_.starting_server[slot(team)] = static_cast<uint8_t>(player_index);
+  state_.server_index[slot(team)] = static_cast<int8_t>(player_index);
+  return Status::Ok;
+}
+
+Status MatchEngine::set_starting_server(Team team, int player_index) {
+  if (!at_set_start(state_)) return Status::InvalidState;
+  const int n = roster_size(team);
+  if (player_index < 0 || player_index >= std::max(n, 1)) return Status::InvalidArgument;
+
+  const auto t = slot(team);
+  state_.starting_server[t] = static_cast<uint8_t>(player_index);
+  if (state_.serving_team == team) state_.server_index[t] = static_cast<int8_t>(player_index);
+  return Status::Ok;
+}
+
+int MatchEngine::roster_size(Team t) const {
+  return static_cast<int>(config_.team(t).players.size());
+}
+
+void MatchEngine::advance_rotation(Team t) {
+  const auto i = slot(t);
+  const int n = std::max(roster_size(t), 1);
+  if (state_.server_index[i] < 0) {
+    state_.server_index[i] = static_cast<int8_t>(state_.starting_server[i]);
+  } else {
+    state_.server_index[i] = static_cast<int8_t>((state_.server_index[i] + 1) % n);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rallies
+// ---------------------------------------------------------------------------
+
+PointResult MatchEngine::add_point(Team team, PointReason reason, uint64_t now_ms) {
+  if (state_.phase == Phase::MatchOver) return PointResult{Status::MatchOver, {}};
+  if (reason == PointReason::kCount) reason = PointReason::Normal;
+
+  // Snapshot BEFORE anything changes (including an implicit next-set start),
+  // so a single undo returns exactly to what the user last saw.
+  history_.push_back(HistoryEntry{state_});
+
+  if (state_.phase == Phase::SetOver) start_next_set(now_ms);
+
+  PointEvent ev;
+  ev.seq = state_.total_points + 1;
+  ev.set_index = state_.current_set;
+  ev.team = team;
+  ev.reason = reason;
+  ev.serving_team = state_.serving_team;
+  ev.server = static_cast<int8_t>(current_server_index());
+  ev.timestamp_ms = now_ms;
+
+  const bool side_out = team != state_.serving_team;
+  if (side_out) {
+    // Rotation advances ONLY when the serve passes to a team.
+    state_.serving_team = team;
+    advance_rotation(team);
+    state_.serve_run = 0;
+  } else {
+    ++state_.serve_run;
+    if (state_.serve_run > state_.longest_run.length) {
+      state_.longest_run = ServeRun{team, static_cast<int8_t>(current_server_index()),
+                                    state_.current_set, state_.serve_run};
+    }
+  }
+
+  SetRecord& set = state_.sets[state_.current_set];
+  const auto w = slot(team);
+  const auto l = slot(other(team));
+  ++set.score[w];
+  ++state_.total_points;
+  ++state_.reason_counts[w][static_cast<size_t>(reason)];
+  state_.last_event_ms = now_ms;
+
+  const int target = set_target(state_.current_set);
+  const int lead = static_cast<int>(set.score[w]) - static_cast<int>(set.score[l]);
+  if (set.score[w] >= target && lead >= (config_.win_by_two ? 2 : 1)) {
+    set.finished = true;
+    set.winner = team;
+    set.end_ms = now_ms;
+    ++state_.sets_won[w];
+    state_.phase = state_.sets_won[w] >= sets_to_win() ? Phase::MatchOver : Phase::SetOver;
+  }
+
+  state_.milestones = compute_milestones(side_out, reason);
+
+  ev.side_out = side_out;
+  ev.score_after = set.score;
+  events_.push_back(ev);
+  return PointResult{Status::Ok, state_.milestones};
+}
+
+Status MatchEngine::undo_last_point() {
+  if (history_.empty()) return Status::NothingToUndo;
+  state_ = history_.back().before;
+  history_.pop_back();
+  events_.pop_back();
+  return Status::Ok;
+}
+
+Milestones MatchEngine::compute_milestones(bool side_out, PointReason reason) const {
+  Milestones m;
+  m.side_out = side_out;
+  m.ace = reason == PointReason::Ace;
+  if (state_.serve_run >= kServeStreakThreshold) m.serve_streak = state_.serve_run;
+
+  const SetRecord& set = state_.sets[state_.current_set];
+  if (set.finished) {
+    m.set_won = true;
+    m.match_won = state_.phase == Phase::MatchOver;
+    return m;
+  }
+
+  const int a = set.score[0];
+  const int b = set.score[1];
+  const int total = a + b;
+  const int target = set_target(state_.current_set);
+
+  m.side_switch_due = total > 0 && total % side_switch_interval(state_.current_set) == 0;
+  m.technical_timeout_due = config_.technical_timeout_enabled &&
+                            target >= config_.technical_timeout_at &&
+                            total == config_.technical_timeout_at;
+  m.deuce = config_.win_by_two && a == b && a >= target - 1;
+
+  const int need_lead = config_.win_by_two ? 2 : 1;
+  for (int t = 0; t < 2; ++t) {
+    const int mine = set.score[static_cast<size_t>(t)] + 1;
+    const int theirs = set.score[static_cast<size_t>(1 - t)];
+    const bool sp = mine >= target && mine - theirs >= need_lead;
+    m.set_point[static_cast<size_t>(t)] = sp;
+    m.match_point[static_cast<size_t>(t)] =
+        sp && state_.sets_won[static_cast<size_t>(t)] + 1 >= sets_to_win();
+  }
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// Queries
+// ---------------------------------------------------------------------------
+
+int MatchEngine::score(Team t) const {
+  return state_.sets[state_.current_set].score[slot(t)];
+}
+
+int MatchEngine::current_server_index() const {
+  if (roster_size(state_.serving_team) == 0) return -1;
+  return state_.server_index[slot(state_.serving_team)];
+}
+
+std::string MatchEngine::current_server_name() const {
+  const int i = current_server_index();
+  if (i < 0) return {};
+  return config_.team(state_.serving_team).players[static_cast<size_t>(i)];
+}
+
+bool MatchEngine::is_deciding_set(int set_index) const {
+  return config_.best_of_sets > 1 && set_index == config_.best_of_sets - 1;
+}
+
+int MatchEngine::set_target(int set_index) const {
+  return is_deciding_set(set_index) ? config_.deciding_set_points : config_.win_points;
+}
+
+int MatchEngine::side_switch_interval(int set_index) const {
+  if (config_.side_switch_interval > 0) return config_.side_switch_interval;
+  return set_target(set_index) >= 21 ? 7 : 5;
+}
+
+int MatchEngine::points_until_side_switch() const {
+  const auto& sc = state_.sets[state_.current_set].score;
+  const int interval = side_switch_interval(state_.current_set);
+  return interval - (sc[0] + sc[1]) % interval;
+}
+
+Team MatchEngine::match_winner() const {
+  return state_.sets_won[0] > state_.sets_won[1] ? Team::A : Team::B;
+}
+
+uint64_t MatchEngine::duration_ms() const {
+  return state_.last_event_ms > start_ms_ ? state_.last_event_ms - start_ms_ : 0;
+}
+
+}  // namespace beachref

@@ -1,0 +1,32 @@
+include(FetchContent)
+
+# Prefer a system GoogleTest if present, otherwise fetch a pinned release.
+find_package(GTest 1.14 CONFIG QUIET)
+if(NOT GTest_FOUND)
+  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)  # MSVC: match CRT of test exe
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+    URL_HASH SHA256=7b42b4d6ed48810c5362c265a17faebe90dc2373c885e5216439d37927f02926
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  )
+  FetchContent_MakeAvailable(googletest)
+endif()
+
+add_executable(match_engine_tests
+  match_engine/test_basic_scoring.cpp
+  match_engine/test_rotation.cpp
+  match_engine/test_sets_and_match.cpp
+  match_engine/test_milestones.cpp
+  match_engine/test_undo.cpp
+  match_engine/test_config.cpp
+  match_engine/test_json.cpp
+  match_engine/test_sides.cpp
+)
+target_link_libraries(match_engine_tests PRIVATE beachref::match_engine GTest::gtest_main)
+target_include_directories(match_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+include(GoogleTest)
+gtest_discover_tests(match_engine_tests DISCOVERY_TIMEOUT 60)

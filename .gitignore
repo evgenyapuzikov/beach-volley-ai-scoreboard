@@ -1,0 +1,34 @@
+# Build output
+/build*/
+/out/
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+compile_commands.json
+.cache/
+
+# IDE / OS
+.vs/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+# Secrets — never commit; only *.example.* templates (CLAUDE.md invariant #3)
+.env
+.env.*
+!*.example.*
+secrets.*
+!secrets.example.*
+*.pem
+*.key
+
+# Node / Python tooling (web_ui, simulator)
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
