@@ -1,0 +1,31 @@
+# BeachRef defaults for the Waveshare ESP32-S3-RGB-Matrix (ESP32-S3, 32 MB flash,
+# 16 MB PSRAM). Applied when sdkconfig is (re)generated; sdkconfig itself is
+# git-ignored. Items marked VERIFY must be confirmed on real hardware
+# (see docs/firmware.md, bring-up checklist).
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash: 32 MB. VERIFY flash mode on the board (quad vs octal flash).
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# PSRAM: 16 MB octal (CLAUDE.md). Octal + 80 MHz is what esp-hub75 recommends
+# for external (PSRAM) frame buffers.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# CPU / RTOS
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=1000
+
+# C++: the pure components are written for exceptions and RTTI off (IDF default),
+# stated explicitly so it can't drift.
+# CONFIG_COMPILER_CXX_EXCEPTIONS is not set
+# CONFIG_COMPILER_CXX_RTTI is not set
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# HUB75 driver (esphome/esp-hub75): frame buffers in PSRAM keep internal SRAM
+# free for TLS, audio AEC and wake word (CLAUDE.md invariant #5).
+CONFIG_HUB75_EXTERNAL_FRAMEBUFFERS=y

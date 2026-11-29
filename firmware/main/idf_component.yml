@@ -1,0 +1,7 @@
+## Managed dependencies of the BeachRef firmware (ESP Component Registry).
+dependencies:
+  idf: ">=6.1.0"
+  # HUB75 DMA driver; supports ESP32-S3 (GDMA), 1/8-scan 32 px panels and
+  # PSRAM frame buffers. Tested upstream with ESP-IDF 6.1.1.
+  esphome/esp-hub75:
+    version: "^0.4.0"

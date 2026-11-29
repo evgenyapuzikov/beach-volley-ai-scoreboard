@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+//
+// BeachRef firmware entry point (Phase 4A skeleton).
+//
+//   * EngineHost owns the match (pure match_engine + voice_core + display_ui).
+//   * display task: ~30 fps snapshot -> render_frame -> HUB75 panel.
+//   * demo task (CONFIG_BEACHREF_DEMO_MATCH): scores points so a freshly
+//     flashed board shows the whole scoreboard without network or voice.
+// Wi-Fi, admin REST API and web UI follow in 4B; audio and voice in 4C.
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+
+#include "board_pins.hpp"
+#include "display_ui/renderer.hpp"
+#include "engine_host.hpp"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "hub75.h"
+#include "hub75_canvas.hpp"
+#include "nvs_flash.h"
+#include "sdkconfig.h"
+
+namespace {
+
+using namespace beachref;
+constexpr const char* kTag = "beachref";
+constexpr int kPanelWidth = 64;
+constexpr int kPanelHeight = 32;
+
+uint64_t now_ms() { return static_cast<uint64_t>(esp_timer_get_time() / 1000); }
+
+Hub75Config panel_config() {
+  Hub75Config config{};
+  config.panel_width = kPanelWidth;
+  config.panel_height = kPanelHeight;
+#if CONFIG_BEACHREF_SCAN_1_8_32PX_INTERLEAVED
+  config.scan_wiring = Hub75ScanWiring::SCAN_1_8_32PX_INTERLEAVED;
+#elif CONFIG_BEACHREF_SCAN_STANDARD
+  config.scan_wiring = Hub75ScanWiring::STANDARD_TWO_SCAN;
+#else
+  config.scan_wiring = Hub75ScanWiring::SCAN_1_8_32PX_FULL;
+#endif
+#if CONFIG_BEACHREF_SHIFT_FM6126A
+  config.shift_driver = Hub75ShiftDriver::FM6126A;
+#else
+  config.shift_driver = Hub75ShiftDriver::GENERIC;
+#endif
+  config.double_buffer = true;
+  config.pins.r1 = board::kHub75R1;
+  config.pins.g1 = board::kHub75G1;
+  config.pins.b1 = board::kHub75B1;
+  config.pins.r2 = board::kHub75R2;
+  config.pins.g2 = board::kHub75G2;
+  config.pins.b2 = board::kHub75B2;
+  config.pins.a = board::kHub75A;
+  config.pins.b = board::kHub75B;
+  config.pins.c = board::kHub75C;
+  config.pins.d = board::kHub75D;
+  config.pins.e = -1;  // 32-row 1/8-scan panel: only A..D address lines are used
+  config.pins.lat = board::kHub75Lat;
+  config.pins.oe = board::kHub75Oe;
+  config.pins.clk = board::kHub75Clk;
+  return config;
+}
+
+struct DisplayTaskArgs {
+  fw::EngineHost* host;
+  display::ICanvas* canvas;
+};
+
+void display_task(void* arg) {
+  auto* a = static_cast<DisplayTaskArgs*>(arg);
+  const TickType_t period = pdMS_TO_TICKS(1000 / CONFIG_BEACHREF_FRAME_RATE);
+  TickType_t last = xTaskGetTickCount();
+  for (;;) {
+    const uint64_t t = now_ms();
+    const fw::Snapshot s = a->host->snapshot(t);
+    if (s.boot_screen) {
+      display::render_boot(*a->canvas, s.boot_text, s.model.device, t - s.boot_started_ms);
+      a->canvas->present();
+    } else {
+      display::render_frame(*a->canvas, s.model, s.banners, t);
+    }
+    vTaskDelayUntil(&last, period);
+  }
+}
+
+#if CONFIG_BEACHREF_DEMO_MATCH
+void demo_task(void* arg) {
+  auto* host = static_cast<fw::EngineHost*>(arg);
+  host->call_tool("start_match",
+                  R"({"team_a_name":"Sharks","team_a_players":["Kirill","Max"],)"
+                  R"("team_b_name":"Gulls","team_b_players":["Olga","Ira"],"best_of_sets":3})",
+                  now_ms());
+  uint32_t rng = 0x2468ACEu;
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(2500));
+    if (host->match_over()) {
+      vTaskDelay(pdMS_TO_TICKS(10000));  // let the match-over screen show
+      host->call_tool("reset_match", "{}", now_ms());
+      continue;
+    }
+    rng = rng * 1664525u + 1013904223u;
+    const bool team_a = (rng >> 16) % 100 < 52;
+    const char* reason = ((rng >> 8) % 10 == 0) ? "ace" : "normal";
+    char args[64];
+    std::snprintf(args, sizeof args, R"({"team":"%s","reason":"%s"})", team_a ? "A" : "B", reason);
+    host->call_tool("add_point", args, now_ms());
+  }
+}
+#endif
+
+void log_memory(const char* when) {
+  ESP_LOGI(kTag, "%s: internal free %u KB (largest block %u KB), PSRAM free %u KB", when,
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+}
+
+}  // namespace
+
+extern "C" void app_main(void) {
+  ESP_LOGI(kTag, "BeachRef firmware skeleton starting");
+  log_memory("boot");
+
+  // NVS: settings and (Phase 4B) encrypted secrets.
+  esp_err_t err = nvs_flash_init();
+  if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    ESP_ERROR_CHECK(nvs_flash_erase());
+    err = nvs_flash_init();
+  }
+  ESP_ERROR_CHECK(err);
+
+  static fw::EngineHost host(now_ms());
+  host.show_boot_screen("BEACHREF.LOCAL", 5, now_ms());
+
+  static Hub75Driver driver(panel_config());
+  if (!driver.begin()) {
+    ESP_LOGE(kTag, "HUB75 driver failed to start (see log above); halting display");
+    return;
+  }
+  driver.set_brightness(static_cast<uint8_t>(CONFIG_BEACHREF_BRIGHTNESS));
+  static fw::Hub75Canvas canvas(driver, kPanelWidth, kPanelHeight, /*double_buffer=*/true);
+  log_memory("after HUB75 start");
+
+  static DisplayTaskArgs display_args{&host, &canvas};
+  // Core 1: keep rendering away from Wi-Fi (core 0).
+  xTaskCreatePinnedToCore(display_task, "display", 6144, &display_args, 5, nullptr, 1);
+
+#if CONFIG_BEACHREF_DEMO_MATCH
+  xTaskCreate(demo_task, "demo", 4096, &host, 3, nullptr);
+  ESP_LOGI(kTag, "demo match running (CONFIG_BEACHREF_DEMO_MATCH)");
+#endif
+}

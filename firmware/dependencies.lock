@@ -1,0 +1,27 @@
+dependencies:
+  esphome/esp-hub75:
+    component_hash: 647a72984b77cf9668b9669aa202ba3749f9a5dd913adf22d3bcc6349a47096b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32c6
+    - esp32p4
+    version: 0.4.0
+  idf:
+    source:
+      type: idf
+    version: 6.1.1
+direct_dependencies:
+- esphome/esp-hub75
+- idf
+manifest_hash: 84ef6bc0df42b99e4c4247a9d78cc9a031b7e23af106757faac6cb5c66313a81
+target: esp32s3
+version: 3.0.0

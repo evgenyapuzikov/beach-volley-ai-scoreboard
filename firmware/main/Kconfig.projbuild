@@ -1,0 +1,54 @@
+menu "BeachRef"
+
+    choice BEACHREF_SCAN_WIRING
+        prompt "LED panel scan wiring"
+        default BEACHREF_SCAN_1_8_32PX_FULL
+        help
+            The LYSONLED P5 64x32 module is 1/8 scan. esp-hub75 has two 1/8-scan
+            32 px presets; FULL matches its "P4-1921-64x32-8S" example (closest to
+            our SMD1921 64x32 8-scan panel). If rows look scrambled on the real
+            panel, try INTERLEAVED.
+
+        config BEACHREF_SCAN_1_8_32PX_FULL
+            bool "1/8 scan, 32 px, full-width segments"
+        config BEACHREF_SCAN_1_8_32PX_INTERLEAVED
+            bool "1/8 scan, 32 px, 16 px interleaved segments"
+        config BEACHREF_SCAN_STANDARD
+            bool "Standard two-scan (indoor 1/16 panels; wrong for the P5 module)"
+    endchoice
+
+    choice BEACHREF_SHIFT_DRIVER
+        prompt "LED panel shift-register driver"
+        default BEACHREF_SHIFT_GENERIC
+        help
+            Waveshare's own panels use FM6126A. If the panel stays dark with
+            GENERIC, try FM6126A.
+
+        config BEACHREF_SHIFT_GENERIC
+            bool "Generic"
+        config BEACHREF_SHIFT_FM6126A
+            bool "FM6126A"
+    endchoice
+
+    config BEACHREF_BRIGHTNESS
+        int "Panel brightness (0-255)"
+        range 0 255
+        default 128
+        help
+            Start low when powered from a laptop USB port (0.5-0.9 A); see
+            docs/assembly.md. The power budget assumes full brightness.
+
+    config BEACHREF_FRAME_RATE
+        int "Frames rendered per second"
+        range 10 60
+        default 30
+
+    config BEACHREF_DEMO_MATCH
+        bool "Play a demo match when idle (bring-up without network or voice)"
+        default y
+        help
+            Scores a point every few seconds so a freshly flashed board shows the
+            full scoreboard: digits, server number, banners, side switches.
+            Turn off once Wi-Fi control (Phase 4B) works.
+
+endmenu
