@@ -29,3 +29,11 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # HUB75 driver (esphome/esp-hub75): frame buffers in PSRAM keep internal SRAM
 # free for TLS, audio AEC and wake word (CLAUDE.md invariant #5).
 CONFIG_HUB75_EXTERNAL_FRAMEBUFFERS=y
+
+# Network (Phase 4B-2). Wi-Fi/lwIP buffers in PSRAM where possible: internal
+# SRAM stays free for TLS, audio AEC and wake word (invariant #5).
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# HTTP server (7) + captive DNS + mDNS + SNTP + spare.
+CONFIG_LWIP_MAX_SOCKETS=16
+# Phones send long headers (cookies, user agent).
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024

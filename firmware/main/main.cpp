@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: MIT
 //
-// BeachRef firmware entry point (Phase 4A skeleton).
+// BeachRef firmware entry point.
 //
 //   * EngineHost owns the match (pure match_engine + voice_core + display_ui).
 //   * display task: ~30 fps snapshot -> render_frame -> HUB75 panel.
+//   * web_admin: Wi-Fi (saved networks, else the open setup hotspot), the
+//     admin page and REST API (admin_core), captive DNS, beachref.local.
 //   * demo task (CONFIG_BEACHREF_DEMO_MATCH): scores points so a freshly
-//     flashed board shows the whole scoreboard without network or voice.
-// Wi-Fi, admin REST API and web UI follow in 4B; audio and voice in 4C.
+//     flashed board shows the whole scoreboard; stops for good as soon as
+//     anyone scores through the admin page or the Garmin webhook.
+// Audio and voice follow in 4C.
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <string>
 
 #include "board_pins.hpp"
 #include "display_ui/renderer.hpp"
@@ -23,6 +27,7 @@
 #include "hub75_canvas.hpp"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
+#include "web_admin/web_admin.hpp"
 
 namespace {
 
@@ -99,6 +104,10 @@ void demo_task(void* arg) {
   uint32_t rng = 0x2468ACEu;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2500));
+    if (host->external_control()) {
+      ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+      vTaskDelete(nullptr);
+    }
     if (host->match_over()) {
       vTaskDelay(pdMS_TO_TICKS(10000));  // let the match-over screen show
       host->call_tool("reset_match", "{}", now_ms());
@@ -124,10 +133,11 @@ void log_memory(const char* when) {
 }  // namespace
 
 extern "C" void app_main(void) {
-  ESP_LOGI(kTag, "BeachRef firmware skeleton starting");
+  ESP_LOGI(kTag, "BeachRef firmware starting");
   log_memory("boot");
 
-  // NVS: settings and (Phase 4B) encrypted secrets.
+  // NVS: admin settings, PIN hash, Wi-Fi list and (plain until bring-up)
+  // secrets; history and players live on LittleFS (web_admin).
   esp_err_t err = nvs_flash_init();
   if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
     ESP_ERROR_CHECK(nvs_flash_erase());
@@ -136,7 +146,26 @@ extern "C" void app_main(void) {
   ESP_ERROR_CHECK(err);
 
   static fw::EngineHost host(now_ms());
-  host.show_boot_screen("BEACHREF.LOCAL", 5, now_ms());
+  host.show_boot_screen("BEACHREF", 4, now_ms());
+  display::DeviceStatus device;
+  device.wifi = display::WifiState::Connecting;
+  host.set_device_status(device);
+
+  // Network side first: it works even if the panel fails to start.
+  // Every tool result reaches the admin core (match history).
+  host.set_tool_listener([](const std::string& result) { web::on_tool_result(result); });
+  web::Deps deps;
+  deps.match = &host;
+  deps.show_text = [](const std::string& text, uint32_t seconds) {
+    host.show_boot_screen(text, seconds, now_ms());
+  };
+  deps.link_state = [](web::LinkState state) {
+    host.set_wifi_state(state == web::LinkState::Connected    ? display::WifiState::Connected
+                        : state == web::LinkState::Connecting ? display::WifiState::Connecting
+                                                              : display::WifiState::Disconnected);
+  };
+  if (!web::start(deps)) ESP_LOGE(kTag, "network start incomplete (see log above); the scoreboard keeps running");
+  log_memory("after network start");
 
   static Hub75Driver driver(panel_config());
   if (!driver.begin()) {

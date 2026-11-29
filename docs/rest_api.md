@@ -4,8 +4,8 @@ Contract between the `web_ui/` SPA and the board. Implemented once, in pure
 C++17, by [`firmware/components/admin_core`](../firmware/components/admin_core)
 (unit tests in `tests/admin_core`). The simulator runs that code inside
 `beachref_sim` (tested end-to-end by `simulator/tests/test_admin_api.py`), and
-the firmware will serve it through `esp_http_server` (Phase 4B-2). The SPA
-files and the `/events` stream are served by the adapters. Any change here
+the firmware serves it through `esp_http_server` (`firmware/components/web_admin`).
+The SPA files and the `/events` stream are served by the adapters. Any change here
 must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 
 - Base path `/api/v1`. JSON in and out (`Content-Type: application/json` is

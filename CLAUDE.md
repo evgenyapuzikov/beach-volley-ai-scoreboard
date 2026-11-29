@@ -81,9 +81,9 @@ beach-volley-ai-scoreboard/
 │   │   ├── voice_core/       # Pure C++17 — LLM tool dispatch onto MatchEngine, commentary/banter policy
 │   │   ├── voice_agent/      # Wake-word (ESP-SR), audio pipeline, LLM transport (uses voice_core)
 │   │   ├── admin_core/       # Pure C++17 — admin REST API logic (PIN, settings, Wi-Fi list, players, history, Garmin)
-│   │   └── web_admin/        # Captive portal, mDNS, HTTP server adapter for admin_core, NVS config
+│   │   └── web_admin/        # ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, HTTP server for admin_core, NVS/LittleFS stores
 │   └── main/                 # Waveshare ESP32-S3-RGB-Matrix hardware glue & HUB75 1/8-scan setup
-├── web_ui/                   # Lightweight (<50KB gzipped) mobile SPA Admin UI for LittleFS
+├── web_ui/                   # Lightweight (<50KB gzipped) mobile SPA Admin UI, embedded gzipped in the firmware
 ├── simulator/                # Browser 64x32 LED simulator, admin API mock, voice/ desktop harness (Gemini)
 ├── prompts/                  # tools.json (LLM tool contract), system_prompt.md, personas/*.json
 ├── tests/                    # Native C++ unit tests (GoogleTest/Catch2) run in GitHub Actions
@@ -141,9 +141,9 @@ Must implement complete, deterministic beach volleyball logic:
   - Every tool result carries a fresh engine status and a deterministic `announcement` sentence; `add_point` also returns `events` and a `commentary` decision (speak / banter / instruction). The LLM must state scores only from these, never from memory.
 
 ### D. `web_admin/` & `web_ui/` (Networking, Admin & Garmin Fallback)
-- **Wi-Fi Provisioning:** On boot, attempt saved Wi-Fi / phone hotspot networks. If unconnected after 15 seconds, start captive portal AP `BeachRef-Setup` at `192.168.4.1`.
+- **Wi-Fi Provisioning:** On boot, attempt saved Wi-Fi / phone hotspot networks. If unconnected after 15 seconds, start captive portal AP `BeachRef-Setup` (open, no password) at `192.168.4.1`. Decisions live in the host-tested `admin::WifiPolicy`; settings in NVS, match history and players on LittleFS (`docs/firmware.md`, "Network").
 - **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. Protect configuration endpoints with a configurable PIN/password (no default PIN; score controls stay open). The REST contract is [`docs/rest_api.md`](docs/rest_api.md), implemented once in pure C++17 by `firmware/components/admin_core` (`AdminCore::handle`: request in, response out; platform access through ports). The simulator runs it inside `beachref_sim`; the firmware serves it via `esp_http_server`.
-- **Admin UI Features (<50 KB gzipped mobile-first SPA in LittleFS):**
+- **Admin UI Features (<50 KB gzipped mobile-first SPA, embedded gzipped in the firmware so the setup page is never missing):**
   - Wi-Fi hotspot manager.
   - LLM provider selector (`Gemini` / `OpenAI` / `Groq`) + API key entry (write-only masked field).
   - Referee persona selector, language, commentary frequency (*Silent / Helpful / Trash-Talk*), speech speed.

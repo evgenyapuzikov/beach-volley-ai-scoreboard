@@ -2,20 +2,29 @@
 //
 // EngineHost — the one owner of the match state on the device.
 //
-// The pure components (MatchEngine, ToolDispatcher, BannerDirector) are not
-// thread-safe and don't need to be: every task (display, demo, later web,
-// voice, Garmin) goes through this object, which serializes access with a
-// mutex. Calls are short (no I/O under the lock). The display task takes a
-// copy (Snapshot) and renders outside the lock.
+// The pure components (MatchEngine, ToolDispatcher, BannerDirector,
+// PlayerRegistry) are not thread-safe and don't need to be: every task
+// (display, demo, web admin, later voice) goes through this object, which
+// serializes access with a mutex. Calls are short (no I/O under the lock).
+// The display task takes a copy (Snapshot) and renders outside the lock.
+//
+// It is also the admin API's MatchBackend (admin_core). Every tool result,
+// whatever triggered it (except the demo match), is passed to the tool
+// listener after the lock is released (the admin core records finished
+// matches in history).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 
+#include "admin_core/admin_core.hpp"
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
 #include "match_engine/match_engine.hpp"
+#include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
 #include "voice_core/tool_dispatcher.hpp"
 
@@ -29,8 +38,10 @@ struct Snapshot {
   uint64_t boot_started_ms = 0;
 };
 
-class EngineHost {
+class EngineHost : public admin::MatchBackend {
  public:
+  using ToolListener = std::function<void(const std::string& result_json)>;
+
   explicit EngineHost(uint64_t now_ms);
   EngineHost(const EngineHost&) = delete;
   EngineHost& operator=(const EngineHost&) = delete;
@@ -39,14 +50,36 @@ class EngineHost {
   /// result. The single entry point for every way of changing the match.
   std::string call_tool(const std::string& name, const std::string& args_json, uint64_t now_ms);
 
+  /// Set once at startup, before other tasks call tools.
+  void set_tool_listener(ToolListener listener) { listener_ = std::move(listener); }
+
   /// Copy of everything the display needs at `now_ms` (also advances the
   /// banner queue, which is driven by the point counter).
   Snapshot snapshot(uint64_t now_ms);
 
   void show_boot_screen(const std::string& text, uint32_t seconds, uint64_t now_ms);
   void set_device_status(const display::DeviceStatus& status);
+  void set_wifi_state(display::WifiState state);
 
   bool match_over();
+  /// True once anything but the demo task changed the match (admin page,
+  /// Garmin, later voice): the demo stops for good.
+  bool external_control() const { return external_control_.load(); }
+  /// For other control paths that call call_tool() directly (voice, 4C).
+  void mark_external_control() { external_control_.store(true); }
+
+  // ---- admin::MatchBackend (called from the web admin task) ----
+  std::string tool(const std::string& name, const std::string& args_json) override;
+  std::string status_json() override;
+  std::string state_json() override;
+  std::string summary_json() override;
+  void display_state(std::string* screen, std::string* banner) override;
+  std::string players_json() override;
+  std::string player_add(const std::string& name, uint32_t* id) override;
+  std::string player_rename(uint32_t id, const std::string& name) override;
+  std::string player_remove(uint32_t id) override;
+  bool players_load(const std::string& json) override;
+  void set_commentary(const std::string& level) override;
 
  private:
   std::mutex mu_;
@@ -54,10 +87,13 @@ class EngineHost {
   voice::CommentaryPolicy policy_;
   voice::ToolDispatcher dispatcher_{engine_, &policy_};
   display::BannerDirector banners_;
+  PlayerRegistry players_;
   display::DeviceStatus device_;
   std::string boot_text_;
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;
+  ToolListener listener_;
+  std::atomic<bool> external_control_{false};
 };
 
 }  // namespace beachref::fw
