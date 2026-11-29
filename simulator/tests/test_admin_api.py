@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: MIT
+"""End-to-end tests of the admin REST API mock (docs/rest_api.md) and web_ui/.
+
+Run via ctest (sets BEACHREF_SIM), or:
+    BEACHREF_SIM=build/simulator/beachref_sim python -m unittest -v test_admin_api
+"""
+
+import gzip
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.cookiejar import CookieJar
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import admin_api  # noqa: E402
+import server  # noqa: E402
+
+SIM = os.environ.get("BEACHREF_SIM")
+WEB_UI = Path(__file__).resolve().parents[2] / "web_ui"
+
+
+class Client:
+    def __init__(self, base):
+        self.base = base
+        self.jar = CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+
+    def req(self, method, path, body=None, raw=None, ctype="application/json"):
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+        headers = {"Content-Type": ctype} if data is not None else {}
+        r = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
+        try:
+            with self.opener.open(r, timeout=10) as resp:
+                return resp.status, json.loads(resp.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def get(self, path):
+        return self.req("GET", path)
+
+    def post(self, path, body=None, **kw):
+        return self.req("POST", path, body if body is not None else {}, **kw)
+
+    def put(self, path, body):
+        return self.req("PUT", path, body)
+
+    def delete(self, path):
+        return self.req("DELETE", path)
+
+
+@unittest.skipUnless(SIM and Path(SIM).is_file(), "BEACHREF_SIM not set to a built beachref_sim")
+class AdminApiTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.state = Path(self.tmp) / "state.json"
+        self.start()
+
+    def start(self, pin=None):
+        self.httpd, self.sim = server.serve(SIM, "127.0.0.1", 0, str(self.state), pin)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.c = Client(self.base)
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.sim.close()
+
+    def tearDown(self):
+        self.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def restart(self, pin=None):
+        self.stop()
+        self.start(pin)
+
+    def set_pin(self, pin="2468"):
+        status, r = self.c.put("/api/v1/auth/pin", {"pin": pin})
+        self.assertEqual(status, 200, r)
+
+    # ---- static & basics --------------------------------------------------------------
+
+    def test_serves_admin_spa(self):
+        for path, ctype in [("/admin/", "text/html"), ("/admin/app.js", "text/javascript"),
+                            ("/admin/style.css", "text/css")]:
+            with urllib.request.urlopen(self.base + path, timeout=10) as r:
+                self.assertEqual(r.status, 200)
+                self.assertTrue(r.headers["Content-Type"].startswith(ctype))
+        for path in ["/admin/../server.py", "/admin/admin_api.py", "/api/v1/nope"]:
+            status, _ = self.c.get(path)
+            self.assertEqual(status, 404, path)
+
+    def test_status_and_options(self):
+        status, r = self.c.get("/api/v1/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(r["status"]["score"], {"A": 0, "B": 0})
+        _, o = self.c.get("/api/v1/options")
+        self.assertIn("gemini", o["providers"])
+        self.assertEqual(o["commentary"], ["silent", "helpful", "trash_talk"])
+
+    def test_rejects_non_json_writes(self):
+        status, r = self.c.post("/api/v1/match/point", raw=b"team=A", ctype="application/x-www-form-urlencoded")
+        self.assertEqual(status, 415)
+
+    # ---- match ---------------------------------------------------------------------------
+
+    def test_match_actions_use_the_tool_dispatcher(self):
+        status, r = self.c.post("/api/v1/match/start", {"team_a_name": "Sharks", "team_a_players": ["Kirill", "Max"],
+                                                       "team_b_name": "Gulls"})
+        self.assertEqual(status, 200, r)
+        status, r = self.c.post("/api/v1/match/point", {"team": "A", "reason": "ace"})
+        self.assertEqual(status, 200)
+        self.assertIn("Sharks 1, Gulls 0.", r["announcement"])
+        self.assertEqual(self.c.post("/api/v1/match/point", {"team": "C"})[0], 400)
+        self.assertEqual(self.c.post("/api/v1/match/undo")[0], 200)
+        self.assertEqual(self.c.post("/api/v1/match/undo")[0], 409)  # nothing to undo
+        self.assertEqual(self.c.post("/api/v1/match/swap")[0], 200)
+        self.assertEqual(self.c.post("/api/v1/match/sides", {"left_team": "A"})[0], 200)
+        self.assertEqual(self.c.post("/api/v1/match/text", {"text": "Hello"})[0], 200)
+        _, s = self.c.get("/api/v1/status")
+        self.assertEqual(s["banner"], "Hello")
+        _, m = self.c.get("/api/v1/match")
+        self.assertEqual(m["match"]["teams"]["A"]["name"], "Sharks")
+        self.assertEqual(self.c.post("/api/v1/match/reset")[0], 200)
+
+    def test_finished_match_goes_to_history_and_players(self):
+        self.c.post("/api/v1/match/start", {"team_a_players": ["Kirill"], "team_b_players": ["Olga"]})
+        for _ in range(21):
+            self.c.post("/api/v1/match/point", {"team": "B"})
+        self.assertEqual(self.c.post("/api/v1/match/point", {"team": "A"})[0], 409)  # match over
+        _, h = self.c.get("/api/v1/history")
+        self.assertEqual(len(h["history"]), 1)
+        self.assertEqual(h["history"][0]["winner"], "B")
+        _, p = self.c.get("/api/v1/players")
+        names = {x["name"]: x for x in p["players"]}
+        self.assertEqual(names["Olga"]["matches_won"], 1)
+        # Persisted across a restart.
+        self.restart()
+        self.assertEqual(len(self.c.get("/api/v1/history")[1]["history"]), 1)
+        self.assertEqual(len(self.c.get("/api/v1/players")[1]["players"]), 2)
+
+    def test_points_from_the_simulator_page_also_reach_history(self):
+        for _ in range(21):
+            self.c.post("/api/cmd", {"cmd": "add_point", "team": "A"})
+        self.assertEqual(len(self.c.get("/api/v1/history")[1]["history"]), 1)
+
+    # ---- PIN & sessions ---------------------------------------------------------------------
+
+    def test_everything_open_until_a_pin_is_set(self):
+        _, a = self.c.get("/api/v1/auth")
+        self.assertFalse(a["pin_set"])
+        self.assertTrue(a["authenticated"])
+        self.assertEqual(self.c.get("/api/v1/settings")[0], 200)
+
+    def test_pin_protects_configuration_not_scoring(self):
+        self.set_pin()
+        other = Client(self.base)  # a second phone without a session
+        for path in ["/api/v1/settings", "/api/v1/llm", "/api/v1/wifi", "/api/v1/garmin"]:
+            self.assertEqual(other.get(path)[0], 401, path)
+        self.assertEqual(other.delete("/api/v1/history")[0], 401)
+        self.assertEqual(other.post("/api/v1/match/point", {"team": "A"})[0], 200)  # scoring is open
+        self.assertEqual(other.get("/api/v1/status")[0], 200)
+        # Login opens it; logout closes it again.
+        self.assertEqual(other.post("/api/v1/auth/login", {"pin": "0000"})[0], 401)
+        self.assertEqual(other.post("/api/v1/auth/login", {"pin": "2468"})[0], 200)
+        self.assertEqual(other.get("/api/v1/settings")[0], 200)
+        self.assertEqual(other.post("/api/v1/auth/logout")[0], 200)
+        self.assertEqual(other.get("/api/v1/settings")[0], 401)
+
+    def test_changing_pin_needs_current_pin_and_session(self):
+        self.set_pin("2468")
+        self.assertEqual(Client(self.base).put("/api/v1/auth/pin", {"pin": "1357"})[0], 401)
+        self.assertEqual(self.c.put("/api/v1/auth/pin", {"pin": "1357", "current_pin": "0000"})[0], 403)
+        self.assertEqual(self.c.put("/api/v1/auth/pin", {"pin": "13", "current_pin": "2468"})[0], 400)
+        self.assertEqual(self.c.put("/api/v1/auth/pin", {"pin": "1357", "current_pin": "2468"})[0], 200)
+        self.assertEqual(Client(self.base).post("/api/v1/auth/login", {"pin": "1357"})[0], 200)
+
+    def test_login_lockout(self):
+        self.set_pin()
+        other = Client(self.base)
+        for _ in range(admin_api.MAX_FAILED_LOGINS):
+            self.assertEqual(other.post("/api/v1/auth/login", {"pin": "0000"})[0], 401)
+        status, r = other.post("/api/v1/auth/login", {"pin": "2468"})
+        self.assertEqual(status, 429, r)  # even the right PIN waits out the lockout
+
+    def test_pin_is_stored_only_as_a_hash(self):
+        self.set_pin("975310")
+        text = self.state.read_text()
+        self.assertNotIn("975310", text)
+        self.assertIn('"hash"', text)
+
+    def test_cookie_flags(self):
+        r = urllib.request.Request(self.base + "/api/v1/auth/pin", data=b'{"pin":"2468"}', method="PUT",
+                                   headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(r, timeout=10) as resp:
+            cookie = resp.headers["Set-Cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+
+    # ---- secrets ------------------------------------------------------------------------------
+
+    def test_llm_key_is_write_only_and_never_persisted(self):
+        key = "AIzaFAKE-test-key-1234567890"
+        status, r = self.c.put("/api/v1/llm", {"provider": "gemini", "model": "gemini-2.5-flash", "api_key": key})
+        self.assertEqual(status, 200, r)
+        self.assertTrue(r["api_key_set"])
+        self.assertNotIn(key, json.dumps(r))
+        _, g = self.c.get("/api/v1/llm")
+        self.assertNotIn(key, json.dumps(g))
+        self.assertNotIn(key, self.state.read_text())
+        self.assertEqual(self.c.put("/api/v1/llm", {"provider": "claude"})[0], 400)
+        self.assertFalse(self.c.put("/api/v1/llm", {"api_key": ""})[1]["api_key_set"])
+
+    def test_wifi_passwords_never_returned_or_persisted(self):
+        pw = "sup3r-secret-pass"
+        self.assertEqual(self.c.post("/api/v1/wifi/networks", {"ssid": "Phone", "password": pw, "priority": 5})[0], 200)
+        self.assertEqual(self.c.post("/api/v1/wifi/networks", {"ssid": "Bar", "password": ""})[0], 200)
+        _, w = self.c.get("/api/v1/wifi")
+        self.assertEqual([n["ssid"] for n in w["networks"]], ["Phone", "Bar"])  # by priority
+        self.assertTrue(w["networks"][0]["has_password"])
+        self.assertNotIn(pw, json.dumps(w))
+        self.assertNotIn(pw, self.state.read_text())
+        self.assertEqual(self.c.post("/api/v1/wifi/networks", {"ssid": "X", "password": "short"})[0], 400)
+        self.assertEqual(self.c.delete("/api/v1/wifi/networks/Phone")[0], 200)
+        self.assertEqual(self.c.delete("/api/v1/wifi/networks/Phone")[0], 404)
+        self.assertGreater(len(self.c.get("/api/v1/wifi/scan")[1]["networks"]), 0)
+
+    # ---- settings -------------------------------------------------------------------------------
+
+    def test_settings_validation_and_persistence(self):
+        status, r = self.c.put("/api/v1/settings", {"volume": 55, "commentary": "trash_talk", "speech_rate": 1.3})
+        self.assertEqual(status, 200, r)
+        for bad in [{"volume": 101}, {"volume": "loud"}, {"commentary": "rude"}, {"speech_rate": 3},
+                    {"brightness_day": 0}, {"nope": 1}, {"language": "xx"}]:
+            self.assertEqual(self.c.put("/api/v1/settings", bad)[0], 400, bad)
+        # Commentary level reaches the voice core.
+        _, p = self.c.post("/api/v1/match/point", {"team": "A"})
+        self.assertEqual(p["commentary"]["level"], "trash_talk")
+        self.restart()
+        self.assertEqual(self.c.get("/api/v1/settings")[1]["settings"]["volume"], 55)
+
+    # ---- players -----------------------------------------------------------------------------------
+
+    def test_players_crud(self):
+        status, r = self.c.post("/api/v1/players", {"name": "Kirill"})
+        self.assertEqual(status, 200, r)
+        pid = r["id"]
+        self.assertEqual(self.c.post("/api/v1/players", {"name": ""})[0], 400)
+        self.assertEqual(self.c.put(f"/api/v1/players/{pid}", {"name": "Kir"})[0], 200)
+        self.assertEqual(self.c.put("/api/v1/players/999", {"name": "X"})[0], 404)
+        self.assertEqual(self.c.get("/api/v1/players")[1]["players"][0]["name"], "Kir")
+        self.assertEqual(self.c.delete(f"/api/v1/players/{pid}")[0], 200)
+        self.assertEqual(self.c.get("/api/v1/players")[1]["players"], [])
+
+    # ---- Garmin ----------------------------------------------------------------------------------------
+
+    def test_garmin_team_and_totals_payloads(self):
+        self.assertEqual(self.c.get("/garmin-score?team=A")[0], 200)
+        self.assertEqual(self.c.post("/garmin-score", {"team": "away"})[0], 200)
+        self.assertEqual(self.c.post("/garmin-score", raw=b"team=home", ctype="application/x-www-form-urlencoded")[0], 200)
+        _, s = self.c.get("/api/v1/status")
+        self.assertEqual(s["status"]["score"], {"A": 2, "B": 1})
+        # Totals mode: one point ahead -> point; same -> no change; behind by one -> undo.
+        self.assertEqual(self.c.post("/garmin-score", {"home": 2, "away": 2})[0], 200)  # B +1
+        self.assertEqual(self.c.post("/garmin-score", {"home": 2, "away": 2}), (200, {"ok": True, "changed": False}))
+        self.assertEqual(self.c.post("/garmin-score", {"home": 2, "away": 1})[0], 200)  # undo
+        self.assertEqual(self.c.get("/api/v1/status")[1]["status"]["score"], {"A": 2, "B": 1})
+        self.assertEqual(self.c.post("/garmin-score", {"home": 9, "away": 1})[0], 409)
+        self.assertEqual(self.c.post("/garmin-score", {"foo": 1})[0], 400)
+        self.assertEqual(self.c.post("/garmin-score", {"team": "C"})[0], 400)
+
+    def test_garmin_mapping_is_configurable(self):
+        status, r = self.c.put("/api/v1/garmin", {"team_field": "side", "home_team": "B"})
+        self.assertEqual(status, 200, r)
+        self.assertEqual(self.c.post("/garmin-score", {"side": "home"})[0], 200)
+        self.assertEqual(self.c.get("/api/v1/status")[1]["status"]["score"], {"A": 0, "B": 1})
+        self.assertEqual(self.c.put("/api/v1/garmin", {"home_team": "C"})[0], 400)
+
+    # ---- live events --------------------------------------------------------------------------------------
+
+    def test_event_stream_sends_status(self):
+        with urllib.request.urlopen(self.base + "/api/v1/events", timeout=10) as r:
+            self.assertTrue(r.headers["Content-Type"].startswith("text/event-stream"))
+            line = r.readline().decode()
+            self.assertTrue(line.startswith("data: "), line)
+            self.assertIn("score", json.loads(line[6:])["status"])
+
+
+class WebUiBudgetTest(unittest.TestCase):
+    """CLAUDE.md: the admin SPA must stay under 50 KB gzipped (LittleFS)."""
+
+    def test_gzipped_size_under_50kb(self):
+        total = sum(len(gzip.compress(p.read_bytes(), 9)) for p in WEB_UI.glob("*") if p.is_file())
+        print(f"\n[ web_ui   ] {total / 1024:.1f} KB gzipped", file=sys.stderr)
+        self.assertLess(total, 50 * 1024)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_javascript_syntax(self):
+        subprocess.run(["node", "--check", str(WEB_UI / "app.js")], check=True)
+
+    def test_no_external_resources(self):
+        html = (WEB_UI / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("http://", html)
+        self.assertNotIn("https://", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

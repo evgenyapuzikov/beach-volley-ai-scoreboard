@@ -13,6 +13,9 @@ Endpoints:
     POST /api/cmd          JSON command forwarded to beachref_sim (see sim/session.hpp)
     GET  /api/frame        latest frame + status
     GET  /api/stream       Server-Sent Events: a frame whenever the picture or status changes
+    /admin/                the admin SPA (web_ui/), as served by the device at /
+    /api/v1/...            admin REST API mock (admin_api.py, docs/rest_api.md)
+    /garmin-score          Garmin watch webhook
 """
 
 from __future__ import annotations
@@ -28,6 +31,8 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from admin_api import AdminApi
 
 ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
@@ -60,6 +65,8 @@ class Sim:
             bufsize=1,
         )
         self._lock = threading.Lock()
+        # Called as fn(request, response) after every call, outside the lock.
+        self.listeners: list = []
 
     def call(self, request: dict) -> dict:
         line = json.dumps(request, ensure_ascii=False)
@@ -72,7 +79,10 @@ class Sim:
             reply = self._proc.stdout.readline()
         if not reply:
             raise RuntimeError("beachref_sim closed its output")
-        return json.loads(reply)
+        resp = json.loads(reply)
+        for fn in self.listeners:
+            fn(request, resp)
+        return resp
 
     def close(self) -> None:
         try:
@@ -83,6 +93,10 @@ class Sim:
             self._proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
             self._proc.kill()
+            self._proc.wait()
+        for pipe in (self._proc.stdin, self._proc.stdout):
+            if pipe:
+                pipe.close()
 
 
 def find_sim(explicit: str | None) -> str:
@@ -99,7 +113,7 @@ def find_sim(explicit: str | None) -> str:
     sys.exit("beachref_sim not found: build it (cmake --build build) or pass --sim PATH")
 
 
-def make_handler(sim: Sim):
+def make_handler(sim: Sim, admin: AdminApi):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BeachRefSim/1.0"
 
@@ -116,7 +130,53 @@ def make_handler(sim: Sim):
             self.end_headers()
             self.wfile.write(body)
 
+        def _admin(self, method: str) -> bool:
+            path = self.path.split("?", 1)[0]
+            if not (path.startswith("/api/v1/") or path.startswith("/admin") or path == "/garmin-score"):
+                return False
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                self._send_json({"ok": False, "error": "body too large"}, 413)
+                return True
+            body = self.rfile.read(length) if length else b""
+            result = admin.handle(method, self.path, self.headers, body)
+            if result[0] == "stream":
+                self._sse(result[1])
+                return True
+            status, extra, payload, ctype = result
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in extra:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(payload)
+            return True
+
+        def _sse(self, gen):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                for chunk in gen:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, RuntimeError):
+                pass
+
+        def do_PUT(self):
+            if not self._admin("PUT"):
+                self.send_error(HTTPStatus.NOT_FOUND)
+
+        def do_DELETE(self):
+            if not self._admin("DELETE"):
+                self.send_error(HTTPStatus.NOT_FOUND)
+
         def do_GET(self):
+            if self._admin("GET"):
+                return
             path = self.path.split("?", 1)[0]
             if path in STATIC_FILES:
                 name, ctype = STATIC_FILES[path]
@@ -135,6 +195,8 @@ def make_handler(sim: Sim):
                 self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self):
+            if self._admin("POST"):
+                return
             if self.path != "/api/cmd":
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -177,9 +239,11 @@ def make_handler(sim: Sim):
     return Handler
 
 
-def serve(sim_exe: str, host: str, port: int) -> tuple[ThreadingHTTPServer, Sim]:
+def serve(sim_exe: str, host: str, port: int, state_path: str | None = None,
+          pin: str | None = None) -> tuple[ThreadingHTTPServer, Sim]:
     sim = Sim(sim_exe)
-    httpd = ThreadingHTTPServer((host, port), make_handler(sim))
+    admin = AdminApi(sim, Path(state_path) if state_path else None, pin)
+    httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin))
     httpd.daemon_threads = True
     return httpd, sim
 
@@ -189,10 +253,14 @@ def main() -> None:
     ap.add_argument("--sim", help="path to beachref_sim (default: search build/ or $BEACHREF_SIM)")
     ap.add_argument("--host", default="127.0.0.1", help="bind address (default: localhost only)")
     ap.add_argument("--port", type=int, default=8064)
+    ap.add_argument("--state", default=str(ROOT / ".mock_state.json"),
+                    help="admin settings/history/players file (git-ignored; never holds secrets)")
+    ap.add_argument("--pin", help="set this admin PIN at startup if none is set yet (dev convenience)")
     args = ap.parse_args()
 
-    httpd, sim = serve(find_sim(args.sim), args.host, args.port)
-    print(f"BeachRef simulator on http://{args.host}:{httpd.server_address[1]}  (Ctrl+C to stop)")
+    httpd, sim = serve(find_sim(args.sim), args.host, args.port, args.state, args.pin)
+    base = f"http://{args.host}:{httpd.server_address[1]}"
+    print(f"BeachRef simulator on {base}  ·  admin UI {base}/admin/  (Ctrl+C to stop)")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,344 @@
+// SPDX-License-Identifier: MIT
+// BeachRef admin SPA. Talks to /api/v1 (docs/rest_api.md): the ESP32 serves
+// it at /, the simulator mock at /admin/. No dependencies.
+"use strict";
+
+const API = "/api/v1";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let reason = "normal";
+let teamsKey = "";
+
+// ---- API with PIN handling ----------------------------------------------------------
+async function api(method, path, body, retried) {
+  const opt = { method, credentials: "same-origin", headers: {} };
+  if (body !== undefined) {
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(API + path, opt);
+  } catch (e) {
+    toast("Board unreachable");
+    throw e;
+  }
+  const data = await res.json().catch(() => ({ ok: false, error: res.statusText }));
+  if (res.status === 401 && !retried && (await login())) return api(method, path, body, true);
+  if (!data.ok) {
+    if (res.status !== 401) toast(data.error || "Failed");
+    const err = new Error(data.error);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+const tryApi = (...a) => api(...a).catch(() => null);
+
+function login() {
+  const dlg = $("login");
+  $("loginPin").value = "";
+  $("loginErr").textContent = "";
+  dlg.showModal();
+  return new Promise((resolve) => {
+    $("loginForm").onsubmit = async (e) => {
+      if (e.submitter && e.submitter.value === "cancel") return resolve(false);
+      e.preventDefault();
+      const res = await fetch(API + "/auth/login", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: $("loginPin").value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        dlg.close();
+        resolve(true);
+      } else {
+        $("loginErr").textContent = data.error || "Wrong PIN";
+        $("loginPin").select();
+      }
+    };
+    dlg.onclose = () => resolve(false);
+  });
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 3000);
+}
+
+// ---- Tabs -------------------------------------------------------------------------------
+const loaders = { players: loadPlayers, history: loadHistory, settings: loadSettings };
+function showTab(name, section) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  if (loaders[name]) loaders[name]();
+  if (section) {
+    const s = $("sec-" + section);
+    s.open = true;
+    s.scrollIntoView({ behavior: "smooth" });
+  }
+}
+
+// ---- Score --------------------------------------------------------------------------------
+function showStatus(s) {
+  $("ptsA").textContent = s.score.A;
+  $("ptsB").textContent = s.score.B;
+  const multi = s.sets_won.A + s.sets_won.B > 0 || s.set_number > 1;
+  $("setsA").textContent = multi ? `sets ${s.sets_won.A}` : "";
+  $("setsB").textContent = multi ? `sets ${s.sets_won.B}` : "";
+  $("setNo").textContent = `Set ${s.set_number}`;
+  $("clockInfo").textContent = s.winner ? "final" : `switch in ${s.points_until_side_switch}`;
+  const team = s.teams[s.serving.team];
+  $("serving").textContent = s.winner
+    ? `${s.teams[s.winner]} win the match`
+    : `Serving: ${s.serving.player ? s.serving.player + " (" + team + ")" : team}`;
+  const key = s.teams.A + "|" + s.teams.B;
+  if (key !== teamsKey) {
+    teamsKey = key;
+    for (const t of ["A", "B"]) {
+      $("name" + t).textContent = s.teams[t];
+      $("btn" + t).textContent = s.teams[t];
+    }
+    tryApi("GET", "/match").then((r) => {
+      if (!r) return;
+      document.documentElement.style.setProperty("--a", r.match.teams.A.color);
+      document.documentElement.style.setProperty("--b", r.match.teams.B.color);
+    });
+  }
+}
+
+function connect() {
+  const es = new EventSource(API + "/events");
+  es.onopen = () => $("live").classList.add("on");
+  es.onerror = () => $("live").classList.remove("on");
+  es.onmessage = (ev) => showStatus(JSON.parse(ev.data).status);
+}
+
+const act = (path, body) => tryApi("POST", "/match/" + path, body || {});
+
+function splitNames(v) {
+  return String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+// ---- Players & history ----------------------------------------------------------------------
+async function loadPlayers() {
+  const r = await tryApi("GET", "/players");
+  if (!r) return;
+  const ul = $("players");
+  ul.innerHTML = r.players.length ? "" : '<li class="empty">No players yet</li>';
+  $("playerNames").innerHTML = "";
+  for (const p of r.players) {
+    const li = document.createElement("li");
+    li.innerHTML = `<div><b>${esc(p.name)}</b><div class="meta">${p.matches_played} played · ${p.matches_won} won</div></div>
+      <div><button data-act="rename">Rename</button> <button class="danger" data-act="delete">Delete</button></div>`;
+    li.querySelector('[data-act="rename"]').onclick = async () => {
+      const name = prompt("New name", p.name);
+      if (name && (await tryApi("PUT", "/players/" + p.id, { name }))) loadPlayers();
+    };
+    li.querySelector('[data-act="delete"]').onclick = async () => {
+      if (confirm(`Delete ${p.name}?`) && (await tryApi("DELETE", "/players/" + p.id))) loadPlayers();
+    };
+    ul.append(li);
+    const opt = document.createElement("option");
+    opt.value = p.name;
+    $("playerNames").append(opt);
+  }
+}
+
+function fmtDuration(ms) {
+  const m = Math.round(ms / 60000);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}
+
+async function loadHistory() {
+  const r = await tryApi("GET", "/history");
+  if (!r) return;
+  const ul = $("history");
+  ul.innerHTML = r.history.length ? "" : '<li class="empty">No finished matches yet</li>';
+  for (const m of r.history) {
+    const sets = m.sets.map((s) => `${s.score.A}-${s.score.B}`).join(", ");
+    const when = m.finished_at ? new Date(m.finished_at * 1000).toLocaleString() : "";
+    const li = document.createElement("li");
+    li.innerHTML = `<div><b>${esc(m.teams[m.winner].name)}</b> beat ${esc(m.teams[m.winner === "A" ? "B" : "A"].name)}
+      <div class="meta">${esc(sets)} · ${fmtDuration(m.duration_ms)} · ${esc(when)}</div></div>`;
+    ul.append(li);
+  }
+}
+
+// ---- Settings ---------------------------------------------------------------------------------
+function fillSelect(sel, values, labels) {
+  sel.innerHTML = values.map((v) => `<option value="${esc(v)}">${esc((labels && labels[v]) || v)}</option>`).join("");
+}
+
+function bindRange(form, name, out, fmt) {
+  const input = form.elements[name];
+  const show = () => { $(out).textContent = fmt(input.value); };
+  input.oninput = show;
+  show();
+}
+
+async function loadSettings() {
+  const auth = await tryApi("GET", "/auth");
+  if (auth) $("curPinRow").hidden = !auth.pin_set;
+  const opts = await tryApi("GET", "/options");
+  const r = await tryApi("GET", "/settings");
+  if (!opts || !r) return;
+  const f = $("settingsForm");
+  fillSelect(f.elements.persona, opts.personas);
+  for (const [k, v] of Object.entries(r.settings)) if (f.elements[k]) f.elements[k].value = v;
+  bindRange(f, "speech_rate", "rateOut", (v) => `${Number(v).toFixed(1)}×`);
+  bindRange(f, "volume", "volOut", (v) => `${v}%`);
+  bindRange(f, "brightness_day", "dayOut", (v) => `${v}%`);
+  bindRange(f, "brightness_sunset", "sunOut", (v) => `${v}%`);
+
+  const llm = await tryApi("GET", "/llm");
+  if (llm) {
+    const lf = $("llmForm");
+    fillSelect(lf.elements.provider, opts.providers, { gemini: "Google Gemini", openai: "OpenAI", groq: "Groq" });
+    lf.elements.provider.value = llm.provider;
+    lf.elements.model.value = llm.model;
+    lf.elements.api_key.value = "";
+    lf.elements.api_key.placeholder = llm.api_key_set ? "•••••••• (set — type to replace)" : "not set";
+  }
+  loadWifi();
+  const g = await tryApi("GET", "/garmin");
+  if (g) for (const [k, v] of Object.entries(g.garmin)) $("garminForm").elements[k].value = v;
+  $("garminUrl").textContent = location.origin + "/garmin-score";
+}
+
+async function loadWifi() {
+  const w = await tryApi("GET", "/wifi");
+  if (!w) return;
+  $("wifiStatus").textContent = w.status.connected_ssid
+    ? `Connected to ${w.status.connected_ssid} · ${w.status.ip} · ${w.status.hostname}`
+    : `Access point mode · ${w.status.ip}`;
+  const ul = $("wifiSaved");
+  ul.innerHTML = w.networks.length ? "" : '<li class="empty">No saved networks</li>';
+  for (const n of w.networks) {
+    const li = document.createElement("li");
+    li.innerHTML = `<div><b>${esc(n.ssid)}</b><div class="meta">priority ${n.priority} · ${n.has_password ? "password saved" : "open"}</div></div>
+      <button class="danger">Forget</button>`;
+    li.querySelector("button").onclick = async () => {
+      if (await tryApi("DELETE", "/wifi/networks/" + encodeURIComponent(n.ssid))) loadWifi();
+    };
+    ul.append(li);
+  }
+}
+
+// ---- Wiring -------------------------------------------------------------------------------------
+function wire() {
+  document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+  document.querySelectorAll("[data-goto]").forEach((b) => { b.onclick = () => showTab(b.dataset.goto, b.dataset.section); });
+
+  $("pointA").onclick = () => act("point", { team: "A", reason });
+  $("pointB").onclick = () => act("point", { team: "B", reason });
+  document.querySelectorAll("#reasons button").forEach((b) => {
+    b.onclick = () => {
+      reason = b.dataset.reason;
+      document.querySelectorAll("#reasons button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    };
+  });
+  $("undo").onclick = () => act("undo");
+  $("swap").onclick = () => act("swap");
+  $("reset").onclick = () => { if (confirm("Reset the match to 0-0?")) act("reset"); };
+  $("textForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const text = $("boardText").value.trim();
+    if (text && (await act("text", { text }))) $("boardText").value = "";
+  };
+  $("matchForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const body = {
+      team_a_name: f.get("team_a_name"), team_a_players: splitNames(f.get("team_a_players")),
+      team_b_name: f.get("team_b_name"), team_b_players: splitNames(f.get("team_b_players")),
+      win_points: +f.get("win_points"), best_of_sets: +f.get("best_of_sets"),
+      point_cap: +f.get("point_cap"), deciding_set_point_cap: +f.get("deciding_set_point_cap"),
+      first_server_team: f.get("first_server_team"),
+      win_by_two: f.get("win_by_two") === "on", auto_swap_sides: f.get("auto_swap_sides") === "on",
+    };
+    if (await act("start", body)) {
+      e.target.closest("details").open = false;
+      toast("Match started");
+    }
+  };
+
+  $("playerForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $("playerName").value.trim();
+    if (name && (await tryApi("POST", "/players", { name }))) {
+      $("playerName").value = "";
+      loadPlayers();
+    }
+  };
+  $("clearHistory").onclick = async () => {
+    if (confirm("Delete all match history?") && (await tryApi("DELETE", "/history"))) loadHistory();
+  };
+
+  $("settingsForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const body = {
+      persona: f.persona.value, commentary: f.commentary.value, speech_rate: +f.speech_rate.value,
+      volume: +f.volume.value, brightness_day: +f.brightness_day.value,
+      brightness_sunset: +f.brightness_sunset.value, brightness_mode: f.brightness_mode.value,
+    };
+    if (await tryApi("PUT", "/settings", body)) toast("Saved");
+  };
+  $("llmForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const body = { provider: f.provider.value, model: f.model.value };
+    if (f.api_key.value) body.api_key = f.api_key.value;
+    if (await tryApi("PUT", "/llm", body)) { toast("Saved"); loadSettings(); }
+  };
+  $("clearKey").onclick = async () => {
+    if (confirm("Remove the API key?") && (await tryApi("PUT", "/llm", { api_key: "" }))) loadSettings();
+  };
+  $("wifiForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const ok = await tryApi("POST", "/wifi/networks", { ssid: f.ssid.value, password: f.password.value, priority: +f.priority.value });
+    if (ok) { e.target.reset(); toast("Network saved"); loadWifi(); }
+  };
+  $("scan").onclick = async () => {
+    const r = await tryApi("GET", "/wifi/scan");
+    if (!r) return;
+    $("wifiScan").innerHTML = r.networks.map((n) => `<option value="${esc(n.ssid)}">${n.rssi} dBm${n.secure ? "" : " · open"}</option>`).join("");
+    toast(`${r.networks.length} networks found`);
+  };
+  $("garminForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target));
+    if (await tryApi("PUT", "/garmin", body)) toast("Saved");
+  };
+  $("pinForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const body = { pin: f.pin.value };
+    if (!$("curPinRow").hidden) body.current_pin = f.current_pin.value;
+    if (await tryApi("PUT", "/auth/pin", body)) {
+      e.target.reset();
+      toast("PIN saved");
+      checkPin();
+      loadSettings();
+    }
+  };
+  $("logout").onclick = async () => { if (await tryApi("POST", "/auth/logout")) toast("Logged out"); };
+}
+
+async function checkPin() {
+  const a = await tryApi("GET", "/auth");
+  if (a) $("pinNotice").hidden = a.pin_set;
+}
+
+wire();
+connect();
+checkPin();
+// Deep links: /admin/#settings, #players, #history.
+const start = location.hash.slice(1);
+if ($("tab-" + start)) showTab(start);

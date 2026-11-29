@@ -179,6 +179,40 @@ TEST(SimSession, CommentaryLevel) {
   EXPECT_TRUE(contains(call(s, R"({"cmd":"set_commentary","level":"loud"})"), R"("ok":false)"));
 }
 
+TEST(SimSession, PlayerRegistryCommands) {
+  Session s;
+  const std::string add = call(s, R"({"cmd":"player_add","name":"Kirill"})");
+  EXPECT_TRUE(contains(add, R"("id":1)")) << add;
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"player_add","name":" kirill "})"), R"("id":1)"));
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"player_add","name":"Olga"})")));
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"player_rename","id":2,"name":"Olya"})")));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"player_rename","id":9,"name":"X"})"), "not_found"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"player_add","name":""})"), "invalid_argument"));
+  const std::string list = call(s, R"({"cmd":"players"})");
+  EXPECT_TRUE(contains(list, R"("name":"Olya")")) << list;
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"player_remove","id":1})")));
+  EXPECT_EQ(s.players().size(), 1u);
+
+  Session t;  // restore from the persisted form
+  const std::string saved = s.players().to_json();
+  std::string escaped;
+  for (char c : saved) escaped += c == '"' ? std::string("\\\"") : std::string(1, c);
+  EXPECT_TRUE(ok(call(t, R"({"cmd":"players_load","json":")" + escaped + R"("})")));
+  EXPECT_EQ(t.players().to_json(), saved);
+  EXPECT_TRUE(contains(call(t, R"({"cmd":"players_load","json":"{}"})"), R"("ok":false)"));
+  EXPECT_EQ(t.players().size(), 1u);  // failed load keeps the list
+}
+
+TEST(SimSession, FinishedMatchIsRecordedInRegistry) {
+  Session s;
+  call(s, R"({"cmd":"start_match","team_a_players":["Kirill","Max"],"team_b_players":["Olga"]})");
+  for (int i = 0; i < 21; ++i) call(s, R"({"cmd":"add_point","team":"A"})");
+  ASSERT_EQ(s.players().size(), 3u);
+  EXPECT_EQ(s.players().find("Kirill")->matches_won, 1u);
+  EXPECT_EQ(s.players().find("Olga")->matches_played, 1u);
+  EXPECT_EQ(s.players().find("Olga")->matches_won, 0u);
+}
+
 TEST(SimSession, Quit) {
   Session s;
   EXPECT_FALSE(s.quit_requested());

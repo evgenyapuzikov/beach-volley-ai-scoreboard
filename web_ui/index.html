@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b6bcb">
+<title>BeachRef Admin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <h1>BeachRef</h1>
+  <span id="live" class="live" title="Live connection">●</span>
+</header>
+
+<div id="pinNotice" class="notice" hidden>
+  No admin PIN yet: anyone on this network can change settings.
+  <button data-goto="settings" data-section="security">Set a PIN</button>
+</div>
+
+<main>
+  <!-- SCORE -->
+  <section id="tab-score" class="tab active" aria-label="Score">
+    <div class="board" aria-live="polite">
+      <div class="team" id="boardA"><span class="name" id="nameA">Team 1</span><span class="pts" id="ptsA">0</span><span class="sets" id="setsA"></span></div>
+      <div class="mid"><span id="setNo">Set 1</span><span id="clockInfo"></span></div>
+      <div class="team" id="boardB"><span class="name" id="nameB">Team 2</span><span class="pts" id="ptsB">0</span><span class="sets" id="setsB"></span></div>
+    </div>
+    <p class="serving" id="serving">—</p>
+
+    <div class="plus">
+      <button class="big" id="pointA">+1 <span id="btnA">Team 1</span></button>
+      <button class="big" id="pointB">+1 <span id="btnB">Team 2</span></button>
+    </div>
+    <div class="chips" role="radiogroup" aria-label="How the point was won" id="reasons">
+      <button role="radio" aria-checked="true" data-reason="normal">normal</button>
+      <button role="radio" aria-checked="false" data-reason="ace">ace</button>
+      <button role="radio" aria-checked="false" data-reason="block">block</button>
+      <button role="radio" aria-checked="false" data-reason="out">out</button>
+      <button role="radio" aria-checked="false" data-reason="net">net</button>
+    </div>
+    <div class="row">
+      <button id="undo">Undo</button>
+      <button id="swap">Swap sides</button>
+      <button id="reset" class="danger">Reset</button>
+    </div>
+
+    <form id="textForm" class="row">
+      <input id="boardText" maxlength="50" placeholder="Message on the board" aria-label="Message on the board">
+      <button>Show</button>
+    </form>
+
+    <details class="card">
+      <summary>New match</summary>
+      <form id="matchForm" class="form">
+        <label>Team A <input name="team_a_name" value="Team 1" maxlength="24"></label>
+        <label>Players A <input name="team_a_players" list="playerNames" placeholder="Anna, Alex"></label>
+        <label>Team B <input name="team_b_name" value="Team 2" maxlength="24"></label>
+        <label>Players B <input name="team_b_players" list="playerNames" placeholder="Boris, Bea"></label>
+        <div class="grid">
+          <label>Points <input name="win_points" type="number" min="1" max="255" value="21"></label>
+          <label>Best of <select name="best_of_sets"><option>1</option><option>3</option><option>5</option></select></label>
+          <label>Cap (0 = none) <input name="point_cap" type="number" min="0" max="255" value="0"></label>
+          <label>Decider cap <input name="deciding_set_point_cap" type="number" min="0" max="255" value="0"></label>
+          <label>First serve <select name="first_server_team"><option value="A">Team A</option><option value="B">Team B</option></select></label>
+        </div>
+        <label class="check"><input type="checkbox" name="win_by_two" checked> Win by two</label>
+        <label class="check"><input type="checkbox" name="auto_swap_sides" checked> Swap board at side switches</label>
+        <button class="primary">Start match</button>
+      </form>
+      <datalist id="playerNames"></datalist>
+    </details>
+  </section>
+
+  <!-- PLAYERS -->
+  <section id="tab-players" class="tab" aria-label="Players">
+    <form id="playerForm" class="row">
+      <input id="playerName" maxlength="32" placeholder="Add a player" aria-label="Player name">
+      <button>Add</button>
+    </form>
+    <ul id="players" class="list"></ul>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="tab-history" class="tab" aria-label="History">
+    <ul id="history" class="list"></ul>
+    <button id="clearHistory" class="danger">Clear history</button>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="tab" aria-label="Settings">
+    <details class="card" id="sec-voice" open>
+      <summary>Voice &amp; display</summary>
+      <form id="settingsForm" class="form">
+        <label>Referee persona <select name="persona"></select></label>
+        <label>Commentary
+          <select name="commentary"><option value="silent">Silent</option><option value="helpful">Helpful</option><option value="trash_talk">Trash talk</option></select>
+        </label>
+        <label>Speech speed <output id="rateOut"></output><input name="speech_rate" type="range" min="0.5" max="2" step="0.1"></label>
+        <label>Volume <output id="volOut"></output><input name="volume" type="range" min="0" max="100"></label>
+        <label>Brightness: daylight <output id="dayOut"></output><input name="brightness_day" type="range" min="5" max="100"></label>
+        <label>Brightness: sunset <output id="sunOut"></output><input name="brightness_sunset" type="range" min="5" max="100"></label>
+        <label>Brightness mode <select name="brightness_mode"><option value="day">Daylight</option><option value="sunset">Sunset</option></select></label>
+        <button class="primary">Save</button>
+      </form>
+    </details>
+
+    <details class="card" id="sec-ai">
+      <summary>AI referee</summary>
+      <form id="llmForm" class="form">
+        <label>Provider <select name="provider"></select></label>
+        <label>Model <input name="model" maxlength="64"></label>
+        <label>API key <input name="api_key" type="password" autocomplete="off" placeholder="not set"></label>
+        <p class="hint">The key is write-only: it is never shown again.</p>
+        <div class="row"><button class="primary">Save</button><button type="button" id="clearKey" class="danger">Remove key</button></div>
+      </form>
+    </details>
+
+    <details class="card" id="sec-wifi">
+      <summary>Wi-Fi</summary>
+      <p id="wifiStatus" class="hint"></p>
+      <ul id="wifiSaved" class="list"></ul>
+      <form id="wifiForm" class="form">
+        <label>Network <input name="ssid" maxlength="32" list="wifiScan" required></label>
+        <label>Password <input name="password" type="password" autocomplete="off" placeholder="empty for an open network"></label>
+        <label>Priority <input name="priority" type="number" min="0" max="9" value="0"></label>
+        <div class="row"><button class="primary">Save network</button><button type="button" id="scan">Scan</button></div>
+      </form>
+      <datalist id="wifiScan"></datalist>
+    </details>
+
+    <details class="card" id="sec-garmin">
+      <summary>Garmin watch</summary>
+      <form id="garminForm" class="form">
+        <p class="hint">Webhook: <code id="garminUrl"></code></p>
+        <label>Team field <input name="team_field" maxlength="32"></label>
+        <label>Home total field <input name="home_field" maxlength="32"></label>
+        <label>Away total field <input name="away_field" maxlength="32"></label>
+        <label>Watch "home" is <select name="home_team"><option value="A">Team A</option><option value="B">Team B</option></select></label>
+        <button class="primary">Save</button>
+      </form>
+    </details>
+
+    <details class="card" id="sec-security">
+      <summary>Security</summary>
+      <form id="pinForm" class="form">
+        <label id="curPinRow">Current PIN <input name="current_pin" type="password" inputmode="numeric" autocomplete="off"></label>
+        <label>New PIN (4-8 digits) <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required></label>
+        <button class="primary">Save PIN</button>
+      </form>
+      <button id="logout">Log out</button>
+    </details>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <button data-tab="score" class="active">Score</button>
+  <button data-tab="players">Players</button>
+  <button data-tab="history">History</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+
+<dialog id="login">
+  <form method="dialog" id="loginForm">
+    <h2>Admin PIN</h2>
+    <input id="loginPin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" required>
+    <p id="loginErr" class="err" role="alert"></p>
+    <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Unlock</button></div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
