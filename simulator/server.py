@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -55,9 +56,9 @@ STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change
 class Sim:
     """Thread-safe line-protocol client for the beachref_sim child process."""
 
-    def __init__(self, exe: str):
+    def __init__(self, exe: str | list[str]):
         self._proc = subprocess.Popen(
-            [exe],
+            [exe] if isinstance(exe, str) else exe,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -89,14 +90,21 @@ class Sim:
             self.call({"cmd": "quit"})
         except Exception:  # already gone
             pass
-        try:
-            self._proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            self._proc.kill()
-            self._proc.wait()
-        for pipe in (self._proc.stdin, self._proc.stdout):
-            if pipe:
-                pipe.close()
+        # Hold the lock so no other thread (e.g. an SSE stream) writes while the
+        # process exits; a write that raced the quit may still sit in the pipe
+        # buffer, so closing a dead pipe can raise — that's harmless here.
+        with self._lock:
+            try:
+                self._proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+                self._proc.wait()
+            for pipe in (self._proc.stdin, self._proc.stdout):
+                if pipe:
+                    try:
+                        pipe.close()
+                    except (OSError, ValueError):
+                        pass
 
 
 def find_sim(explicit: str | None) -> str:
@@ -239,7 +247,7 @@ def make_handler(sim: Sim, admin: AdminApi):
     return Handler
 
 
-def serve(sim_exe: str, host: str, port: int, state_path: str | None = None,
+def serve(sim_exe: str | list[str], host: str, port: int, state_path: str | None = None,
           pin: str | None = None) -> tuple[ThreadingHTTPServer, Sim]:
     sim = Sim(sim_exe)
     admin = AdminApi(sim, Path(state_path) if state_path else None, pin)
@@ -251,16 +259,23 @@ def serve(sim_exe: str, host: str, port: int, state_path: str | None = None,
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sim", help="path to beachref_sim (default: search build/ or $BEACHREF_SIM)")
-    ap.add_argument("--host", default="127.0.0.1", help="bind address (default: localhost only)")
+    ap.add_argument("--sim-cmd", help='command line that starts beachref_sim, e.g. on Windows with the '
+                    'binary built in WSL: "wsl -d Ubuntu -- /home/me/build/simulator/beachref_sim"')
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="bind address (default: this computer only; 0.0.0.0 = reachable on your network)")
     ap.add_argument("--port", type=int, default=8064)
     ap.add_argument("--state", default=str(ROOT / ".mock_state.json"),
                     help="admin settings/history/players file (git-ignored; never holds secrets)")
     ap.add_argument("--pin", help="set this admin PIN at startup if none is set yet (dev convenience)")
     args = ap.parse_args()
 
-    httpd, sim = serve(find_sim(args.sim), args.host, args.port, args.state, args.pin)
-    base = f"http://{args.host}:{httpd.server_address[1]}"
-    print(f"BeachRef simulator on {base}  ·  admin UI {base}/admin/  (Ctrl+C to stop)")
+    sim = shlex.split(args.sim_cmd, posix=os.name != "nt") if args.sim_cmd else find_sim(args.sim)
+    httpd, sim = serve(sim, args.host, args.port, args.state, args.pin)
+    port = httpd.server_address[1]
+    print(f"BeachRef simulator on http://127.0.0.1:{port}/  - admin UI http://127.0.0.1:{port}/admin/")
+    if args.host == "0.0.0.0":
+        print("Reachable on your network as http://<this computer's IP>:%d/ - set an admin PIN!" % port)
+    print("Ctrl+C to stop")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,3 @@
+# Desktop voice harness (not needed for CI or the simulator itself).
+google-genai>=2.0,<3
+sounddevice>=0.4

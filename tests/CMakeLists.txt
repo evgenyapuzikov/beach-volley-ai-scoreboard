@@ -72,6 +72,13 @@ if(BEACHREF_BUILD_SIMULATOR)
     set_tests_properties(simulator_python PROPERTIES
       ENVIRONMENT "BEACHREF_SIM=$<TARGET_FILE:beachref_sim>"
       TIMEOUT 120)
+    # Desktop voice harness with the scripted fake LLM (no network, no SDK).
+    add_test(NAME voice_harness_python
+             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_referee
+             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/simulator/voice/tests)
+    set_tests_properties(voice_harness_python PROPERTIES
+      ENVIRONMENT "BEACHREF_SIM=$<TARGET_FILE:beachref_sim>"
+      TIMEOUT 120)
   else()
     message(STATUS "Python 3 not found: skipping simulator end-to-end tests")
   endif()

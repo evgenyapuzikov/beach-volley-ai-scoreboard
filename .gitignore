@@ -20,6 +20,7 @@ Thumbs.db
 # Secrets — never commit; only *.example.* templates (CLAUDE.md invariant #3)
 .env
 .env.*
+!.env.example
 !*.example.*
 secrets.*
 !secrets.example.*
