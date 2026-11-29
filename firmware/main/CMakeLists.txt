@@ -1,0 +1,7 @@
+idf_component_register(
+  SRCS "main.cpp" "engine_host.cpp"
+  INCLUDE_DIRS "."
+  # esphome/esp-hub75 comes from idf_component.yml (added automatically).
+  REQUIRES match_engine display_ui voice_core esp_timer nvs_flash freertos log heap
+)
+target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)

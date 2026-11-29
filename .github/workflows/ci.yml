@@ -89,5 +89,36 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-  # Phase 4: add an `esp-idf-build` job (espressif/esp-idf-ci-action, target
-  # esp32s3) once firmware/ contains the ESP-IDF project.
+  # The ESP-IDF firmware for the Waveshare ESP32-S3-RGB-Matrix (compile only:
+  # nothing runs on hardware in CI).
+  firmware-build:
+    name: Firmware build (ESP-IDF v6.1.1, esp32s3)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" > /dev/null
+          cd firmware
+          idf.py set-target esp32s3
+          idf.py build
+      - name: Size report
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          cd firmware
+          idf.py size
+          idf.py size-components | head -40
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: beachref-firmware-esp32s3
+          path: |
+            firmware/build/beachref.bin
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin
+            firmware/build/flasher_args.json
+          if-no-files-found: error

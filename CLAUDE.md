@@ -31,7 +31,7 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
    - Keep the 64×32 LED background **pure black (`#000000`)** and light only digits/indicators to keep powerbank draw around 1.5–2.5 A (5 V / 3 A source; avoids brown-outs, extends battery life, limits heat in the sealed enclosure) while maximizing outdoor contrast.
    - Enforced budget (`tests/display_ui/test_power_budget.cpp`): **estimated panel current** (colour-weighted from 8.2 A at full white) for scoreboard frames over all scores 0-0..30-30 must stay **≤ 1.5 A average and ≤ 2.0 A worst case** (currently ~1.1 A / ~1.55 A). The test switched from a lit-pixel share (≤ 25 % → 26 % / 37 %) because that measure counts dim elements such as the grey clock as fully lit; the lit share is still printed. Re-baseline against measured current once hardware arrives.
 5. **ESP32-S3 Memory Discipline:**
-   - Keep HUB75 DMA framebuffers in **Octal PSRAM** (`-DSPIRAM_DMA_BUFFER`) so internal SRAM remains available for TLS/WebSockets, audio AEC, and wake-word detection.
+   - Keep HUB75 DMA framebuffers in **Octal PSRAM** (`CONFIG_HUB75_EXTERNAL_FRAMEBUFFERS` with octal PSRAM at 80 MHz, see `firmware/sdkconfig.defaults`) so internal SRAM remains available for TLS/WebSockets, audio AEC, and wake-word detection.
 
 ---
 
@@ -54,7 +54,7 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
 - **Outdoor Visibility:** **>4,500 nits** white balance, IP65 silicone-potted waterproof front face with raised plastic sun louvers.
 - **CRITICAL — Scan Mode:** **1/8 scan constant current** (1,920 Hz refresh rate).
   - Standard indoor 1/16-scan HUB75 code will scramble rows.
-  - Firmware MUST use `ESP32-HUB75-MatrixPanel-DMA` with its **1/8-scan (`FourScanPanel` / `VirtualMatrixPanel`) pixel mapper**.
+  - Firmware uses the native ESP-IDF component **`esphome/esp-hub75`** with its **1/8-scan 32 px scan wiring** (`SCAN_1_8_32PX_FULL`, or `SCAN_1_8_32PX_INTERLEAVED`; selectable in menuconfig). It replaced the Arduino-style `ESP32-HUB75-MatrixPanel-DMA` in Phase 4 (see `docs/firmware.md`).
 - **Power Characteristics (5V DC):**
   - Rated 300 W/m² avg / 800 W/m² max → for one `0.0512 m²` panel: **~15.4 W (3.1 A)** avg video, **~41 W (8.2 A)** full-white max, **~7.5–12.5 W (1.5–2.5 A)** typical scoreboard digits on black.
   - Operating temp: −30 °C to +65 °C.
@@ -161,7 +161,7 @@ Must implement complete, deterministic beach volleyball logic:
 1. **Phase 1 — Core Engine & CI:** Implement `firmware/components/match_engine/` (pure C++17), comprehensive unit tests in `tests/`, and `.github/workflows/ci.yml` running native tests on every push/PR.
 2. **Phase 2 — Display UI & 64×32 Simulator:** Implement `ICanvas` and `firmware/components/display_ui/` along with a browser/desktop 64×32 LED simulator in `simulator/`. Include a **1:1 physical scale mode (`320 × 160 mm`)** so fonts and colors can be checked visually from 8 meters away.
 3. **Phase 3 — Mobile Web UI & Desktop Voice Harness:** Build `web_ui/` backed by a local mock HTTP server, plus a desktop harness (using laptop mic/speakers + real LLM API) wired to `match_engine` to tune tool calling, personas, and banter cooldowns.
-4. **Phase 4 — Firmware Skeleton (Compile-Only):** Set up the ESP-IDF project in `firmware/` integrating `match_engine/` and `display_ui/` as components, targeting `esp32s3`, and verify clean builds in GitHub Actions CI.
+4. **Phase 4 — Firmware Skeleton (Compile-Only):** ESP-IDF **v6.1.1** project in `firmware/` targeting `esp32s3`, integrating `match_engine/`, `display_ui/` and `voice_core/` as components, built in GitHub Actions CI (`espressif/idf:v6.1.1`). Staged: 4A skeleton (panel, engine owner, display task), 4B Wi-Fi + REST API + web UI on device, 4C audio/voice after the hardware arrives. Pins: `docs/pinout.md`.
 
 ---
 
@@ -170,7 +170,7 @@ Must implement complete, deterministic beach volleyball logic:
 Use these repositories as architectural and driver references when building the ESP32-S3 firmware layer:
 - **`78/xiaozhi-esp32`** — ESP-IDF voice AI assistant with official `ESP32-S3-RGB-Matrix` board support (ES7210/ES8311 audio, wake word, MCP tool calling, Wi-Fi provisioning).
 - **`mk14ray/RIO-XIAO-ESP32-S3-Gemini-Live-Voice-Assistant`** — Reference for direct ESP32-S3 TLS WebSocket streaming to Gemini Live API without a relay server.
-- **`mrcodetastic/ESP32-HUB75-MatrixPanel-DMA`** — Standard ESP32-S3 HUB75 DMA library (supports PSRAM DMA buffers and 1/8-scan `FourScanPanel` mapping).
+- **`esphome-libs/esp-hub75`** — Native ESP-IDF HUB75 DMA component used by the firmware (ESP32-S3 GDMA, PSRAM frame buffers, 1/8-scan presets). `mrcodetastic/ESP32-HUB75-MatrixPanel-DMA` remains a reference for 1/8-scan mapping details.
 - **`dabalroman/squash-scoreboard-display-esp32`** — Reference for modular ESP32-S3 multi-sport scoreboard state machines and side-switch tracking.
 
 ---
