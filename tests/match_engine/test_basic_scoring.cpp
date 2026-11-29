@@ -17,8 +17,8 @@ TEST(BasicScoring, DefaultEngineStartsAtZeroZero) {
   EXPECT_EQ(e.config().win_points, 21);
   EXPECT_TRUE(e.config().win_by_two);
   EXPECT_EQ(e.config().best_of_sets, 1);
-  EXPECT_EQ(e.config().team_a.name, "Blue");
-  EXPECT_EQ(e.config().team_b.name, "Red");
+  EXPECT_EQ(e.config().team_a.name, "Team 1");
+  EXPECT_EQ(e.config().team_b.name, "Team 2");
   EXPECT_FALSE(e.can_undo());
   EXPECT_TRUE(e.events().empty());
 }

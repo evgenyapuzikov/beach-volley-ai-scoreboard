@@ -41,6 +41,8 @@ enum class Status : uint8_t {
   InvalidState,    // operation not allowed right now (e.g. change server mid-set)
   MatchOver,       // add_point() after the match has been decided
   NothingToUndo,
+  NotFound,          // e.g. unknown player id
+  CapacityExceeded,  // e.g. player registry full
 };
 const char* to_string(Status s);
 
@@ -62,6 +64,12 @@ struct MatchConfig {
   bool win_by_two = true;
   int best_of_sets = 1;           // odd, 1..kMaxSets (1 or 3 in practice)
   int deciding_set_points = 15;   // target of the last set when best_of_sets > 1
+  /// Point cap for regular sets; 0 = no cap. With win_by_two, the first team
+  /// to reach the cap wins the set even with a 1-point lead (e.g. 21 capped
+  /// at 23 -> 23-22 wins). Must be greater than win_points.
+  int point_cap = 0;
+  /// Same for the deciding set (its target is deciding_set_points); 0 = no cap.
+  int deciding_set_point_cap = 0;
   /// Total points between court switches. 0 = auto: 7 for sets played to
   /// >= 21 points, otherwise 5 (FIVB beach rules).
   int side_switch_interval = 0;
@@ -69,8 +77,8 @@ struct MatchConfig {
   /// TTO is flagged when the set total reaches this value, in sets whose target
   /// is >= this value (i.e. 21-point sets, not the 15-point decider).
   int technical_timeout_at = 21;
-  TeamConfig team_a{"Blue", {}, 0x00A0FFu};
-  TeamConfig team_b{"Red", {}, 0xFF2020u};
+  TeamConfig team_a{"Team 1", {}, 0x00A0FFu};  // bright cyan-blue
+  TeamConfig team_b{"Team 2", {}, 0xFF2020u};  // bright red
   Team first_server = Team::A;  // serving team of set 1 (sets then alternate)
 
   const TeamConfig& team(Team t) const { return t == Team::A ? team_a : team_b; }
@@ -91,7 +99,7 @@ struct Milestones {
   bool side_out = false;               // last point changed the serving team
   bool side_switch_due = false;        // teams must switch court sides now
   bool technical_timeout_due = false;  // TTO reached on the last point
-  bool deuce = false;                  // tied at (target-1)+ with win-by-two
+  bool deuce = false;  // tied at (target-1)+ with win-by-two, unless the next point hits the cap
   std::array<bool, 2> set_point{false, false};    // team can win the set next rally
   std::array<bool, 2> match_point{false, false};  // ...and with it the match
   bool set_won = false;

@@ -18,7 +18,7 @@ namespace beachref {
 
 class MatchEngine {
  public:
-  /// Starts with a default match (21 points, 1 set, Blue vs Red, A serves).
+  /// Starts with a default match (21 points, 1 set, Team 1 vs Team 2, A serves).
   MatchEngine();
 
   // ---- Lifecycle ---------------------------------------------------------
@@ -89,6 +89,8 @@ class MatchEngine {
   int sets_to_win() const { return config_.best_of_sets / 2 + 1; }
   bool is_deciding_set(int set_index) const;
   int set_target(int set_index) const;
+  /// Point cap of a set (0 = uncapped).
+  int set_cap(int set_index) const;
   int side_switch_interval(int set_index) const;
   /// Rallies left until the next side switch in the current set.
   int points_until_side_switch() const;

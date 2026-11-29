@@ -23,7 +23,7 @@ TEST(Json, StateIsValidAndComplete) {
   EXPECT_TRUE(contains(j, R"("score":{"A":1,"B":0})"));
   EXPECT_TRUE(contains(j, R"("sets_won":{"A":0,"B":0})"));
   EXPECT_TRUE(contains(j, R"("serving":{"team":"A","player_index":0,"player":"Anna","serve_run":1})"));
-  EXPECT_TRUE(contains(j, R"("name":"Blue")"));
+  EXPECT_TRUE(contains(j, R"("name":"Team 1")"));
   EXPECT_TRUE(contains(j, R"("color":"#00A0FF")"));
   EXPECT_TRUE(contains(j, R"("players":["Anna","Alex"])"));
   EXPECT_TRUE(contains(j, R"("points_until_side_switch":6)"));
@@ -63,7 +63,7 @@ TEST(Json, StatusForQueryTool) {
   e.add_point(Team::B);
   const std::string j = e.status_json();
   ASSERT_TRUE(JsonValidator::valid(j)) << j;
-  EXPECT_TRUE(contains(j, R"("teams":{"A":"Blue","B":"Red"})"));
+  EXPECT_TRUE(contains(j, R"("teams":{"A":"Team 1","B":"Team 2"})"));
   EXPECT_TRUE(contains(j, R"("set_number":1)"));
   EXPECT_TRUE(contains(j, R"("score":{"A":0,"B":1})"));
   EXPECT_TRUE(contains(j, R"("player":"Boris")"));

@@ -39,6 +39,8 @@ const char* to_string(Status s) {
     case Status::InvalidState: return "invalid_state";
     case Status::MatchOver: return "match_over";
     case Status::NothingToUndo: return "nothing_to_undo";
+    case Status::NotFound: return "not_found";
+    case Status::CapacityExceeded: return "capacity_exceeded";
   }
   return "unknown";
 }
@@ -68,6 +70,11 @@ bool MatchEngine::validate_config(const MatchConfig& c, std::string* error) {
     return fail("best_of_sets must be an odd number between 1 and 5");
   if (c.best_of_sets > 1 && (c.deciding_set_points < 1 || c.deciding_set_points > 255))
     return fail("deciding_set_points must be 1..255");
+  if (c.point_cap != 0 && (c.point_cap <= c.win_points || c.point_cap > 255))
+    return fail("point_cap must be 0 (none) or greater than win_points (max 255)");
+  if (c.best_of_sets > 1 && c.deciding_set_point_cap != 0 &&
+      (c.deciding_set_point_cap <= c.deciding_set_points || c.deciding_set_point_cap > 255))
+    return fail("deciding_set_point_cap must be 0 (none) or greater than deciding_set_points (max 255)");
   if (c.side_switch_interval < 0 || c.side_switch_interval > 255)
     return fail("side_switch_interval must be 0 (auto) or 1..255");
   if (c.technical_timeout_at < 1) return fail("technical_timeout_at must be >= 1");
@@ -214,8 +221,10 @@ PointResult MatchEngine::add_point(Team team, PointReason reason, uint64_t now_m
   state_.last_event_ms = now_ms;
 
   const int target = set_target(state_.current_set);
+  const int cap = set_cap(state_.current_set);
   const int lead = static_cast<int>(set.score[w]) - static_cast<int>(set.score[l]);
-  if (set.score[w] >= target && lead >= (config_.win_by_two ? 2 : 1)) {
+  const bool reached_cap = cap > 0 && set.score[w] >= cap;
+  if (set.score[w] >= target && (lead >= (config_.win_by_two ? 2 : 1) || reached_cap)) {
     set.finished = true;
     set.winner = team;
     set.end_ms = now_ms;
@@ -261,13 +270,15 @@ Milestones MatchEngine::compute_milestones(bool side_out, PointReason reason) co
   m.technical_timeout_due = config_.technical_timeout_enabled &&
                             target >= config_.technical_timeout_at &&
                             total == config_.technical_timeout_at;
-  m.deuce = config_.win_by_two && a == b && a >= target - 1;
+  const int cap = set_cap(state_.current_set);
+  // At cap-1 all, the next point decides the set: that's not deuce.
+  m.deuce = config_.win_by_two && a == b && a >= target - 1 && !(cap > 0 && a + 1 >= cap);
 
   const int need_lead = config_.win_by_two ? 2 : 1;
   for (int t = 0; t < 2; ++t) {
     const int mine = set.score[static_cast<size_t>(t)] + 1;
     const int theirs = set.score[static_cast<size_t>(1 - t)];
-    const bool sp = mine >= target && mine - theirs >= need_lead;
+    const bool sp = mine >= target && (mine - theirs >= need_lead || (cap > 0 && mine >= cap));
     m.set_point[static_cast<size_t>(t)] = sp;
     m.match_point[static_cast<size_t>(t)] =
         sp && state_.sets_won[static_cast<size_t>(t)] + 1 >= sets_to_win();
@@ -300,6 +311,10 @@ bool MatchEngine::is_deciding_set(int set_index) const {
 
 int MatchEngine::set_target(int set_index) const {
   return is_deciding_set(set_index) ? config_.deciding_set_points : config_.win_points;
+}
+
+int MatchEngine::set_cap(int set_index) const {
+  return is_deciding_set(set_index) ? config_.deciding_set_point_cap : config_.point_cap;
 }
 
 int MatchEngine::side_switch_interval(int set_index) const {

@@ -9,6 +9,8 @@
 set(MATCH_ENGINE_SOURCES
     src/match_engine.cpp
     src/json.cpp
+    src/json_reader.cpp
+    src/player_registry.cpp
 )
 
 if(ESP_PLATFORM)

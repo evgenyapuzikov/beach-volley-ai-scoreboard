@@ -97,7 +97,9 @@ Must implement complete, deterministic beach volleyball logic:
   - `win_points`: configurable (default `21`; common presets `21`, `15`, `11`, or custom).
   - `win_by_two`: boolean (default `true`).
   - `best_of_sets`: `1` or `3` (deciding set defaults to `15` points when `best_of_sets == 3`).
-  - `teams`: Team A and Team B with customizable names/colors (default `Blue` vs `Red`) and flexible roster sizes (`2v2`, `3v3`, `4v4`, etc.) with player names.
+  - `point_cap` / `deciding_set_point_cap`: optional score cap per set (default `0` = none; must be greater than the set's target). With `win_by_two`, the first team to reach the cap wins the set even with a 1-point lead (e.g. 21 capped at 23 → 23-22 wins).
+  - `teams`: Team A and Team B with customizable names/colors (default `Team 1` vs `Team 2`; internal IDs stay `A`/`B`) and flexible roster sizes (`2v2`, `3v3`, `4v4`, etc.) with player names.
+- **Player Registry:** `PlayerRegistry` keeps the list of known players across matches (stable IDs, ASCII case-insensitive name matching, matches played/won, last played). `record_match()` remembers every rostered name after a match. Persisted by the caller via `to_json()` / `from_json()` (NVS/LittleFS on device).
 - **Game State & Rules:**
   - Tracks current set points, sets won, serving team, and **exact current server per team**.
   - **Server rotation:** Advances a team's server index **only on a side-out** (when serve switches to that team), cycling through the team's player list in order.
@@ -121,7 +123,7 @@ Must implement complete, deterministic beach volleyball logic:
 - **Preferred Architecture (Turn-Based, Low Cost & Wind-Resilient):**
   - Local `ESP-SR` wake word (e.g., *"Hey Ref"*) → play short local chime → capture 3–5 s audio clip via ES7210 AEC → send to Cloud AI (**Gemini Flash native audio** or **STT → LLM → TTS**) with tool calling → execute tool on `MatchEngine` → update P5 display → play spoken response.
 - **Optional Realtime Mode:** Support swappable transport for **Gemini Live / OpenAI Realtime WebSocket** (auto-close after ~15 s silence to avoid burning idle audio tokens).
-- **Offline Fallback:** Keep a minimal local `ESP-SR` MultiNet command set (`"point blue"`, `"point red"`, `"undo"`, `"reset"`) + local Flash sound clips (whistle, airhorn, wake chime) so the board remains usable if mobile signal drops.
+- **Offline Fallback:** Keep a minimal local `ESP-SR` MultiNet command set (`"point team one"`, `"point team two"`, `"undo"`, `"reset"`) + local Flash sound clips (whistle, airhorn, wake chime) so the board remains usable if mobile signal drops.
 - **Banter & Commentary Cooldown:**
   - Always announce score + server + side switch concisely.
   - Only add jokes, encouragement, or playful roasts when `commentary_cooldown` expires (e.g., every 3–4 points), on a 3+ point streak, at side switches/set point, or when explicitly prompted (*"Hey Ref, roast Kirill"*).
@@ -134,9 +136,11 @@ Must implement complete, deterministic beach volleyball logic:
       "parameters": {
         "win_points": "integer (default 21)",
         "best_of_sets": "integer (1 or 3, default 1)",
-        "team_a_name": "string (default 'Blue')",
+        "point_cap": "integer (optional, 0 = no cap; first to this score wins a regular set)",
+        "deciding_set_point_cap": "integer (optional, 0 = no cap; same for the deciding set)",
+        "team_a_name": "string (default 'Team 1')",
         "team_a_players": "string[]",
-        "team_b_name": "string (default 'Red')",
+        "team_b_name": "string (default 'Team 2')",
         "team_b_players": "string[]",
         "first_server_team": "'A' | 'B'"
       }

@@ -24,9 +24,16 @@ add_executable(match_engine_tests
   match_engine/test_config.cpp
   match_engine/test_json.cpp
   match_engine/test_sides.cpp
+  match_engine/test_point_cap.cpp
+  match_engine/test_player_registry.cpp
+  match_engine/test_json_reader.cpp
 )
 target_link_libraries(match_engine_tests PRIVATE beachref::match_engine GTest::gtest_main)
-target_include_directories(match_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# src/ is on the path only so white-box tests can reach internal headers
+# (json_reader.hpp); production code uses include/ exclusively.
+target_include_directories(match_engine_tests PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}
+  ${PROJECT_SOURCE_DIR}/firmware/components/match_engine/src)
 
 include(GoogleTest)
 gtest_discover_tests(match_engine_tests DISCOVERY_TIMEOUT 60)

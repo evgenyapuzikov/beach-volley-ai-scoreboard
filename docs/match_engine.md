@@ -15,10 +15,12 @@ Header: [`match_engine/match_engine.hpp`](../firmware/components/match_engine/in
 | `win_by_two` | `true` | |
 | `best_of_sets` | `1` | odd, 1..5 (1 or 3 in practice) |
 | `deciding_set_points` | `15` | target of the last set when `best_of_sets > 1` |
+| `point_cap` | `0` (none) | regular sets; must be > `win_points`, ≤ 255 |
+| `deciding_set_point_cap` | `0` (none) | deciding set; must be > `deciding_set_points` |
 | `side_switch_interval` | `0` (auto) | auto = 7 when the set target ≥ 21, else 5 |
 | `technical_timeout_enabled` | `true` | |
 | `technical_timeout_at` | `21` | flagged at this set total, only in sets whose target ≥ it |
-| `team_a` / `team_b` | `Blue` `#00A0FF` / `Red` `#FF2020` | `players` = serving order, 0..8 players |
+| `team_a` / `team_b` | `Team 1` `#00A0FF` / `Team 2` `#FF2020` | `players` = serving order, 0..8 players |
 | `first_server` | `A` | serving team of set 1 |
 
 `start_match()` validates and returns `Status::InvalidConfig` (with a message)
@@ -27,7 +29,9 @@ without touching the running match if the config is bad.
 ## Rules implemented
 
 - **Set win:** first to the set target with a 2-point lead (or 1 if
-  `win_by_two == false`). No point cap.
+  `win_by_two == false`). With a point cap, the first team to reach the cap
+  wins even with a 1-point lead (21 capped at 23: 23-22 wins). Regular sets use
+  `point_cap`, the deciding set `deciding_set_point_cap`.
 - **Match win:** `best_of_sets / 2 + 1` sets.
 - **Serve & rotation:** the rally winner serves next. A team's server index
   advances **only on a side-out** (serve passing to that team), cycling through
@@ -42,7 +46,8 @@ without touching the running match if the config is bad.
 - **Technical timeout:** `technical_timeout_due` at total 21 in 21-point sets.
 - **Milestones** (recomputed after every point, see `Milestones`):
   `side_out`, `side_switch_due`, `technical_timeout_due`, `deuce`
-  (tied at target-1 or more with win-by-two), `set_point[team]`,
+  (tied at target-1 or more with win-by-two, but not at cap-1 all, where the
+  next point decides the set and both teams are on set point), `set_point[team]`,
   `match_point[team]`, `set_won`, `match_won`, `ace`, `serve_streak`
   (current server's run when ≥ 3, the run counts only points won while serving).
 
@@ -82,17 +87,41 @@ durations in the summary. Omitting it (0) is fine for tests.
 
 | Method | Used by | Content |
 |---|---|---|
-| `to_json()` | web admin / simulator / display | config, teams, set scores, serving player, server indices, `left_team`, side-switch countdown, milestones, `can_undo` |
+| `to_json()` | web admin / simulator / display | config (incl. caps), `set_target`, `set_cap`, teams, set scores, serving player, server indices, `left_team`, side-switch countdown, milestones, `can_undo` |
 | `status_json()` | `query_status` LLM tool | team names, score, sets, server, points until switch, `left_team`, set/match point, winner |
-| `summary_json()` | post-match | per-set score, target, duration, `progression` (e.g. `"AABAB…"`), longest serve run overall and per player, points by reason |
+| `summary_json()` | post-match | per-set score, target, cap, duration, `progression` (e.g. `"AABAB…"`), longest serve run overall and per player, points by reason |
 
 Teams are always keyed `"A"` / `"B"`; strings are UTF-8 with RFC 8259 escaping.
+
+## Player registry
+
+[`match_engine/player_registry.hpp`](../firmware/components/match_engine/include/match_engine/player_registry.hpp)
+keeps the known players across matches, so names can be reused (admin UI
+pickers, matching a spoken name to its stored spelling, per-player stats).
+
+- `add(name)` is idempotent: names are trimmed and compared ASCII
+  case-insensitively, so `" kirill "` finds `Kirill` and keeps the stored
+  spelling. Non-ASCII letters are compared exactly (`Оля` ≠ `оля`).
+- Names are 1–32 bytes of UTF-8 with no control characters; at most 64 players.
+- IDs are stable and never reused, even after `remove()`, `clear()` or a reload.
+- `record_match(engine, now_ms)` adds unknown rostered names and updates
+  `matches_played`, `matches_won` (if the match is over) and
+  `last_played_ms`. Call it once per finished or abandoned match.
+- Persistence is the caller's job: save `to_json()` and restore with
+  `from_json()`. Loading is all-or-nothing: on any error the current list is
+  kept and the reason is returned. Unknown fields are ignored, so newer files
+  stay readable.
+
+```json
+{"version":1,"next_id":5,"players":[
+  {"id":2,"name":"Kirill","matches_played":3,"matches_won":2,"last_played_ms":123456}]}
+```
 
 ## Mapping to the LLM tool contract
 
 | Tool | Engine call |
 |---|---|
-| `start_match` | build `MatchConfig` → `start_match(cfg, now)` |
+| `start_match` | build `MatchConfig` (incl. `point_cap`, `deciding_set_point_cap`) → `start_match(cfg, now)` |
 | `add_point {team, reason}` | `add_point(team, point_reason_from_string(reason), now)` |
 | `undo_last_point` | `undo_last_point()` |
 | `query_status` | `status_json()` |
