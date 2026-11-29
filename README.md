@@ -16,7 +16,7 @@ architectural invariants.
 |---|---|---|
 | 1 | `match_engine` + native unit tests + CI | ✅ done |
 | 2 | `display_ui` (`ICanvas`) + 64×32 simulator | ✅ done |
-| 3 | Web admin UI + desktop voice harness | 🚧 voice core done; web UI and harness next |
+| 3 | Web admin UI + desktop voice harness | 🚧 voice core and admin web UI done; voice harness next |
 | 4 | ESP-IDF firmware skeleton (compile-only) | planned |
 
 ## Build & test (host, no hardware needed)
@@ -44,12 +44,12 @@ firmware/components/web_admin/     captive portal, REST, Garmin webhook
 firmware/main/                     ESP32-S3 + HUB75 1/8-scan glue (Phase 4)
 simulator/                         browser LED simulator: python3 simulator/server.py
 prompts/tools.json                 the LLM tool contract (single source of truth)
-web_ui/                            admin SPA
+web_ui/                            admin SPA (mobile, < 50 KB gzipped): simulator/ serves it at /admin/
 tests/                             native GoogleTest suites
 docs/                              rules/API docs, schemas, wiring
 ```
 
-Engine rules and API: [docs/match_engine.md](docs/match_engine.md). Display layout and API: [docs/display_ui.md](docs/display_ui.md).
+Engine rules and API: [docs/match_engine.md](docs/match_engine.md). Admin REST API: [docs/rest_api.md](docs/rest_api.md). Display layout and API: [docs/display_ui.md](docs/display_ui.md).
 
 ## License
 

@@ -14,6 +14,12 @@
 //   Tool responses carry status, a deterministic "announcement" and, for
 //   add_point, "events" + "commentary" (see voice_core/tool_dispatcher.hpp).
 //   set_commentary {level: silent|helpful|trash_talk}
+//   Player registry (match_engine/player_registry.hpp):
+//     players                       -> {"players": <registry JSON>}
+//     player_add {name}             -> {"id": N}
+//     player_rename {id, name} | player_remove {id}
+//     players_load {json: "<registry JSON as a string>"}   (restore persisted)
+//   Finished matches are recorded in the registry automatically.
 //   set_device {wifi?: connected|connecting|disconnected, listening?, error?}
 //   boot {text?, seconds?}        show the boot marquee (seconds 0 = cancel)
 //   status | state | summary      engine JSON (query_status / full / post-match)
@@ -29,6 +35,7 @@
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
 #include "match_engine/match_engine.hpp"
+#include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
 #include "voice_core/tool_dispatcher.hpp"
 
@@ -48,6 +55,7 @@ class Session {
   const display::DeviceStatus& device() const { return device_; }
   const voice::CommentaryPolicy& commentary() const { return policy_; }
   const display::BannerDirector& banners() const { return banners_; }
+  const PlayerRegistry& players() const { return players_; }
 
  private:
   std::string frame_response(uint64_t now_ms);
@@ -57,6 +65,7 @@ class Session {
   voice::CommentaryPolicy policy_;
   voice::ToolDispatcher dispatcher_{engine_, &policy_};
   display::BannerDirector banners_;
+  PlayerRegistry players_;
   display::DeviceStatus device_;
   std::string boot_text_ = "beachref.local 192.168.4.1";
   uint64_t boot_start_ms_ = 0;

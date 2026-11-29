@@ -67,7 +67,7 @@ if(BEACHREF_BUILD_SIMULATOR)
   find_package(Python3 3.8 COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     add_test(NAME simulator_python
-             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_simulator
+             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_simulator test_admin_api
              WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/simulator/tests)
     set_tests_properties(simulator_python PROPERTIES
       ENVIRONMENT "BEACHREF_SIM=$<TARGET_FILE:beachref_sim>"

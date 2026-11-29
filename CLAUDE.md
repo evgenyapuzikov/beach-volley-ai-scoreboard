@@ -140,7 +140,7 @@ Must implement complete, deterministic beach volleyball logic:
 
 ### D. `web_admin/` & `web_ui/` (Networking, Admin & Garmin Fallback)
 - **Wi-Fi Provisioning:** On boot, attempt saved Wi-Fi / phone hotspot networks. If unconnected after 15 seconds, start captive portal AP `BeachRef-Setup` at `192.168.4.1`.
-- **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. Protect configuration endpoints with a configurable PIN/password.
+- **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. Protect configuration endpoints with a configurable PIN/password (no default PIN; score controls stay open). The REST contract is [`docs/rest_api.md`](docs/rest_api.md); `simulator/admin_api.py` is its reference mock.
 - **Admin UI Features (<50 KB gzipped mobile-first SPA in LittleFS):**
   - Wi-Fi hotspot manager.
   - LLM provider selector (`Gemini` / `OpenAI` / `Groq`) + API key entry (write-only masked field).

@@ -115,6 +115,9 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
   auto run_tool = [&](const std::string& name, const JsonValue& args) {
     const voice::ToolResult r = dispatcher_.call(name, args, now);
     if (r.ok && name == "start_match") banners_.clear();
+    // Remember who played once a match is decided (stats + name suggestions).
+    if (r.ok && name == "add_point" && engine_.milestones().match_won)
+      players_.record_match(engine_, now);
     if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now);
     sync();
     return r.json;
@@ -142,6 +145,37 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     empty.type = JsonValue::Type::Object;
     const JsonValue* args = req.get("args");
     return run_tool(n->text, args ? *args : empty);
+  }
+
+  if (cmd == "players") {
+    JsonWriter w;
+    w.begin_object().kv("ok", true).key("players").raw_json(players_.to_json()).end_object();
+    return std::move(w).str();
+  }
+  if (cmd == "player_add" || cmd == "player_rename" || cmd == "player_remove") {
+    std::string name;
+    int id = 0;
+    if (!opt_string(req, "name", &name) || !opt_int(req, "id", &id) || id < 0)
+      return error(cmd + ": \"name\" must be a string and \"id\" a positive integer");
+    Status st = Status::Ok;
+    uint32_t new_id = 0;
+    if (cmd == "player_add") st = players_.add(name, &new_id);
+    else if (cmd == "player_rename") st = players_.rename(static_cast<uint32_t>(id), name);
+    else st = players_.remove(static_cast<uint32_t>(id));
+    if (st != Status::Ok) return error(to_string(st));
+    JsonWriter w;
+    w.begin_object().kv("ok", true);
+    if (cmd == "player_add") w.kv("id", static_cast<uint64_t>(new_id));
+    w.end_object();
+    return std::move(w).str();
+  }
+  if (cmd == "players_load") {
+    std::string text, why;
+    if (!opt_string(req, "json", &text)) return error("players_load: \"json\" must be a string");
+    if (players_.from_json(text, &why) != Status::Ok) return error("players_load: " + why);
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("count", static_cast<uint64_t>(players_.size())).end_object();
+    return std::move(w).str();
   }
 
   if (cmd == "set_commentary") {

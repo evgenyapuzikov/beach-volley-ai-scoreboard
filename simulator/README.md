@@ -21,6 +21,21 @@ Open <http://localhost:8064>. The server binds to `127.0.0.1` only. On Windows
 with WSL, run both commands in WSL and open the URL in the Windows browser
 (WSL forwards localhost).
 
+## Admin page and REST API mock
+
+The same server also runs the admin REST API mock ([`admin_api.py`](admin_api.py),
+contract in [docs/rest_api.md](../docs/rest_api.md)) and serves the phone admin
+page from [`web_ui/`](../web_ui) at <http://localhost:8064/admin/>. Points scored
+there, on this LED page, by voice or by the Garmin webhook (`/garmin-score`)
+all go through the same engine.
+
+- Settings, history and the player list persist in `simulator/.mock_state.json`
+  (git-ignored; `--state PATH` to change). It never contains secrets: the
+  admin PIN is stored as a salted hash, and the LLM key and Wi-Fi passwords
+  stay in memory only.
+- There is no default PIN. Set one in the admin page (Settings → Security),
+  or pass `--pin 1234` at startup for local testing.
+
 ## View modes
 
 | Mode | What you see |
