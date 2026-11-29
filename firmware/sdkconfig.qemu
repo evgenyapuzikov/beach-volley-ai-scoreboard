@@ -1,0 +1,14 @@
+# QEMU build overlay (docs/firmware.md, "Run in QEMU"), applied on top of
+# sdkconfig.defaults:
+#   idf.py -B build-qemu -D SDKCONFIG=build-qemu/sdkconfig \
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu" build
+# Espressif QEMU emulates at most 16 MB of flash; our partitions end at
+# 14.1 MB, so they fit unchanged.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# The USB-Serial-JTAG connection monitor waits for a BBPLL calibration that
+# QEMU does not emulate (boot hangs before app_main). QEMU uses the UART
+# console anyway.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+CONFIG_BEACHREF_TARGET_QEMU=y
+# QEMU emulates an OpenCores Ethernet MAC (no Wi-Fi radio).
+CONFIG_ETH_USE_OPENETH=y

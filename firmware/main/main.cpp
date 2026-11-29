@@ -3,7 +3,8 @@
 // BeachRef firmware entry point.
 //
 //   * EngineHost owns the match (pure match_engine + voice_core + display_ui).
-//   * display task: ~30 fps snapshot -> render_frame -> HUB75 panel.
+//   * display task: ~30 fps snapshot -> render_frame -> panel (HUB75 on the
+//     board, a virtual screen in QEMU: panel.hpp).
 //   * web_admin: Wi-Fi (saved networks, else the open setup hotspot), the
 //     admin page and REST API (admin_core), captive DNS, beachref.local.
 //   * demo task (CONFIG_BEACHREF_DEMO_MATCH): scores points so a freshly
@@ -15,7 +16,6 @@
 #include <memory>
 #include <string>
 
-#include "board_pins.hpp"
 #include "display_ui/renderer.hpp"
 #include "engine_host.hpp"
 #include "esp_heap_caps.h"
@@ -23,9 +23,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "hub75.h"
-#include "hub75_canvas.hpp"
 #include "nvs_flash.h"
+#include "panel.hpp"
 #include "sdkconfig.h"
 #include "web_admin/web_admin.hpp"
 
@@ -33,53 +32,17 @@ namespace {
 
 using namespace beachref;
 constexpr const char* kTag = "beachref";
-constexpr int kPanelWidth = 64;
-constexpr int kPanelHeight = 32;
 
 uint64_t now_ms() { return static_cast<uint64_t>(esp_timer_get_time() / 1000); }
 
-Hub75Config panel_config() {
-  Hub75Config config{};
-  config.panel_width = kPanelWidth;
-  config.panel_height = kPanelHeight;
-#if CONFIG_BEACHREF_SCAN_1_8_32PX_INTERLEAVED
-  config.scan_wiring = Hub75ScanWiring::SCAN_1_8_32PX_INTERLEAVED;
-#elif CONFIG_BEACHREF_SCAN_STANDARD
-  config.scan_wiring = Hub75ScanWiring::STANDARD_TWO_SCAN;
-#else
-  config.scan_wiring = Hub75ScanWiring::SCAN_1_8_32PX_FULL;
-#endif
-#if CONFIG_BEACHREF_SHIFT_FM6126A
-  config.shift_driver = Hub75ShiftDriver::FM6126A;
-#else
-  config.shift_driver = Hub75ShiftDriver::GENERIC;
-#endif
-  config.double_buffer = true;
-  config.pins.r1 = board::kHub75R1;
-  config.pins.g1 = board::kHub75G1;
-  config.pins.b1 = board::kHub75B1;
-  config.pins.r2 = board::kHub75R2;
-  config.pins.g2 = board::kHub75G2;
-  config.pins.b2 = board::kHub75B2;
-  config.pins.a = board::kHub75A;
-  config.pins.b = board::kHub75B;
-  config.pins.c = board::kHub75C;
-  config.pins.d = board::kHub75D;
-  config.pins.e = -1;  // 32-row 1/8-scan panel: only A..D address lines are used
-  config.pins.lat = board::kHub75Lat;
-  config.pins.oe = board::kHub75Oe;
-  config.pins.clk = board::kHub75Clk;
-  return config;
-}
-
 struct DisplayTaskArgs {
   fw::EngineHost* host;
-  display::ICanvas* canvas;
-  Hub75Driver* driver;
+  fw::Panel* panel;
 };
 
 void display_task(void* arg) {
   auto* a = static_cast<DisplayTaskArgs*>(arg);
+  display::ICanvas& canvas = a->panel->canvas();
   const TickType_t period = pdMS_TO_TICKS(1000 / CONFIG_BEACHREF_FRAME_RATE);
   TickType_t last = xTaskGetTickCount();
   int applied_brightness = -1;
@@ -88,14 +51,14 @@ void display_task(void* arg) {
     const fw::Snapshot s = a->host->snapshot(t);
     // Admin setting (day / sunset) x overheat dimming (display_ui/thermal.hpp).
     if (s.brightness != applied_brightness) {
-      a->driver->set_brightness(s.brightness);
+      a->panel->set_brightness(s.brightness);
       applied_brightness = s.brightness;
     }
     if (s.boot_screen) {
-      display::render_boot(*a->canvas, s.boot_text, s.model.device, t - s.boot_started_ms);
-      a->canvas->present();
+      display::render_boot(canvas, s.boot_text, s.model.device, t - s.boot_started_ms);
+      canvas.present();
     } else {
-      display::render_frame(*a->canvas, s.model, s.banners, t);
+      display::render_frame(canvas, s.model, s.banners, t);
     }
     vTaskDelayUntil(&last, period);
   }
@@ -182,15 +145,15 @@ extern "C" void app_main(void) {
   if (!web::start(deps)) ESP_LOGE(kTag, "network start incomplete (see log above); the scoreboard keeps running");
   log_memory("after network start");
 
-  static Hub75Driver driver(panel_config());
-  if (!driver.begin()) {
-    ESP_LOGE(kTag, "HUB75 driver failed to start (see log above); halting display");
+  fw::Panel& panel = fw::board_panel();
+  if (!panel.begin()) {
+    ESP_LOGE(kTag, "%s failed to start (see log above); halting display", panel.name());
     return;
   }
-  static fw::Hub75Canvas canvas(driver, kPanelWidth, kPanelHeight, /*double_buffer=*/true);
-  log_memory("after HUB75 start");
+  ESP_LOGI(kTag, "panel: %s", panel.name());
+  log_memory("after panel start");
 
-  static DisplayTaskArgs display_args{&host, &canvas, &driver};
+  static DisplayTaskArgs display_args{&host, &panel};
   // Core 1: keep rendering away from Wi-Fi (core 0).
   xTaskCreatePinnedToCore(display_task, "display", 6144, &display_args, 5, nullptr, 1);
 

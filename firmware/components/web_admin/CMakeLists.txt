@@ -7,6 +7,7 @@ idf_component_register(
   SRCS
     "src/web_admin.cpp"
     "src/wifi_manager.cpp"
+    "src/qemu_ethernet.cpp"
     "src/http_server.cpp"
     "src/dns_server.cpp"
     "src/device_store.cpp"
@@ -14,7 +15,7 @@ idf_component_register(
   INCLUDE_DIRS "include"
   PRIV_INCLUDE_DIRS "src"
   REQUIRES admin_core
-  PRIV_REQUIRES esp_wifi esp_netif esp_event esp_http_server nvs_flash lwip esp_timer log freertos
+  PRIV_REQUIRES esp_wifi esp_eth esp_netif esp_event esp_http_server nvs_flash lwip esp_timer log freertos
   # espressif/mdns and joltwallet/littlefs come from idf_component.yml.
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)

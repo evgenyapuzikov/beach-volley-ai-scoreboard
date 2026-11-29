@@ -1,5 +1,5 @@
 idf_component_register(
-  SRCS "main.cpp" "engine_host.cpp"
+  SRCS "main.cpp" "engine_host.cpp" "hub75_panel.cpp" "qemu_panel.cpp"
   INCLUDE_DIRS "."
   # esphome/esp-hub75 comes from idf_component.yml (added automatically).
   REQUIRES match_engine display_ui voice_core admin_core web_admin esp_timer nvs_flash freertos log heap

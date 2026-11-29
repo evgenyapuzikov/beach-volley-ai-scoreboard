@@ -87,9 +87,21 @@ class AdminService {
   admin::AdminCore core_;
 };
 
-// ---- Wi-Fi (wifi_manager.cpp) ----
+// ---- network link ----
 
-class WifiManager : public admin::Network {
+/// The board's network link: Wi-Fi with the setup hotspot on the board
+/// (wifi_manager.cpp), QEMU's emulated Ethernet in the QEMU build
+/// (qemu_ethernet.cpp). Both are admin_core's Network port.
+class Link : public admin::Network {
+ public:
+  virtual bool start(const std::vector<admin::SavedNetwork>& saved) = 0;
+  /// The open setup hotspot is up (captive-portal redirects).
+  virtual bool ap_active() { return false; }
+};
+
+// ---- Wi-Fi (wifi_manager.cpp, board build) ----
+
+class WifiManager : public Link {
  public:
   enum class Ev : uint8_t { Start, GotIp, Disconnected, NetworksChanged };
   struct Event {
@@ -99,13 +111,13 @@ class WifiManager : public admin::Network {
   };
 
   WifiManager(admin::SecretStore* secrets, const Deps& deps) : secrets_(secrets), deps_(deps) {}
-  bool start(const std::vector<admin::SavedNetwork>& saved);
+  bool start(const std::vector<admin::SavedNetwork>& saved) override;
 
   admin::WifiStatus status(const std::vector<admin::SavedNetwork>& saved) override;
   std::vector<admin::ScanResult> scan() override;
   void networks_changed(const std::vector<admin::SavedNetwork>& saved) override;
 
-  bool ap_active();
+  bool ap_active() override;
   /// The hotspot address, as the four bytes of the IPv4 address.
   void ap_address(uint8_t out[4]);
 
@@ -134,12 +146,29 @@ class WifiManager : public admin::Network {
   bool sntp_started_ = false;
 };
 
-// ---- captive DNS (dns_server.cpp) ----
+// ---- QEMU Ethernet (qemu_ethernet.cpp, CONFIG_BEACHREF_TARGET_QEMU) ----
+
+class QemuEthernet : public Link {
+ public:
+  explicit QemuEthernet(const Deps& deps) : deps_(deps) {}
+  bool start(const std::vector<admin::SavedNetwork>& saved) override;
+  admin::WifiStatus status(const std::vector<admin::SavedNetwork>& saved) override;
+  std::vector<admin::ScanResult> scan() override { return {}; }  // no radio
+  void on_got_ip(const char* ip);  // ESP event loop
+
+ private:
+  Deps deps_;
+  std::mutex mu_;
+  admin::WifiStatus status_;
+  bool sntp_started_ = false;
+};
+
+// ---- captive DNS (dns_server.cpp, board build) ----
 
 bool start_dns_server(WifiManager* wifi);
 
 // ---- HTTP (http_server.cpp) ----
 
-bool start_http_server(AdminService* admin, admin::MatchBackend* match, WifiManager* wifi);
+bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* link);
 
 }  // namespace beachref::web

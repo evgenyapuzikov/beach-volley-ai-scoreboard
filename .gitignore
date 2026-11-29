@@ -38,3 +38,6 @@ __pycache__/
 simulator/.sim_state*.json
 simulator/.sim_state*.tmp
 simulator/.mock_state*.json
+
+# Firmware QEMU build (firmware/tools/qemu.py)
+firmware/build-qemu/

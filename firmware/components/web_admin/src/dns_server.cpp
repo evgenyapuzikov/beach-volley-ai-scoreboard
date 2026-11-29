@@ -2,6 +2,10 @@
 //
 // Captive-portal DNS on UDP port 53: while the setup hotspot is on, every
 // name resolves to the board (packet logic: admin_core/dns_reply, host-tested).
+#include "sdkconfig.h"
+
+#if !CONFIG_BEACHREF_TARGET_QEMU
+
 #include <array>
 #include <vector>
 
@@ -54,3 +58,5 @@ bool start_dns_server(WifiManager* wifi) {
 }
 
 }  // namespace beachref::web
+
+#endif  // !CONFIG_BEACHREF_TARGET_QEMU

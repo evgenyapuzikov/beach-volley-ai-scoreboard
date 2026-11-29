@@ -5,3 +5,8 @@ dependencies:
   # PSRAM frame buffers. Tested upstream with ESP-IDF 6.1.1.
   esphome/esp-hub75:
     version: "^0.4.0"
+  # Espressif QEMU's virtual screen, for the QEMU build only (sdkconfig.qemu).
+  espressif/esp_lcd_qemu_rgb:
+    version: "^1.0.2"
+    rules:
+      - if: "$CONFIG{BEACHREF_TARGET_QEMU} == True"

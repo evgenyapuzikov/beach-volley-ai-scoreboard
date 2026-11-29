@@ -1,5 +1,14 @@
 menu "BeachRef"
 
+    config BEACHREF_TARGET_QEMU
+        bool "Build for Espressif QEMU (virtual screen, Ethernet instead of Wi-Fi)"
+        default n
+        help
+            Set by sdkconfig.qemu (docs/firmware.md, "Run in QEMU"). The panel is
+            drawn on QEMU's virtual screen instead of HUB75, and the network uses
+            QEMU's emulated Ethernet instead of Wi-Fi (no setup hotspot). Never
+            enable for the real board.
+
     choice BEACHREF_SCAN_WIRING
         prompt "LED panel scan wiring"
         default BEACHREF_SCAN_1_8_32PX_FULL

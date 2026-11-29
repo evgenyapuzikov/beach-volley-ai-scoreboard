@@ -26,6 +26,55 @@ Managed components (esp-hub75) are downloaded on the first build and pinned in
 are git-ignored; defaults live in `sdkconfig.defaults`. CI builds the same way
 in `espressif/idf:v6.1.1` and uploads the `.bin` files as an artifact.
 
+## Run in QEMU (no hardware needed)
+
+The same firmware runs in Espressif's QEMU with a build overlay,
+`firmware/sdkconfig.qemu`. QEMU emulates neither HUB75 nor Wi-Fi, so that
+build swaps exactly two pieces:
+
+| Board | QEMU build (`CONFIG_BEACHREF_TARGET_QEMU`) |
+|---|---|
+| HUB75 panel (`hub75_panel.cpp`, esp-hub75) | QEMU's virtual screen (`qemu_panel.cpp`, `espressif/esp_lcd_qemu_rgb`): 640×320, each LED a round dot, brightness applied |
+| Wi-Fi + setup hotspot + captive DNS (`wifi_manager.cpp`) | emulated OpenCores Ethernet with DHCP (`qemu_ethernet.cpp`), port 80 forwarded to `localhost:8080` |
+
+Everything else is the board's own code: EngineHost, display task, admin core,
+HTTP server, admin page, REST API, NVS, LittleFS, SNTP.
+
+```sh
+# once (WSL / Linux): QEMU for Xtensa and its network library
+python3 $IDF_PATH/tools/idf_tools.py install qemu-xtensa
+sudo apt install -y libslirp0
+
+# each time, in firmware/ with ESP-IDF exported
+python3 tools/qemu.py           # LED window + serial log, admin page at http://localhost:8080/
+python3 tools/qemu.py --fresh   # same, with empty settings and history
+python3 tools/qemu.py smoke     # the CI checks, headless
+```
+
+- **LED window:** on Windows 11 the window opens through WSLg. Quit with
+  `Ctrl+]` in the monitor.
+- **What's kept between runs:** settings, the PIN and history survive
+  restarts. `tools/qemu.py` keeps its own flash image
+  (`build-qemu/beachref_flash.bin`): it refreshes the app and carries the NVS
+  and LittleFS partitions over, because `idf.py qemu` alone rebuilds the image
+  and wipes them.
+- **Smoke test (CI job `firmware-qemu`):**
+  1. boot, then serve the gzipped admin page and the status API;
+  2. start a match with no side switches and score a point;
+  3. set a PIN and add a player;
+  4. restart on the same flash and confirm the PIN and the player persisted.
+- **QEMU limits we work around:**
+  - flash at most 16 MB (our partitions end at 14.1 MB);
+  - PSRAM set to 16 MB like the board, because with QEMU's default 32 MB there
+    is no address space left to map the flash partitions;
+  - no secondary USB console, because its startup waits for a clock
+    calibration QEMU doesn't emulate;
+  - the emulated network card can't filter multicast, so the log shows
+    harmless `mac filter` errors.
+- **Not covered:** HUB75 timing, 1/8-scan wiring, colour order on the real
+  panel, the Wi-Fi radio and setup hotspot, I2C and audio, real timing and
+  power. These are all on the bring-up checklist.
+
 ## Layout
 
 | Path | Role |
@@ -34,6 +83,7 @@ in `espressif/idf:v6.1.1` and uploads the `.bin` files as an artifact.
 | `firmware/components/admin_core` | the admin REST API (docs/rest_api.md) as pure C++17: PIN/sessions, settings, Wi-Fi list, players, history, Garmin webhook; platform access through ports (store, secrets, network, clock, random). Also the Wi-Fi decisions (`WifiPolicy`) and captive DNS replies. Same code in the simulator and on the board |
 | `firmware/components/web_admin` | ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, SNTP, HTTP server with the embedded admin page, NVS/LittleFS stores (see Network below) |
 | `firmware/main/board_pins.hpp` | pin map, every pin with its source (docs/pinout.md) |
+| `firmware/main/panel.hpp` | the panel the display task draws on: `hub75_panel.cpp` on the board, `qemu_panel.cpp` in the QEMU build |
 | `firmware/main/hub75_canvas.hpp` | `ICanvas` on the esp-hub75 DMA driver, double-buffered: the only hardware drawing code |
 | `firmware/main/engine_host.*` | the one owner of the match: `MatchEngine` + `ToolDispatcher` + `BannerDirector` + `PlayerRegistry` behind a mutex; every way of scoring calls `call_tool()` with the LLM tool contract; also admin_core's `MatchBackend` |
 | `firmware/main/main.cpp` | NVS init, network start, panel start, display task (core 1, 30 fps), demo match (stops once the admin page or Garmin scores) |
