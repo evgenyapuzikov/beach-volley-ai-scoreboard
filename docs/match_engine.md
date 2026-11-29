@@ -17,7 +17,7 @@ Header: [`match_engine/match_engine.hpp`](../firmware/components/match_engine/in
 | `deciding_set_points` | `15` | target of the last set when `best_of_sets > 1` |
 | `point_cap` | `0` (none) | regular sets; must be > `win_points`, ≤ 255 |
 | `deciding_set_point_cap` | `0` (none) | deciding set; must be > `deciding_set_points` |
-| `side_switch_interval` | `0` (auto) | auto = 7 when the set target ≥ 21, else 5 |
+| `side_switch_interval` | `-1` (auto) | auto = 7 when the set target ≥ 21, else 5; `0` = no side switches (no `SWITCH` banner, no `<-->` sign, no automatic swap, `points_until_side_switch` is `null`); `1..255` = every N points in every set |
 | `auto_swap_sides` | `true` | swap the board orientation at each side switch |
 | `technical_timeout_enabled` | `true` | |
 | `technical_timeout_at` | `21` | flagged at this set total, only in sets whose target ≥ it |

@@ -265,3 +265,37 @@ TEST(SimFileStore, RoundTripsJsonValues) {
   EXPECT_FALSE(reloaded.get("pin", &v));
   std::remove(path.c_str());
 }
+
+TEST(SimSession, ClimateScreenAndOverheatDimming) {
+  Session s;
+  std::string r = call(s, R"({"cmd":"show_climate"})");
+  EXPECT_TRUE(contains(r, R"("climate":null)")) << r;
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("banner":"BOX --C RH --%")"));
+
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"set_climate","temperature_c":41,"humidity_pct":30})")));
+  call(s, R"({"cmd":"show_climate"})", 1000);
+  r = call(s, R"({"cmd":"frame","now_ms":1500})");
+  EXPECT_TRUE(contains(r, R"("banner":"BOX 41C RH 30%")")) << r;
+  EXPECT_TRUE(contains(r, R"("brightness":1)"));
+  EXPECT_FALSE(s.device().error);
+
+  call(s, R"({"cmd":"set_climate","temperature_c":66,"humidity_pct":30})");
+  r = call(s, R"({"cmd":"frame","now_ms":20000})");
+  EXPECT_TRUE(contains(r, R"("brightness":0.1)")) << r;
+  EXPECT_TRUE(contains(r, R"("overheated":true)"));
+  EXPECT_TRUE(s.device().error);  // red status pixel
+
+
+  EXPECT_TRUE(ok(call(s, R"({"cmd":"set_climate"})")));  // no sensor: no dimming, no red pixel
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame","now_ms":30000})"), R"("brightness":1)"));
+  EXPECT_FALSE(s.device().error);
+  EXPECT_FALSE(ok(call(s, R"({"cmd":"set_climate","temperature_c":"hot","humidity_pct":1})")));
+}
+
+TEST(SimSession, AdminBrightnessDimsTheSimulatedPanel) {
+  Session s;
+  call(s, R"({"cmd":"http","method":"PUT","target":"/api/v1/settings",)"
+          R"("headers":[["Content-Type","application/json"]],)"
+          R"("body":"{\"brightness_sunset\":40,\"brightness_mode\":\"sunset\"}"})");
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("brightness":0.4)"));
+}

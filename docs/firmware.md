@@ -117,13 +117,22 @@ audio AEC and wake word. The log prints free memory after the network start.
    the estimate in docs/display_ui.md (~1.1 A average, ~1.55 A worst for the
    panel); re-baseline the power test if needed.
 6. **Pins:** re-check the audio pins against the schematic before 4C.
-7. **Network:** first boot with nothing saved must open `BeachRef-Setup`;
+   Run an I2C scan on SDA 47 / SCL 48: expect SHTC3 0x70, PCF85063 0x51,
+   QMI8658 0x6A/0x6B and the two audio codecs (datasheet addresses, not yet
+   confirmed on this board).
+7. **Climate:** add the SHTC3 task (Waveshare's example runs it at 40 kHz
+   with long clock-stretch waits) feeding `EngineHost::set_climate()` every
+   ~10 s; compare the box reading with a thermometer in the sun; re-tune
+   `BEACHREF_THERMAL_DIM_START_C` / `_LIMIT_C` (55 / 65 °C) from what the
+   panel actually reaches at full brightness. Add the PCF85063 clock (coin
+   cell on the SH1.0 connector) for history timestamps without internet.
+8. **Network:** first boot with nothing saved must open `BeachRef-Setup`;
    check that the sign-in page pops up on both an iPhone and an Android
    phone, that a network added there connects and the hotspot closes, that
    `http://beachref.local` opens from a phone and a laptop, that the PIN
    login takes well under a second (PBKDF2, 10,000 iterations), and the free
    internal SRAM after the network start.
-8. **Secrets encryption:** enable NVS encryption (`nvs_keys` partition, flash
+9. **Secrets encryption:** enable NVS encryption (`nvs_keys` partition, flash
    encryption decision) and move the LLM key and Wi-Fi passwords there; see
    below.
 
@@ -134,6 +143,6 @@ hardware is here, Phase 4B stores the LLM API key and Wi-Fi passwords in
 plain NVS (decided 2026-11-29): NVS encryption ties into flash encryption and
 eFuse key burning, which cannot be tried or recovered without a board.
 Secrets are still write-only through the API, never logged, never committed
-and never written to the settings store. Enabling encryption is step 8 of the
+and never written to the settings store. Enabling encryption is step 9 of the
 bring-up checklist; `admin_core` does not change (only the `SecretStore`
 adapter, `NvsSecretStore` in web_admin, does).

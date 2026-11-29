@@ -237,3 +237,27 @@ TEST(Frame, ModelReflectsEngine) {
   EXPECT_EQ(m.finished_sets[0][1], 21);
   EXPECT_TRUE(m.device.listening);
 }
+
+TEST(Screens, GoldenClimateScreen) {
+  BannerDirector d;
+  d.show_climate(true, 41, 30, 8, 0);
+  MemoryCanvas c = draw_banner(*d.current(0), 0);
+  EXPECT_TRUE(matches_golden("banner_climate", c));
+  EXPECT_EQ(c.get(0, 0), Rgb{});  // corner kept free for the status pixel
+}
+
+TEST(Screens, ClimateHeatColours) {
+  BannerDirector d;
+  auto first_lit = [](const MemoryCanvas& c) {
+    for (int y = 0; y < 16; ++y)
+      for (int x = 0; x < L::kWidth; ++x)
+        if (c.get(x, y) != Rgb{}) return c.get(x, y);
+    return Rgb{};
+  };
+  d.show_climate(true, 30, 30, 8, 0);
+  EXPECT_EQ(first_lit(draw_banner(*d.current(0), 0)), colors::kMessage);
+  d.show_climate(true, 50, 30, 8, 0);
+  EXPECT_EQ(first_lit(draw_banner(*d.current(0), 0)), colors::kSwitch);
+  d.show_climate(true, 60, 30, 8, 0);
+  EXPECT_EQ(first_lit(draw_banner(*d.current(0), 0)), colors::kStatusError);
+}

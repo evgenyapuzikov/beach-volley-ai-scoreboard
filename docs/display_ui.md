@@ -11,6 +11,7 @@ no platform headers, no exceptions/RTTI, no clock reads. It only *reads* the
 | [`fonts.hpp`](../firmware/components/display_ui/include/display_ui/fonts.hpp) | 12×24 score digits, 5×7 text (Banner style = 5×14), 3×5 tiny digits |
 | [`display_model.hpp`](../firmware/components/display_ui/include/display_ui/display_model.hpp) | `DisplayModel` snapshot + `make_display_model(engine, device_status)` |
 | [`banner_director.hpp`](../firmware/components/display_ui/include/display_ui/banner_director.hpp) | Which banner to show, when, for how long |
+| [`thermal.hpp`](../firmware/components/display_ui/include/display_ui/thermal.hpp) | Overheat dimming from the box temperature; panel brightness from the admin setting |
 | [`renderer.hpp`](../firmware/components/display_ui/include/display_ui/renderer.hpp) | Layout constants, screens, `render_frame()` |
 
 ## Frame loop
@@ -83,9 +84,38 @@ e.g. from the LLM's `show_text` tool): light grey, 5×14 font, centred if it
 fits, otherwise scrolling in from the right. It stays up for at least
 `min_seconds` and long enough to scroll past once. Printable ASCII only
 (other bytes become `?`), at most 50 characters. Game banners cover it while
-they run; it keeps its own timer and is not cleared by new points. A won match shows the match-over screen instead: winner
+they run; it keeps its own timer and is not cleared by new points.
+
+**Climate screen** (`show_climate(valid, temperature, humidity, seconds, now)`,
+from the `show_climate` tool, on request only, never part of the
+scoreboard): static for 8 s, two centred 5×14 lines, `BOX 41C` in light grey
+(yellow from 45 °C, red from 55 °C) over `RH 30%`; `BOX --C` / `RH --%` with no
+sensor. It shares the running-text slot (the newer one wins).
+
+A won match shows the match-over screen instead: winner
 name (flashing 700/300 ms, marquee if wider than the panel) and the final
 score (best of 1) or sets won.
+
+## Brightness and overheat dimming
+
+Panel level = Kconfig `BEACHREF_BRIGHTNESS` (level for 100 %) × the admin
+setting (day or sunset, percent) × the overheat factor
+(`effective_brightness()`, never 0 while the setting is above 0).
+
+The SHTC3 sits inside the sealed box, so it reads the enclosure, not the air
+(10–25 °C hotter in the sun). `ThermalGovernor`, with board temperatures to
+re-tune at bring-up:
+
+| Box temperature | Panel |
+|---|---|
+| ≤ 55 °C | 100 % |
+| 55 → 62 °C | linear down to 25 % |
+| 62 → 65 °C | linear down to 10 % |
+| ≥ 65 °C | 10 %, red status pixel (LED panel and octal-PSRAM module are rated to about +65 °C) |
+
+Hotter dims at once; brighter only after the box cooled 3 °C, so the panel
+doesn't flicker at a threshold. The simulator applies the same factor to its
+LEDs (`set_climate`).
 
 ## Status pixel (63, 0)
 

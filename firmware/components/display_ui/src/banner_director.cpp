@@ -2,6 +2,8 @@
 #include "display_ui/banner_director.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <string>
 
 #include "display_ui/fonts.hpp"
 #include "display_ui/renderer.hpp"
@@ -17,8 +19,15 @@ const char* banner_text(BannerKind kind) {
     case BannerKind::SetPoint: return "SET PT";
     case BannerKind::Ace: return "ACE!";
     case BannerKind::Message: return "";
+    case BannerKind::Climate: return "";
   }
   return "";
+}
+
+std::string banner_label(const Banner& b) {
+  if (b.kind == BannerKind::Message) return b.text;
+  if (b.kind == BannerKind::Climate) return b.text + " " + b.text2;
+  return banner_text(b.kind);
 }
 
 uint32_t banner_duration_ms(BannerKind kind) {
@@ -79,6 +88,25 @@ void BannerDirector::show_message(const std::string& text, uint32_t min_seconds,
   message_.start_ms = now_ms;
   message_.duration_ms =
       static_cast<uint32_t>(std::max<uint64_t>(static_cast<uint64_t>(min_seconds) * 1000u, scroll_ms));
+  has_message_ = true;
+}
+
+void BannerDirector::show_climate(bool valid, double temperature_c, double humidity_pct,
+                                  uint32_t seconds, uint64_t now_ms) {
+  message_ = Banner{};
+  message_.kind = BannerKind::Climate;
+  if (valid) {
+    const long t = std::lround(temperature_c);
+    const long h = std::lround(std::clamp(humidity_pct, 0.0, 100.0));
+    message_.text = "BOX " + std::to_string(t) + "C";
+    message_.text2 = "RH " + std::to_string(h) + "%";
+    message_.heat = temperature_c >= kHotC ? 2 : temperature_c >= kWarmC ? 1 : 0;
+  } else {
+    message_.text = "BOX --C";
+    message_.text2 = "RH --%";
+  }
+  message_.start_ms = now_ms;
+  message_.duration_ms = std::max<uint32_t>(seconds, 1u) * 1000u;
   has_message_ = true;
 }
 

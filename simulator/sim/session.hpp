@@ -21,13 +21,16 @@
 //     players_load {json: "<registry JSON as a string>"}   (restore persisted)
 //   Finished matches are recorded in the registry automatically.
 //   set_device {wifi?: connected|connecting|disconnected, listening?, error?}
+//   set_climate {temperature_c, humidity_pct} | {}   fake SHTC3 reading ({} = no sensor);
+//                                 drives show_climate and the overheat dimming
 //   boot {text?, seconds?}        show the boot marquee (seconds 0 = cancel)
 //   Admin REST API (firmware/components/admin_core, the same code as the board):
 //     http {method, target, headers?: [[name, value], ...], body?: "..."}
 //       -> {"ok": true, "status": N, "content_type", "headers": [[..]], "body": "..."}
 //     admin_config {personas: [...]}      persona names offered by /api/v1/options
 //   status | state | summary      engine JSON (query_status / full / post-match)
-//   frame                         {width, height, screen, banner, rgb(base64), status}
+//   frame                         {width, height, screen, banner, rgb(base64), status,
+//                                  brightness (0..1, applied to rgb), climate}
 //   quit
 // Responses: {"ok": true, ...} or {"ok": false, "error": "..."}.
 // "now_ms" overrides the session clock (used by tests for determinism).
@@ -42,6 +45,7 @@
 #include "admin_core/admin_core.hpp"
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
+#include "display_ui/thermal.hpp"
 #include "match_engine/match_engine.hpp"
 #include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
@@ -109,6 +113,8 @@ class Session : private admin::MatchBackend,
   std::string player_remove(uint32_t id) override;
   bool players_load(const std::string& json) override;
   void set_commentary(const std::string& level) override;
+  void set_brightness(int percent) override { brightness_pct_ = percent; }
+  std::string climate_json() override;
   // admin::SecretStore (memory only in the simulator)
   bool get(const std::string& key, std::string* value) override;
   void set(const std::string& key, const std::string& value) override;
@@ -132,6 +138,13 @@ class Session : private admin::MatchBackend,
   uint64_t boot_until_ms_ = 0;
   bool quit_ = false;
   uint64_t now_ms_ = 0;  // clock of the request being handled
+  void sync_device_error() { device_.error = user_error_ || thermal_.overheated(); }
+  double brightness() const { return brightness_pct_ / 100.0 * thermal_.scale(); }
+
+  voice::ClimateReading climate_;
+  display::ThermalGovernor thermal_;
+  int brightness_pct_ = 100;  // admin setting (day / sunset)
+  bool user_error_ = false;   // set_device error flag
 
   MemoryStore memory_store_;
   std::map<std::string, std::string> secrets_;

@@ -84,6 +84,13 @@ class MatchBackend {
   virtual std::string player_remove(uint32_t id) = 0;
   virtual bool players_load(const std::string& json) = 0;
   virtual void set_commentary(const std::string& level) = 0;
+  /// Panel brightness chosen in the settings (day or sunset value), percent
+  /// 1..100; the board applies its overheat dimming on top.
+  virtual void set_brightness(int percent) { (void)percent; }
+  /// Latest box climate as a JSON object
+  /// {"temperature_c","humidity_pct","brightness_scale","overheated"}, or
+  /// "null" when there is no sensor reading.
+  virtual std::string climate_json() { return "null"; }
 };
 
 struct SavedNetwork {
@@ -177,6 +184,7 @@ class AdminCore {
   void load();
   void save(const char* key);
   std::string settings_json() const;
+  int brightness_percent() const;
   std::string networks_json() const;
 
   // auth

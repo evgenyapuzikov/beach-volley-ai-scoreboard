@@ -20,6 +20,14 @@
 
 namespace beachref::voice {
 
+/// Latest temperature/humidity reading of the board's SHTC3 sensor. It sits
+/// inside the sealed enclosure, so it reads the box, not the air on court.
+struct ClimateReading {
+  bool valid = false;  // false: no sensor (simulator default, before bring-up)
+  double temperature_c = 0;
+  double humidity_pct = 0;
+};
+
 /// Text the caller should show on the board (show_text tool).
 struct TextMessage {
   std::string text;  // sanitized: printable ASCII, <= kMaxTextLength
@@ -36,6 +44,8 @@ struct ToolResult {
   bool engine_changed = false;
   bool has_message = false;
   TextMessage message;
+  /// show_climate: the caller shows its latest ClimateReading on the panel.
+  bool show_climate = false;
 };
 
 class ToolDispatcher {
@@ -51,6 +61,16 @@ class ToolDispatcher {
   /// Convenience: parses `args_json` first ("" means {}).
   ToolResult call(const std::string& name, const std::string& args_json, uint64_t now_ms);
 
+  /// The reading show_climate reports (the owner updates it on every new
+  /// sensor reading).
+  void set_climate(const ClimateReading& reading) { climate_ = reading; }
+  const ClimateReading& climate() const { return climate_; }
+
+  /// Deterministic sentence for a reading, e.g. "Inside the scoreboard box it
+  /// is 41 degrees Celsius and 30 percent humidity. The air on court is
+  /// cooler than that."
+  static std::string climate_announcement(const ClimateReading& reading);
+
   /// Names of the tools this dispatcher implements (must match tools.json).
   static const std::vector<std::string>& tool_names();
 
@@ -65,6 +85,7 @@ class ToolDispatcher {
  private:
   MatchEngine& engine_;
   CommentaryPolicy* policy_;
+  ClimateReading climate_;
 };
 
 }  // namespace beachref::voice

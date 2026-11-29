@@ -105,7 +105,8 @@ Rgb banner_color(const DisplayModel& model, const Banner& b) {
   switch (b.kind) {
     case BannerKind::Switch: return colors::kSwitch;
     case BannerKind::Timeout: return colors::kTimeout;
-    case BannerKind::Message: return colors::kMessage;
+    case BannerKind::Message:
+    case BannerKind::Climate: return colors::kMessage;
     case BannerKind::SetWon:
     case BannerKind::MatchPoint:
     case BannerKind::SetPoint:
@@ -178,6 +179,15 @@ void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& ban
   if (banner.kind == BannerKind::Switch) {
     const uint64_t elapsed = now_ms - banner.start_ms;
     if ((elapsed / 250) % 2 == 1) return;  // flash: 250 ms on / 250 ms off
+  }
+  if (banner.kind == BannerKind::Climate) {
+    // Static, two 5x14 lines: temperature in its heat colour, humidity below.
+    const Rgb heat = banner.heat == 2 ? colors::kStatusError : banner.heat == 1 ? colors::kSwitch : colors::kMessage;
+    draw_text(canvas, banner.text, (kWidth - text_width(banner.text, TextStyle::Banner)) / 2, 1, heat,
+              TextStyle::Banner);
+    draw_text(canvas, banner.text2, (kWidth - text_width(banner.text2, TextStyle::Banner)) / 2, 17,
+              colors::kMessage, TextStyle::Banner);
+    return;
   }
   if (banner.kind == BannerKind::Message) {
     // Running line: centred if it fits, otherwise scrolls in from the right.

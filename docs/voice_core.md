@@ -21,6 +21,7 @@ implements exactly those tools and accepts every declared parameter.
 | `swap_sides` / `set_sides {left_team}` | board orientation |
 | `reset_match` | back to 0-0 |
 | `show_text {text, seconds?}` | running line on the board (≤ 50 ASCII chars) |
+| `show_climate` | box temperature / humidity on the board for 8 s, plus a fixed sentence that says the box reads hotter than the air |
 
 ## Tool results
 
@@ -42,6 +43,10 @@ implements exactly those tools and accepts every declared parameter.
   results. The LLM must take scores from it (CLAUDE.md invariant #1).
 - Errors: `{"ok":false,"tool":"...","error":"..."}`, e.g. `match_over`,
   `nothing_to_undo`, `"team" must be "A" or "B"`.
+- `show_climate` returns `{"climate":{"temperature_c","humidity_pct","where"} | null,
+  "announcement"}` from the reading the owner passed with
+  `set_climate()`, and sets `ToolResult::show_climate` so the caller shows its
+  reading via `BannerDirector::show_climate()`.
 - `show_text` returns the sanitized text; the caller shows it via
   `display::BannerDirector::show_message()`. Non-ASCII becomes `?`; text is
   trimmed and capped at 50 characters.

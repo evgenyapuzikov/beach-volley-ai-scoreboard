@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "session.hpp"
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <random>
@@ -187,6 +189,8 @@ std::string Session::run_tool(const std::string& name, const JsonValue& args) {
   // Remember who played once a match is decided (stats + name suggestions).
   if (r.ok && name == "add_point" && engine_.milestones().match_won) players_.record_match(engine_, now_ms_);
   if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms_);
+  if (r.show_climate)
+    banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms_);
   banners_.update(display::make_display_model(engine_, device_), now_ms_);
   // Finished matches go to the admin history, whatever triggered the point.
   if (r.ok) admin_->on_tool_result(r.json);
@@ -238,7 +242,7 @@ void Session::display_state(std::string* screen, std::string* banner) {
     *screen = "match_over";
   } else if (const display::Banner* b = banners_.current(now_ms_)) {
     *screen = "banner";
-    *banner = b->kind == display::BannerKind::Message ? b->text : display::banner_text(b->kind);
+    *banner = display::banner_label(*b);
   } else {
     *screen = "scoreboard";
   }
@@ -262,6 +266,16 @@ std::string Session::player_remove(uint32_t id) {
 bool Session::players_load(const std::string& json) {
   std::string why;
   return players_.from_json(json, &why) == Status::Ok;
+}
+
+std::string Session::climate_json() {
+  if (!climate_.valid) return "null";
+  JsonWriter w;
+  w.begin_object();
+  w.kv("temperature_c", climate_.temperature_c).kv("humidity_pct", climate_.humidity_pct);
+  w.kv("brightness_scale", thermal_.scale()).kv("overheated", thermal_.overheated());
+  w.end_object();
+  return std::move(w).str();
 }
 
 void Session::set_commentary(const std::string& level) {
@@ -411,11 +425,34 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     if (!opt_string(req, "wifi", &wifi) || !opt_bool(req, "listening", &device_.listening) ||
         !opt_bool(req, "error", &device_.error))
       return error("set_device: a parameter has the wrong type");
+    user_error_ = device_.error;
+    sync_device_error();
     if (wifi == "connected") device_.wifi = WifiState::Connected;
     else if (wifi == "connecting") device_.wifi = WifiState::Connecting;
     else if (wifi == "disconnected") device_.wifi = WifiState::Disconnected;
     else if (!wifi.empty()) return error("\"wifi\" must be connected|connecting|disconnected");
     return ok_with_status();
+  }
+
+  if (cmd == "set_climate") {
+    const JsonValue* t = req.get("temperature_c");
+    const JsonValue* h = req.get("humidity_pct");
+    if (!t && !h) {
+      climate_ = voice::ClimateReading{};  // no sensor fitted: start fresh, no dimming
+      thermal_ = display::ThermalGovernor{};
+    } else {
+      if (!t || !h || !t->is(JsonValue::Type::Number) || !h->is(JsonValue::Type::Number))
+        return error("set_climate: \"temperature_c\" and \"humidity_pct\" must be numbers (or send {} for no sensor)");
+      climate_.valid = true;
+      climate_.temperature_c = std::strtod(t->text.c_str(), nullptr);
+      climate_.humidity_pct = std::strtod(h->text.c_str(), nullptr);
+      thermal_.update(climate_.temperature_c);
+    }
+    dispatcher_.set_climate(climate_);
+    sync_device_error();
+    JsonWriter w;
+    w.begin_object().kv("ok", true).key("climate").raw_json(climate_json()).end_object();
+    return std::move(w).str();
   }
 
   if (cmd == "boot") {
@@ -441,7 +478,8 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
 std::string Session::frame_response(uint64_t now_ms) {
   display::MemoryCanvas canvas(display::layout::kWidth, display::layout::kHeight);
   const char* screen = "scoreboard";
-  const char* banner = nullptr;
+  std::string banner;
+  bool has_banner = false;
 
   if (now_ms < boot_until_ms_) {
     display::render_boot(canvas, boot_text_, device_, now_ms - boot_start_ms_);
@@ -455,8 +493,8 @@ std::string Session::frame_response(uint64_t now_ms) {
       screen = "match_over";
     } else if (const display::Banner* b = banners_.current(now_ms)) {
       screen = "banner";
-      banner = b->kind == display::BannerKind::Message ? b->text.c_str()
-                                                       : display::banner_text(b->kind);
+      banner = display::banner_label(*b);
+      has_banner = true;
     }
   }
 
@@ -467,8 +505,16 @@ std::string Session::frame_response(uint64_t now_ms) {
   w.kv("height", canvas.height());
   w.kv("screen", screen);
   w.key("banner");
-  if (banner) w.value(banner); else w.null();
-  w.kv("rgb", base64_encode(canvas.to_rgb_bytes()));
+  if (has_banner) w.value(banner); else w.null();
+  // What the real panel would emit: admin brightness x overheat dimming.
+  std::string rgb = canvas.to_rgb_bytes();
+  const double scale = brightness();
+  if (scale < 0.999)
+    for (char& c : rgb)
+      c = static_cast<char>(static_cast<uint8_t>(std::lround(static_cast<uint8_t>(c) * scale)));
+  w.kv("rgb", base64_encode(rgb));
+  w.kv("brightness", scale);
+  w.key("climate").raw_json(climate_json());
   w.key("status").raw_json(engine_.status_json());
   w.end_object();
   return std::move(w).str();

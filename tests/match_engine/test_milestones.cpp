@@ -43,6 +43,40 @@ TEST(SideSwitch, IntervalOverride) {
   EXPECT_TRUE(e.milestones().side_switch_due);
 }
 
+TEST(SideSwitch, CustomIntervalAppliesToEverySet) {
+  auto c = make_config({"A1", "A2"}, {"B1", "B2"}, 15, 3);
+  c.side_switch_interval = 7;  // "15 points, switch every 7"
+  auto e = make_engine(c);
+  EXPECT_EQ(e.side_switch_interval(0), 7);
+  EXPECT_EQ(e.side_switch_interval(2), 7);
+  add_points(e, Team::A, 5);
+  EXPECT_FALSE(e.milestones().side_switch_due);
+  add_points(e, Team::B, 2);
+  EXPECT_TRUE(e.milestones().side_switch_due);
+}
+
+TEST(SideSwitch, ZeroMeansNoSideSwitches) {
+  auto c = make_config();
+  c.side_switch_interval = MatchConfig::kNoSideSwitches;
+  auto e = make_engine(c);
+  const Team left = e.left_team();
+  EXPECT_EQ(e.side_switch_interval(0), 0);
+  EXPECT_EQ(e.points_until_side_switch(), -1);
+  for (int i = 0; i < 14; ++i) {
+    e.add_point(i % 2 ? Team::A : Team::B);
+    EXPECT_FALSE(e.milestones().side_switch_due) << "after point " << i + 1;
+  }
+  EXPECT_EQ(e.left_team(), left);  // never swapped automatically
+  e.swap_sides();                  // manual swap still works
+  EXPECT_NE(e.left_team(), left);
+  EXPECT_NE(e.status_json().find(R"("points_until_side_switch":null)"), std::string::npos);
+  EXPECT_NE(e.to_json().find(R"("side_switch_interval":0)"), std::string::npos);
+}
+
+TEST(SideSwitch, AutoIsTheDefault) {
+  EXPECT_EQ(MatchConfig{}.side_switch_interval, MatchConfig::kSideSwitchAuto);
+}
+
 TEST(SideSwitch, PointsUntilSideSwitch) {
   auto e = make_engine(make_config());
   EXPECT_EQ(e.points_until_side_switch(), 7);

@@ -23,6 +23,7 @@
 #include "admin_core/admin_core.hpp"
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
+#include "display_ui/thermal.hpp"
 #include "match_engine/match_engine.hpp"
 #include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
@@ -36,13 +37,15 @@ struct Snapshot {
   bool boot_screen = false;
   std::string boot_text;
   uint64_t boot_started_ms = 0;
+  uint8_t brightness = 0;  // panel level 0..255 (setting x overheat dimming)
 };
 
 class EngineHost : public admin::MatchBackend {
  public:
   using ToolListener = std::function<void(const std::string& result_json)>;
 
-  explicit EngineHost(uint64_t now_ms);
+  /// `max_brightness`: panel level (0..255) for a 100 % setting (Kconfig).
+  EngineHost(uint64_t now_ms, int max_brightness, const display::ThermalLimits& limits = {});
   EngineHost(const EngineHost&) = delete;
   EngineHost& operator=(const EngineHost&) = delete;
 
@@ -60,6 +63,10 @@ class EngineHost : public admin::MatchBackend {
   void show_boot_screen(const std::string& text, uint32_t seconds, uint64_t now_ms);
   void set_device_status(const display::DeviceStatus& status);
   void set_wifi_state(display::WifiState state);
+  /// New SHTC3 reading (sensor task, bring-up). Drives show_climate and the
+  /// overheat dimming; `valid` false = sensor failed (the last dimming stays:
+  /// safer than full brightness in a box that may still be hot).
+  void set_climate(const voice::ClimateReading& reading);
 
   bool match_over();
   /// True once anything but the demo task changed the match (admin page,
@@ -80,6 +87,8 @@ class EngineHost : public admin::MatchBackend {
   std::string player_remove(uint32_t id) override;
   bool players_load(const std::string& json) override;
   void set_commentary(const std::string& level) override;
+  void set_brightness(int percent) override;
+  std::string climate_json() override;
 
  private:
   std::mutex mu_;
@@ -93,6 +102,11 @@ class EngineHost : public admin::MatchBackend {
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;
   ToolListener listener_;
+  int max_brightness_;
+  int brightness_pct_ = 100;
+  bool user_error_ = false;
+  voice::ClimateReading climate_;
+  display::ThermalGovernor thermal_;
   std::atomic<bool> external_control_{false};
 };
 

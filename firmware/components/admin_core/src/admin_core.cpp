@@ -186,6 +186,11 @@ AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(
   std::string players;
   if (p_.store->get("players", &players) && !players.empty()) p_.match->players_load(players);
   p_.match->set_commentary(settings_.commentary);
+  p_.match->set_brightness(brightness_percent());
+}
+
+int AdminCore::brightness_percent() const {
+  return settings_.brightness_mode == "sunset" ? settings_.brightness_sunset : settings_.brightness_day;
 }
 
 void AdminCore::load() {
@@ -509,6 +514,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     w.begin_object().kv("ok", true).key("status").raw_json(p_.match->status_json());
     w.kv("screen", screen).key("banner");
     if (banner.empty()) w.null(); else w.value(banner);
+    w.key("climate").raw_json(p_.match->climate_json());
     w.end_object();
     return json_response(200, std::move(w).str());
   }
@@ -629,6 +635,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     }
     settings_ = s;
     p_.match->set_commentary(settings_.commentary);
+    p_.match->set_brightness(brightness_percent());
     save("settings");
     return json_response(200, R"({"ok":true,"settings":)" + settings_json() + "}");
   }

@@ -37,6 +37,7 @@ add_executable(display_ui_tests
   display_ui/test_banners.cpp
   display_ui/test_screens.cpp
   display_ui/test_power_budget.cpp
+  display_ui/test_thermal.cpp
 )
 target_link_libraries(display_ui_tests PRIVATE beachref::display_ui GTest::gtest_main)
 target_include_directories(display_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

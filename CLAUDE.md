@@ -107,7 +107,7 @@ Must implement complete, deterministic beach volleyball logic:
 - **Game State & Rules:**
   - Tracks current set points, sets won, serving team, and **exact current server per team**.
   - **Server rotation:** Advances a team's server index **only on a side-out** (when serve switches to that team), cycling through the team's player list in order.
-  - **Side switch alerts:** Automatically flags `side_switch_due = true` when `(scoreA + scoreB) % 7 == 0` in 21-point sets, or `% 5 == 0` in 15-point sets (configurable interval). With `auto_swap_sides` (default on) the board's left/right orientation swaps automatically on that point, and undoing the point swaps it back; the scoreboard shows a yellow `<-->` switch sign next to the score until the next point.
+  - **Side switch alerts:** Automatically flags `side_switch_due = true` when `(scoreA + scoreB) % 7 == 0` in 21-point sets, or `% 5 == 0` in 15-point sets (configurable per match: any interval, or `0` = no side switches). With `auto_swap_sides` (default on) the board's left/right orientation swaps automatically on that point, and undoing the point swaps it back; the scoreboard shows a yellow `<-->` switch sign next to the score until the next point.
   - **Technical timeout:** Flags technical timeout at total `21` points in a 21-point set (optional toggle).
   - **Match milestones:** Detects `set_point`, `match_point`, `deuce`, `set_won`, `match_won`, and **serve streaks** (3+ consecutive points by the same server).
   - **Event Log & Undo:** Stores an ordered history of immutable state transitions so `undo_last_point()` accurately reverts score, side-outs, server rotation, and set boundaries.
@@ -123,6 +123,7 @@ Must implement complete, deterministic beach volleyball logic:
   - Small grey **match clock** (`m:ss`, 3×5 px) at the bottom centre; sets won as a small digit under each score.
   - Tiny top-corner **Status Pixel** (Wi-Fi state / Mic-Listening pulse / Error state).
   - Full-width temporary event banners (3–4 seconds): `SWITCH` (flashing yellow on side switch), `SET PT`, `MATCH PT`, `ACE!`, and boot IP/mDNS scroll (`beachref.local`).
+  - **Climate screen on request** (`show_climate`): static `BOX 41C` / `RH 30%` for 8 s, never on the scoreboard. **Overheat dimming** (`display::ThermalGovernor`): panel dims from 55 °C box temperature to 10 % at 65 °C (red status pixel), recovering 3 °C lower; panel brightness = Kconfig level × admin day/sunset % × overheat factor.
 
 ### C. `voice_agent/` & `prompts/` (Voice AI Pipeline)
 - **Preferred Architecture (Turn-Based, Low Cost & Wind-Resilient):**
@@ -133,11 +134,12 @@ Must implement complete, deterministic beach volleyball logic:
   - Always announce score + server + side switch concisely.
   - Only add jokes, encouragement, or playful roasts when `commentary_cooldown` expires (e.g., every 3–4 points), on a 3+ point streak, at side switches/set point, or when explicitly prompted (*"Hey Ref, roast Kirill"*).
 - **LLM Tool-Calling Contract:** the single source of truth is [`prompts/tools.json`](prompts/tools.json) (JSON Schema parameters). It is sent to the LLM by the desktop harness, embedded in firmware, and checked against the C++ `voice::ToolDispatcher` by `tests/voice_core`. Tools:
-  - `start_match` — `win_points`, `best_of_sets` (1/3/5), `point_cap`, `deciding_set_point_cap`, `win_by_two`, `team_a_name` / `team_a_players`, `team_b_name` / `team_b_players` (default names `Team 1` / `Team 2`), `first_server_team` (`A`/`B`).
+  - `start_match` — `win_points`, `best_of_sets` (1/3/5), `point_cap`, `deciding_set_point_cap`, `side_switch_interval` (omit = standard 7/5, `0` = no side switches, `N` = every N points), `win_by_two`, `team_a_name` / `team_a_players`, `team_b_name` / `team_b_players` (default names `Team 1` / `Team 2`), `first_server_team` (`A`/`B`).
   - `add_point` — `team` (`A`/`B`), optional `reason` (`normal`/`ace`/`block`/`out`/`net`).
   - `undo_last_point`, `query_status`, `swap_sides`, `reset_match` — no parameters.
   - `set_sides` — `left_team` (`A`/`B`); idempotent, prefer it when the user names a side.
   - `show_text` — `text` (≤ 50 ASCII chars, running line on the board), optional `seconds`.
+  - `show_climate` — no parameters; shows the SHTC3 box temperature/humidity on the board for 8 s (on request only) and returns a sentence saying the box reads hotter than the air on court.
   - Every tool result carries a fresh engine status and a deterministic `announcement` sentence; `add_point` also returns `events` and a `commentary` decision (speak / banter / instruction). The LLM must state scores only from these, never from memory.
 
 ### D. `web_admin/` & `web_ui/` (Networking, Admin & Garmin Fallback)

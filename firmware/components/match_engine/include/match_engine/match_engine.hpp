@@ -96,8 +96,10 @@ class MatchEngine {
   int set_target(int set_index) const;
   /// Point cap of a set (0 = uncapped).
   int set_cap(int set_index) const;
+  /// Effective interval for a set: 0 = no side switches.
   int side_switch_interval(int set_index) const;
-  /// Rallies left until the next side switch in the current set.
+  /// Rallies left until the next side switch in the current set; -1 when the
+  /// match has no side switches (JSON: null).
   int points_until_side_switch() const;
   bool is_match_over() const { return state_.phase == Phase::MatchOver; }
   /// Winner of the match; only meaningful when is_match_over().

@@ -13,6 +13,7 @@
           "point_cap": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Score cap for regular sets; 0 = no cap. With win-by-two, the first team to reach the cap wins the set."},
           "deciding_set_point_cap": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Score cap for the deciding set; 0 = no cap."},
           "win_by_two": {"type": "boolean", "description": "Sets must be won by two points (default true)."},
+          "side_switch_interval": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Teams switch court sides every this many points in every set; 0 = no side switches. Omit for the standard rule (every 7 points in sets to 21, every 5 in sets to 15). Use only when the players ask, e.g. 'switch every 7' or 'no switching'."},
           "auto_swap_sides": {"type": "boolean", "description": "Swap the teams on the board automatically at each side switch (default true)."},
           "team_a_name": {"type": "string", "description": "Name of team A (default 'Team 1')."},
           "team_a_players": {"type": "array", "items": {"type": "string"}, "description": "Team A player names in serving order."},
@@ -22,6 +23,11 @@
         },
         "required": []
       }
+    },
+    {
+      "name": "show_climate",
+      "description": "Show the temperature and humidity on the board for a few seconds and get the reading. The sensor is inside the sealed scoreboard box, so it reads hotter than the air on court: always say so. Use when asked how hot or humid it is.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
     },
     {
       "name": "add_point",
