@@ -64,7 +64,8 @@ class AdminApiTest(unittest.TestCase):
         self.start()
 
     def start(self, pin=None):
-        self.httpd, self.sim = server.serve(SIM, "127.0.0.1", 0, str(self.state), pin)
+        self.logs = []
+        self.httpd, self.sim = server.serve(SIM, "127.0.0.1", 0, str(self.state), pin, log=self.logs.append)
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.c = Client(self.base)
@@ -296,6 +297,22 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(self.c.post("/garmin-score", {"home": 9, "away": 1})[0], 409)
         self.assertEqual(self.c.post("/garmin-score", {"foo": 1})[0], 400)
         self.assertEqual(self.c.post("/garmin-score", {"team": "C"})[0], 400)
+
+    def test_garmin_requests_are_logged(self):
+        self.assertEqual(self.c.get("/garmin-score?team=A")[0], 200)
+        raw = b'{"foo":\n "bar"}'  # a line break in the payload stays on one log line
+        self.assertEqual(self.c.post("/garmin-score", raw=raw, ctype="application/json")[0], 400)
+        self.c.get("/api/v1/status")  # not logged
+        self.assertEqual(len(self.logs), 2, self.logs)
+        for line in self.logs:
+            self.assertTrue(line.startswith("garmin: "))
+            self.assertNotIn("\n", line)
+        get, post = (json.loads(line[len("garmin: "):]) for line in self.logs)
+        self.assertEqual((get["method"], get["path"], get["status"]), ("GET", "/garmin-score?team=A", 200))
+        self.assertIn('"ok":true', get["reply"])
+        self.assertEqual((post["method"], post["status"], post["type"]), ("POST", 400, "application/json"))
+        self.assertEqual(post["body"], raw.decode())
+        self.assertEqual(post["from"], "127.0.0.1")
 
     def test_garmin_mapping_is_configurable(self):
         status, r = self.c.put("/api/v1/garmin", {"team_field": "side", "home_team": "B"})

@@ -112,6 +112,7 @@ cd ~/beachref
 docker compose pull && docker compose up -d         # newest image from main
 docker compose ps                                   # "healthy"?
 docker compose logs --tail 50 app                   # each voice request is logged in one line
+docker compose logs -f app | grep garmin:           # Garmin watch requests, with their payload
 docker compose down                                 # stop (match state and certificate are kept)
 ```
 
