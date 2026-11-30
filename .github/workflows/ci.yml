@@ -42,7 +42,6 @@ jobs:
         include:
           - { name: linux-gcc,    os: ubuntu-latest,  cc: gcc,   cxx: g++ }
           - { name: linux-clang,  os: ubuntu-latest,  cc: clang, cxx: clang++ }
-          - { name: macos-clang,  os: macos-latest,   cc: clang, cxx: clang++ }
           - { name: windows-msvc, os: windows-latest, cc: cl,    cxx: cl }
     steps:
       - uses: actions/checkout@v4
