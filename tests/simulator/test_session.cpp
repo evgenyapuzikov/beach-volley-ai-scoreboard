@@ -324,3 +324,58 @@ TEST(SimSession, LocalCommands) {
   EXPECT_TRUE(contains(r, R"("kind":"rejected")"));
   EXPECT_TRUE(contains(r, R"("clips":["say_again"])"));
 }
+
+// ---- The match survives a restart (saved in the store, replayed on start) -----------
+
+TEST(SimSession, MatchSurvivesRestart) {
+  sim::MemoryStore store;
+  std::string before;
+  {
+    Session s(&store);
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"start_match","players_per_team":2,"team_a_name":"Sharks","win_points":15})", 1000)));
+    for (const char* team : {"B", "A", "A", "B", "B"})
+      ASSERT_TRUE(ok(call(s, std::string(R"({"cmd":"add_point","team":")") + team + "\"}", 2000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"undo_last_point"})", 3000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"swap_sides"})", 4000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"tool","name":"add_point","args":{"team":"A","reason":"ace"}})", 5000)));
+    ASSERT_FALSE(ok(call(s, R"({"cmd":"set_sides","left_team":"X"})", 5500)));  // failed: not saved
+    before = s.engine().to_json();
+  }
+  Session s(&store);
+  EXPECT_EQ(s.engine().to_json(), before);
+  EXPECT_EQ(s.engine().config().team_a.name, "Sharks");
+  EXPECT_EQ(s.engine().config().players_per_team, 2);
+  // Undo history came back too, and new actions keep being saved.
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"undo_last_point"})")));
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"B"})")));
+  const std::string after = s.engine().status_json();
+  Session again(&store);
+  EXPECT_EQ(again.engine().status_json(), after);
+}
+
+TEST(SimSession, ResetAndNewMatchReplaceTheSavedMatch) {
+  sim::MemoryStore store;
+  {
+    Session s(&store);
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"start_match","team_b_name":"Gulls"})")));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"A"})")));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"reset_match"})")));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"B"})")));
+  }
+  Session s(&store);
+  EXPECT_EQ(s.engine().config().team_b.name, "Gulls");  // reset keeps the settings
+  EXPECT_EQ(s.engine().score(Team::A), 0);
+  EXPECT_EQ(s.engine().score(Team::B), 1);
+}
+
+TEST(SimSession, NoStoreOrUnreadableSavedMatchStartsFresh) {
+  Session none;
+  EXPECT_EQ(none.engine().score(Team::A), 0);
+  sim::MemoryStore store;
+  store.set("match", "{\"version\":1}");
+  Session s(&store);
+  EXPECT_EQ(s.engine().config().team_a.name, "Team 1");
+  store.set("match", R"({"version":1,"started_unix":1,"start":{"win_points":0},"ops":[]})");
+  Session bad(&store);
+  EXPECT_EQ(bad.engine().config().win_points, 21);
+}

@@ -122,6 +122,41 @@ std::string to_text(const JsonValue& v) {
   return std::move(w).str();
 }
 
+// JsonValue back to text (saved tool arguments).
+void write_json(JsonWriter& w, const JsonValue& v) {
+  switch (v.type) {
+    case JsonValue::Type::Null: w.null(); break;
+    case JsonValue::Type::Bool: w.value(v.boolean); break;
+    case JsonValue::Type::Number: w.raw_json(v.text); break;
+    case JsonValue::Type::String: w.value(v.text); break;
+    case JsonValue::Type::Array:
+      w.begin_array();
+      for (const JsonValue& item : v.items) write_json(w, item);
+      w.end_array();
+      break;
+    case JsonValue::Type::Object:
+      w.begin_object();
+      for (std::size_t i = 0; i < v.items.size(); ++i) {
+        w.key(v.keys[i].c_str());
+        write_json(w, v.items[i]);
+      }
+      w.end_object();
+      break;
+  }
+}
+
+std::string json_text(const JsonValue& v) {
+  JsonWriter w;
+  write_json(w, v);
+  return std::move(w).str();
+}
+
+// Tools that change the match: saved so the match survives a restart.
+bool changes_match(const std::string& tool) {
+  return tool == "start_match" || tool == "add_point" || tool == "undo_last_point" ||
+         tool == "swap_sides" || tool == "set_sides" || tool == "reset_match";
+}
+
 }  // namespace
 
 // ---- admin state stores ------------------------------------------------------------
@@ -181,10 +216,91 @@ Session::Session(admin::Store* store) {
   device_.wifi = WifiState::Connected;
   const admin::Ports ports{store ? store : &memory_store_, this, this, this, this, this};
   admin_ = std::make_unique<admin::AdminCore>(ports);
+  store_ = store;
+  restore_match();
+}
+
+void Session::record_match(const std::string& name, const JsonValue& args) {
+  if (name == "start_match" || name == "reset_match") {
+    if (name == "start_match") match_start_args_ = json_text(args);
+    match_ops_.clear();
+    match_started_unix_ = unix_seconds();
+    match_start_ms_ = now_ms_;
+  } else {
+    JsonWriter w;
+    w.begin_object().kv("t", now_ms_ - match_start_ms_).kv("tool", name);
+    w.key("args");
+    write_json(w, args);
+    w.end_object();
+    match_ops_.push_back(std::move(w).str());
+  }
+  save_match();
+}
+
+void Session::save_match() {
+  if (!store_) return;
+  std::string ops = "[";
+  for (std::size_t i = 0; i < match_ops_.size(); ++i) ops += (i ? "," : "") + match_ops_[i];
+  ops += "]";
+  JsonWriter w;
+  w.begin_object().kv("version", 1);
+  w.kv("started_unix", static_cast<uint64_t>(match_started_unix_ > 0 ? match_started_unix_ : 0));
+  w.key("start").raw_json(match_start_args_);
+  w.key("ops").raw_json(ops);
+  w.end_object();
+  store_->set("match", std::move(w).str());
+}
+
+void Session::restore_match() {
+  std::string text;
+  if (!store_ || !store_->get("match", &text) || text.empty()) return;
+  JsonValue m;
+  std::string why;
+  const JsonValue* start = nullptr;
+  const JsonValue* ops = nullptr;
+  uint64_t started = 0;
+  if (!json::parse_json(text, &m, &why) || !(start = m.get("start")) || !start->is(JsonValue::Type::Object) ||
+      !(ops = m.get("ops")) || !ops->is(JsonValue::Type::Array) || !m.get("started_unix") ||
+      !m.get("started_unix")->as_u64(&started)) {
+    std::fprintf(stderr, "beachref_sim: saved match ignored (unreadable)\n");
+    return;
+  }
+  // Replay on a clock where the match started at 0; afterwards the session
+  // clock continues from the wall time elapsed since the start.
+  if (!dispatcher_.call("start_match", *start, 0).ok) {
+    std::fprintf(stderr, "beachref_sim: saved match ignored (bad settings)\n");
+    engine_ = MatchEngine{};
+    return;
+  }
+  uint64_t last_t = 0;
+  std::size_t replayed = 0;
+  for (const JsonValue& op : ops->items) {
+    const JsonValue* tool = op.get("tool");
+    const JsonValue* args = op.get("args");
+    uint64_t t = 0;
+    if (!tool || !tool->is(JsonValue::Type::String) || !changes_match(tool->text) ||
+        tool->text == "start_match" || tool->text == "reset_match" || !args ||
+        !op.get("t") || !op.get("t")->as_u64(&t))
+      break;  // keep what replayed so far
+    if (!dispatcher_.call(tool->text, *args, t).ok) break;
+    match_ops_.push_back(json_text(op));
+    last_t = t;
+    ++replayed;
+  }
+  policy_.reset();
+  match_start_args_ = json_text(*start);
+  match_started_unix_ = static_cast<int64_t>(started);
+  match_start_ms_ = 0;
+  const int64_t elapsed_s = unix_seconds() - match_started_unix_;
+  const uint64_t elapsed_ms = elapsed_s > 0 ? static_cast<uint64_t>(elapsed_s) * 1000u : 0u;
+  clock_offset_ms_ = elapsed_ms > last_t ? elapsed_ms : last_t;
+  now_ms_ = clock_offset_ms_;
+  std::fprintf(stderr, "beachref_sim: match restored (%zu of %zu actions)\n", replayed, ops->items.size());
 }
 
 voice::ToolResult Session::run_tool(const std::string& name, const JsonValue& args) {
   const voice::ToolResult r = dispatcher_.call(name, args, now_ms_);
+  if (r.ok && changes_match(name)) record_match(name, args);
   if (r.ok && name == "start_match") banners_.clear();
   // Remember who played once a match is decided (stats + name suggestions).
   if (r.ok && name == "add_point" && engine_.milestones().match_won) players_.record_match(engine_, now_ms_);
@@ -356,7 +472,7 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
   if (!json::parse_json(line, &req, &perr)) return error("bad JSON: " + perr);
   if (!req.is(JsonValue::Type::Object)) return error("request must be a JSON object");
 
-  uint64_t now = clock_ms;
+  uint64_t now = clock_ms + clock_offset_ms_;
   if (const JsonValue* t = req.get("now_ms")) {
     if (!t->as_u64(&now)) return error("now_ms must be a non-negative integer");
   }
