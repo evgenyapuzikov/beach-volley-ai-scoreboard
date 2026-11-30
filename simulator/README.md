@@ -21,10 +21,21 @@ Open <http://localhost:8064>. The server binds to `127.0.0.1` only. On Windows
 with WSL, run both commands in WSL and open the URL in the Windows browser
 (WSL forwards localhost).
 
-## Voice harness
+## Voice
 
-Talk to the referee with your laptop: [`voice/`](voice/README.md) (Gemini,
-push-to-talk). It drives this same server, so the LED page shows every point.
+**On the page:** `python3 simulator/server.py --voice` adds a *Hold to talk*
+button (or hold the space bar). The browser records the clip and sends it to
+`/api/voice` ([`voice/web_voice.py`](voice/web_voice.py)): local commands
+([docs/local_commands.md](../docs/local_commands.md)) are recognised by Vosk
+and answered with clips; anything else goes to the Gemini referee (key in
+`voice/.env`), whose reply the browser speaks. `--llm none` = local commands
+only. Needs `pip install -r simulator/voice/requirements-server.txt`. The
+microphone works on `localhost` or over HTTPS. This is what the cloud demo
+runs: [docs/deploy.md](../docs/deploy.md).
+
+**Desktop harness:** talk to the referee with your laptop's mic and speaker:
+[`voice/`](voice/README.md) (Gemini, push-to-talk). It drives this same
+server, so the LED page shows every point.
 
 ## Admin page and REST API
 

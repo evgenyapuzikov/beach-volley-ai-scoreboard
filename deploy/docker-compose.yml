@@ -1,0 +1,41 @@
+# BeachRef simulator on a VM: docs/deploy.md
+#   cp .env.example .env   # then fill it in (never commit .env)
+#   docker compose pull && docker compose up -d
+
+services:
+  app:
+    image: ghcr.io/evgenyapuzikov/beachref-sim:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      BEACHREF_ADMIN_PIN: ${BEACHREF_ADMIN_PIN:-}
+      BEACHREF_PERSONA: ${BEACHREF_PERSONA:-classic}
+      BEACHREF_VOICE_PER_MINUTE: ${BEACHREF_VOICE_PER_MINUTE:-20}
+      BEACHREF_LLM_PER_DAY: ${BEACHREF_LLM_PER_DAY:-300}
+    volumes:
+      - beachref-data:/data
+    mem_limit: 1g
+    # Not published: only Caddy reaches it.
+    expose: ["8064"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"     # Let's Encrypt check + redirect to HTTPS
+      - "8080:8080" # the site (HTTPS)
+    environment:
+      SITE_HOST: ${SITE_HOST:?set SITE_HOST in .env}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER in .env}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?set BASIC_AUTH_HASH in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 256m
+
+volumes:
+  beachref-data:
+  caddy-data:
+  caddy-config:

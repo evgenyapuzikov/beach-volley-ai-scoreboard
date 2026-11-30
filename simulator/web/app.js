@@ -211,6 +211,178 @@ function showStatus(frame) {
   $("readout").textContent = parts.join("  ·  ");
 }
 
+// ---- Voice (server.py --voice): hold to talk, 16 kHz WAV to /api/voice -------------------
+const VOICE_RATE = 16000;
+const voice = {
+  info: null, stream: null, ctx: null, src: null, node: null, chunks: [], rate: 48000,
+  recording: false, busy: false, started: 0, timer: 0,
+};
+
+async function initVoice() {
+  try {
+    const res = await fetch("/api/voice");
+    if (!res.ok) return;  // server started without --voice
+    voice.info = await res.json();
+  } catch (_) { return; }
+  $("voiceCard").hidden = false;
+  if (!navigator.mediaDevices || !window.isSecureContext) {
+    $("talk").disabled = true;
+    $("voiceHint").textContent = "The microphone needs HTTPS (or localhost).";
+    return;
+  }
+  const talk = $("talk");
+  talk.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    talk.setPointerCapture(e.pointerId);
+    startTalk();
+  });
+  talk.addEventListener("pointerup", stopTalk);
+  talk.addEventListener("pointercancel", stopTalk);
+  talk.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+async function startTalk() {
+  if (voice.recording || voice.busy) return;
+  voice.recording = true;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  try {
+    if (!voice.stream) {
+      voice.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    }
+    voice.ctx = voice.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    await voice.ctx.resume();
+  } catch (e) {
+    voice.recording = false;
+    logVoice("err", `Microphone not available: ${e.message}`);
+    return;
+  }
+  if (!voice.recording) return;  // released while the permission prompt was open
+  voice.rate = voice.ctx.sampleRate;
+  voice.chunks = [];
+  voice.src = voice.ctx.createMediaStreamSource(voice.stream);
+  // ScriptProcessor is deprecated but works everywhere without a separate worklet file.
+  voice.node = voice.ctx.createScriptProcessor(4096, 1, 1);
+  voice.node.onaudioprocess = (ev) => {
+    if (voice.recording) voice.chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  };
+  voice.src.connect(voice.node);
+  voice.node.connect(voice.ctx.destination);  // outputs silence; needed for processing to run
+  voice.started = performance.now();
+  $("talk").classList.add("rec");
+  $("talkLabel").textContent = "Listening… release to send";
+  voice.timer = setTimeout(stopTalk, (voice.info.max_seconds || 6) * 1000);
+}
+
+async function stopTalk() {
+  if (!voice.recording) return;
+  voice.recording = false;
+  clearTimeout(voice.timer);
+  $("talk").classList.remove("rec");
+  $("talkLabel").textContent = "Hold to talk";
+  if (!voice.node) return;
+  voice.src.disconnect();
+  voice.node.disconnect();
+  voice.node = null;
+  if (performance.now() - voice.started < 300) {
+    logVoice("err", "Too short: keep holding while you speak.");
+    return;
+  }
+  const wav = encodeWav(resample(voice.chunks, voice.rate, VOICE_RATE), VOICE_RATE);
+  voice.busy = true;
+  $("talk").classList.add("busy");
+  $("talkLabel").textContent = "Thinking…";
+  try {
+    const res = await fetch("/api/voice", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    showVoiceResult(data);
+  } catch (e) {
+    logVoice("err", `Server unreachable: ${e.message}`);
+  } finally {
+    voice.busy = false;
+    $("talk").classList.remove("busy");
+    $("talkLabel").textContent = "Hold to talk";
+  }
+}
+
+function resample(chunks, from, to) {
+  let n = 0;
+  for (const c of chunks) n += c.length;
+  const input = new Float32Array(n);
+  let o = 0;
+  for (const c of chunks) { input.set(c, o); o += c.length; }
+  if (from === to) return input;
+  const ratio = from / to;
+  const out = new Float32Array(Math.floor(n / ratio));
+  for (let i = 0; i < out.length; i++) {  // average each source window: a simple low-pass
+    const a = Math.floor(i * ratio), b = Math.min(n, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = a; j < b; j++) sum += input[j];
+    out[i] = b > a ? sum / (b - a) : input[a] || 0;
+  }
+  return out;
+}
+
+function encodeWav(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const v = new DataView(buf);
+  const str = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const x = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+function logVoice(cls, text) {
+  const log = $("voiceLog");
+  const hint = $("voiceHint");
+  if (hint) hint.remove();
+  const p = document.createElement("p");
+  p.className = cls;
+  p.textContent = text;
+  log.prepend(p);
+  while (log.children.length > 9) log.lastChild.remove();
+}
+
+function showVoiceResult(d) {
+  if (!d.ok) { logVoice("err", d.error || "Voice request failed"); return; }
+  const via = d.path === "local" ? `local command ${d.command}${d.tool ? " → " + d.tool : ""}`
+    : d.path === "llm" ? `AI referee${d.tools && d.tools.length ? " → " + d.tools.map((t) => t.name).join(", ") : ""}`
+    : d.limit ? "AI referee daily limit reached" : "not understood";
+  // Newest first: the log reads top-down as heard, reply, how.
+  logVoice("meta", `${via} · ${d.ms} ms`);
+  logVoice("ref", `Ref: ${d.text || "(silent)"}`);
+  if (d.heard) logVoice("you", `Heard: “${d.heard}”`);
+  if (d.note) toast(d.note);
+  if (!$("voiceSpeak").checked || !d.text) return;
+  if (d.clips && d.clips.length && d.clips_available) playClips(d.clips);
+  else speak(d.text);
+}
+
+async function playClips(ids) {
+  for (const id of ids) {
+    const a = new Audio(`/clips/${id}.wav`);
+    try {
+      await a.play();
+      await new Promise((done) => { a.onended = done; a.onerror = done; });
+    } catch (_) { return; }
+  }
+}
+
+function speak(text) {
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-US";
+  u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+
 // ---- Wiring -----------------------------------------------------------------------------
 function point(team, ace = false) {
   cmd({ cmd: "add_point", team, reason: ace ? "ace" : $("reason").value });
@@ -287,9 +459,18 @@ function wire() {
     };
   });
 
+  document.addEventListener("keyup", (e) => {
+    if (e.code === "Space" && voice.recording) { e.preventDefault(); stopTalk(); }
+  });
   document.addEventListener("keydown", (e) => {
     if (e.target.closest("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.code) {
+      case "Space":
+        if (!voice.info || $("talk").disabled) return;
+        // A focused button would also be "clicked" by the space bar (e.g. +1 for a team).
+        if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();
+        if (!e.repeat) startTalk();
+        break;
       case "Digit1": case "Numpad1": point("A", e.shiftKey); break;
       case "Digit2": case "Numpad2": point("B", e.shiftKey); break;
       case "KeyZ": cmd({ cmd: "undo_last_point" }); break;
@@ -309,3 +490,4 @@ loadPrefs();
 wire();
 updateModeUi();
 connect();
+initVoice();
