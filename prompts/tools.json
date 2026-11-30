@@ -15,6 +15,7 @@
           "win_by_two": {"type": "boolean", "description": "Sets must be won by two points (default true)."},
           "side_switch_interval": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Teams switch court sides every this many points in every set; 0 = no side switches. Omit for the standard rule (every 7 points in sets to 21, every 5 in sets to 15). Use only when the players ask, e.g. 'switch every 7' or 'no switching'."},
           "auto_swap_sides": {"type": "boolean", "description": "Swap the teams on the board automatically at each side switch (default true)."},
+          "players_per_team": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Players per team, e.g. 2 for 2v2, 3 for 3v3. Lets the board show which player serves when no names are given. A team with names must list exactly this many."},
           "team_a_name": {"type": "string", "description": "Name of team A (default 'Team 1')."},
           "team_a_players": {"type": "array", "items": {"type": "string"}, "description": "Team A player names in serving order."},
           "team_b_name": {"type": "string", "description": "Name of team B (default 'Team 2')."},

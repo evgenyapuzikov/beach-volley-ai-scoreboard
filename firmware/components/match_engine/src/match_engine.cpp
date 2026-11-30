@@ -61,7 +61,7 @@ const char* to_string(Phase p) {
 MatchEngine::MatchEngine() { reset_match(0); }
 
 bool MatchEngine::validate_config(const MatchConfig& c, std::string* error) {
-  auto fail = [error](const char* msg) {
+  auto fail = [error](const std::string& msg) {
     if (error) *error = msg;
     return false;
   };
@@ -82,6 +82,13 @@ bool MatchEngine::validate_config(const MatchConfig& c, std::string* error) {
   if (c.team_a.players.size() > static_cast<size_t>(kMaxPlayersPerTeam) ||
       c.team_b.players.size() > static_cast<size_t>(kMaxPlayersPerTeam))
     return fail("too many players in a team (max 8)");
+  if (c.players_per_team < 0 || c.players_per_team > kMaxPlayersPerTeam)
+    return fail("players_per_team must be 0..8");
+  if (c.players_per_team > 0)
+    for (const TeamConfig* tc : {&c.team_a, &c.team_b})
+      if (!tc->players.empty() && tc->players.size() != static_cast<size_t>(c.players_per_team))
+        return fail(tc->name + " has " + std::to_string(tc->players.size()) + " player names but players_per_team is " +
+                    std::to_string(c.players_per_team));
   return true;
 }
 
@@ -141,7 +148,7 @@ bool at_set_start(const MatchState& s) {
 
 Status MatchEngine::set_first_server(Team team, int player_index) {
   if (!at_set_start(state_)) return Status::InvalidState;
-  const int n = roster_size(team);
+  const int n = team_size(team);
   if (player_index < 0 || player_index >= std::max(n, 1)) return Status::InvalidArgument;
 
   state_.sets[state_.current_set].first_server = team;
@@ -154,7 +161,7 @@ Status MatchEngine::set_first_server(Team team, int player_index) {
 
 Status MatchEngine::set_starting_server(Team team, int player_index) {
   if (!at_set_start(state_)) return Status::InvalidState;
-  const int n = roster_size(team);
+  const int n = team_size(team);
   if (player_index < 0 || player_index >= std::max(n, 1)) return Status::InvalidArgument;
 
   const auto t = slot(team);
@@ -163,13 +170,14 @@ Status MatchEngine::set_starting_server(Team team, int player_index) {
   return Status::Ok;
 }
 
-int MatchEngine::roster_size(Team t) const {
-  return static_cast<int>(config_.team(t).players.size());
+int MatchEngine::team_size(Team t) const {
+  const auto& names = config_.team(t).players;
+  return names.empty() ? config_.players_per_team : static_cast<int>(names.size());
 }
 
 void MatchEngine::advance_rotation(Team t) {
   const auto i = slot(t);
-  const int n = std::max(roster_size(t), 1);
+  const int n = std::max(team_size(t), 1);
   if (state_.server_index[i] < 0) {
     state_.server_index[i] = static_cast<int8_t>(state_.starting_server[i]);
   } else {
@@ -308,7 +316,7 @@ Team MatchEngine::serving_team() const {
 
 int MatchEngine::current_server_index() const {
   const Team t = serving_team();
-  if (roster_size(t) == 0) return -1;
+  if (team_size(t) == 0) return -1;
   // A new set starts each team's order at player 0 (begin_set()).
   if (state_.phase == Phase::SetOver) return 0;
   return state_.server_index[slot(t)];
@@ -316,8 +324,9 @@ int MatchEngine::current_server_index() const {
 
 std::string MatchEngine::current_server_name() const {
   const int i = current_server_index();
-  if (i < 0) return {};
-  return config_.team(serving_team()).players[static_cast<size_t>(i)];
+  const auto& names = config_.team(serving_team()).players;
+  if (i < 0 || static_cast<size_t>(i) >= names.size()) return {};
+  return names[static_cast<size_t>(i)];
 }
 
 bool MatchEngine::is_deciding_set(int set_index) const {

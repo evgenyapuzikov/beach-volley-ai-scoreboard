@@ -135,7 +135,7 @@ Must implement complete, deterministic beach volleyball logic:
   - Always announce score + server + side switch concisely.
   - Only add jokes, encouragement, or playful roasts when `commentary_cooldown` expires (e.g., every 3–4 points), on a 3+ point streak, at side switches/set point, or when explicitly prompted (*"Hey Ref, roast Kirill"*).
 - **LLM Tool-Calling Contract:** the single source of truth is [`prompts/tools.json`](prompts/tools.json) (JSON Schema parameters). It is sent to the LLM by the desktop harness, embedded in firmware, and checked against the C++ `voice::ToolDispatcher` by `tests/voice_core`. Tools:
-  - `start_match` — `win_points`, `best_of_sets` (1/3/5), `point_cap`, `deciding_set_point_cap`, `side_switch_interval` (omit = standard 7/5, `0` = no side switches, `N` = every N points), `win_by_two`, `team_a_name` / `team_a_players`, `team_b_name` / `team_b_players` (default names `Team 1` / `Team 2`), `first_server_team` (`A`/`B`).
+  - `start_match` — `win_points`, `best_of_sets` (1/3/5), `point_cap`, `deciding_set_point_cap`, `side_switch_interval` (omit = standard 7/5, `0` = no side switches, `N` = every N points), `players_per_team` (2/3/4: serving player numbers without names), `win_by_two`, `team_a_name` / `team_a_players`, `team_b_name` / `team_b_players` (default names `Team 1` / `Team 2`), `first_server_team` (`A`/`B`).
   - `add_point` — `team` (`A`/`B`), optional `reason` (`normal`/`ace`/`block`/`out`/`net`).
   - `undo_last_point`, `query_status`, `swap_sides`, `reset_match` — no parameters.
   - `set_sides` — `left_team` (`A`/`B`); idempotent, prefer it when the user names a side.

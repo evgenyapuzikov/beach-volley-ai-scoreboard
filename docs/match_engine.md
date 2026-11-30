@@ -22,6 +22,7 @@ Header: [`match_engine/match_engine.hpp`](../firmware/components/match_engine/in
 | `technical_timeout_enabled` | `true` | |
 | `technical_timeout_at` | `21` | flagged at this set total, only in sets whose target ≥ it |
 | `team_a` / `team_b` | `Team 1` `#00A0FF` / `Team 2` `#FF2020` | `players` = serving order, 0..8 players |
+| `players_per_team` | `0` | players in a team entered without names (2 = 2v2): the server still rotates, the board shows the player number, the announcement says "player 2 (Team 1)". `0` = size from the name lists. When set, a team with names must list exactly this many. `team_size(t)` gives the result |
 | `first_server` | `A` | serving team of set 1 |
 
 `start_match()` validates and returns `Status::InvalidConfig` (with a message)
