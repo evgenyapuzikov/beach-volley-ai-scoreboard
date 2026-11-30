@@ -51,7 +51,8 @@ x: 0          25 26     37 38         63
 - **Serve indicator** (centre, serving team's colour, no serve bar): the
   server's number, 5×14 px (7 cm), x 29–33, y 10–23 — the next server's
   position in that team's player list, i.e. the serving order entered at
-  match start (1 = first player). With fewer than 2 players in the serving
+  match start (1 = first player); teams without names count with
+  `players_per_team`. With fewer than 2 players in the serving
   team, a 4×4 dot instead. Between sets it already shows the next set's first
   server. Hidden once the match is over.
 - **Bottom row** (y 27–31, one dark row below the digits, 3×5 font):

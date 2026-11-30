@@ -88,8 +88,12 @@ class MatchEngine {
   Team serving_team() const;
   /// Roster index of the player serving the next rally (-1 if no roster).
   int current_server_index() const;
-  /// Name of the player serving next; empty if the team has no roster.
+  /// Name of the player serving next; empty if the team has no roster or
+  /// its players have no names (MatchConfig::players_per_team).
   std::string current_server_name() const;
+  /// Players in a team: the names listed, else MatchConfig::players_per_team
+  /// (0 = no roster: no rotation, no player numbers).
+  int team_size(Team t) const;
 
   int sets_to_win() const { return config_.best_of_sets / 2 + 1; }
   bool is_deciding_set(int set_index) const;
@@ -129,7 +133,6 @@ class MatchEngine {
   /// Default first server of the set after the current one: the team that
   /// received first in the current set.
   Team next_set_first_server() const;
-  int roster_size(Team t) const;
   Milestones compute_milestones(bool side_out, PointReason reason) const;
 
   MatchConfig config_{};

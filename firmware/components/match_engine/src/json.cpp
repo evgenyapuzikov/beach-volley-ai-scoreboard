@@ -95,6 +95,7 @@ std::string MatchEngine::to_json() const {
   w.kv("auto_swap_sides", config_.auto_swap_sides);
   w.kv("technical_timeout_enabled", config_.technical_timeout_enabled);
   w.kv("technical_timeout_at", config_.technical_timeout_at);
+  w.kv("players_per_team", config_.players_per_team);
   w.kv("first_server", to_string(config_.first_server));
   w.end_object();
 
@@ -159,7 +160,7 @@ std::string MatchEngine::summary_json() const {
   // Longest serve run per (team, roster index), derived from the event log.
   std::map<std::pair<int, int>, int> best;  // (team, player) -> longest run
   for (Team t : {Team::A, Team::B}) {
-    const int n = static_cast<int>(config_.team(t).players.size());
+    const int n = team_size(t);
     if (n == 0) best[{idx(t), -1}] = 0;
     for (int i = 0; i < n; ++i) best[{idx(t), i}] = 0;
   }

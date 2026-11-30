@@ -152,6 +152,18 @@ TEST(ToolDispatcher, StartMatchSideSwitchSetting) {
   EXPECT_FALSE(r.call("start_match", R"({"side_switch_interval":-1})").ok);  // auto = omit it
 }
 
+TEST(ToolDispatcher, StartMatchPlayersPerTeam) {
+  Rig r;
+  const ToolResult res = r.call("start_match", R"({"players_per_team":2,"first_server_team":"B"})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_EQ(r.engine.config().players_per_team, 2);
+  EXPECT_TRUE(contains(res.json, "player 1 (Team 2) to serve.")) << res.json;
+  EXPECT_TRUE(contains(r.call("add_point", R"({"team":"A"})").json, "player 1 (Team 1) to serve."));
+  EXPECT_TRUE(contains(r.call("add_point", R"({"team":"B"})").json, "player 2 (Team 2) to serve."));
+  EXPECT_FALSE(r.call("start_match", R"({"players_per_team":2,"team_a_players":["X"]})").ok);
+  EXPECT_FALSE(r.call("start_match", R"({"players_per_team":9})").ok);
+}
+
 TEST(ToolDispatcher, DefaultsWhenStartMatchHasNoArguments) {
   Rig r(make_config({"X"}, {"Y"}, 15, 3));
   ASSERT_TRUE(r.call("start_match").ok);

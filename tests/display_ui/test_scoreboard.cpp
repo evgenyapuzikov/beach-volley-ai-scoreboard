@@ -266,6 +266,23 @@ TEST(Scoreboard, ServerNumberFollowsRotationFromEngine) {
   EXPECT_EQ(shown(e, kColorB), 3);  // Ben
 }
 
+TEST(Scoreboard, ServerNumberForTeamsWithoutNames) {
+  MatchConfig cfg = beachref::test::make_config({}, {});
+  cfg.players_per_team = 2;
+  MatchEngine e = beachref::test::make_engine(cfg);
+  auto shown = [](const MatchEngine& eng, Rgb color) {
+    MemoryCanvas c;
+    const DisplayModel m = make_display_model(eng);
+    render_scoreboard(c, m);
+    return count_color(c, color, kServerNumber) > 0 ? m.server_number : 0;
+  };
+  EXPECT_EQ(shown(e, kColorA), 1);
+  e.add_point(Team::B);
+  EXPECT_EQ(shown(e, kColorB), 1);
+  e.add_point(Team::A);
+  EXPECT_EQ(shown(e, kColorA), 2);
+}
+
 // ---- Sets won -------------------------------------------------------------------------
 
 TEST(Scoreboard, SetsWonUnderEachScoreForMultiSetMatches) {

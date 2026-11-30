@@ -443,6 +443,7 @@ function wire() {
       team_a_color: f.get("team_a_color"),
       team_b_name: f.get("team_b_name"), team_b_players: players(f.get("team_b_players")),
       team_b_color: f.get("team_b_color"),
+      players_per_team: Number(f.get("players_per_team")),
       win_points: Number(f.get("win_points")), best_of_sets: Number(f.get("best_of_sets")),
       point_cap: Number(f.get("point_cap")), deciding_set_point_cap: Number(f.get("deciding_set_point_cap")),
       first_server_team: f.get("first_server_team"), win_by_two: f.get("win_by_two") === "on",

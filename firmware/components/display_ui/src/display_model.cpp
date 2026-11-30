@@ -15,7 +15,7 @@ DisplayModel make_display_model(const MatchEngine& engine, const DeviceStatus& d
     if (v.color.is_black()) v.color = kDefaultTeamColor[slot(t)];
     v.score = engine.score(t);
     v.sets = engine.sets_won(t);
-    v.players = static_cast<int>(cfg.team(t).players.size());
+    v.players = engine.team_size(t);
   }
   m.left_team = engine.left_team();
   m.serving_team = engine.serving_team();

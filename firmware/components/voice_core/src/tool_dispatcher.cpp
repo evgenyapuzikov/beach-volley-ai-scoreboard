@@ -126,7 +126,10 @@ void write_events(JsonWriter& w, const Milestones& m) {
 
 std::string server_phrase(const MatchEngine& e) {
   const std::string& team = e.config().team(e.serving_team()).name;
-  const std::string player = e.current_server_name();
+  std::string player = e.current_server_name();
+  // Unnamed players (players_per_team): the number shown on the board.
+  if (player.empty() && e.team_size(e.serving_team()) >= 2)
+    player = "player " + std::to_string(e.current_server_index() + 1);
   return player.empty() ? team : player + " (" + team + ")";
 }
 
@@ -269,6 +272,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
         opt_int(args, "deciding_set_point_cap", &cfg.deciding_set_point_cap) &&
         opt_int(args, "side_switch_interval", &cfg.side_switch_interval) &&
         opt_int(args, "technical_timeout_at", &cfg.technical_timeout_at) &&
+        opt_int(args, "players_per_team", &cfg.players_per_team) &&
         opt_bool(args, "win_by_two", &cfg.win_by_two) &&
         opt_bool(args, "auto_swap_sides", &cfg.auto_swap_sides) &&
         opt_bool(args, "technical_timeout_enabled", &cfg.technical_timeout_enabled) &&

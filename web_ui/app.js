@@ -271,7 +271,7 @@ function wire() {
       team_b_name: f.get("team_b_name"), team_b_players: splitNames(f.get("team_b_players")),
       win_points: +f.get("win_points"), best_of_sets: +f.get("best_of_sets"),
       point_cap: +f.get("point_cap"), deciding_set_point_cap: +f.get("deciding_set_point_cap"),
-      first_server_team: f.get("first_server_team"),
+      first_server_team: f.get("first_server_team"), players_per_team: +f.get("players_per_team"),
       win_by_two: f.get("win_by_two") === "on", auto_swap_sides: f.get("auto_swap_sides") === "on",
     };
     // "" = auto (7 for sets to 21, 5 for sets to 15); 0 = never; N = every N points.

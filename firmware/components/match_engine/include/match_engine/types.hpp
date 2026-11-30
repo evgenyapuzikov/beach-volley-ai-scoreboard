@@ -84,6 +84,11 @@ struct MatchConfig {
   /// TTO is flagged when the set total reaches this value, in sets whose target
   /// is >= this value (i.e. 21-point sets, not the 15-point decider).
   int technical_timeout_at = 21;
+  /// Players per team for teams entered without names (2 = 2v2): the server
+  /// still rotates and the board shows the serving player's number.
+  /// 0 = the size comes from the name lists. When set, a team that has names
+  /// must list exactly this many. 0..kMaxPlayersPerTeam.
+  int players_per_team = 0;
   TeamConfig team_a{"Team 1", {}, 0x00A0FFu};  // bright cyan-blue
   TeamConfig team_b{"Team 2", {}, 0xFF2020u};  // bright red
   Team first_server = Team::A;  // serving team of set 1 (sets then alternate)
