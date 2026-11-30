@@ -1,162 +1,178 @@
 # Hardware Assembly Guide — Beach Volley AI Scoreboard
 
-This guide covers electrical assembly, bench testing, beach-proofing, and court deployment for the **Waveshare `ESP32-S3-RGB-Matrix`** controller and **LYSONLED Outdoor P5 (64×32, 320×160 mm, 1/8-scan)** LED panel.
+This guide covers electrical assembly, bench testing, beach-proofing, and court deployment for the **Waveshare `ESP32-S3-RGB-Matrix`** controller and the **LYSONLED Outdoor P5 (64×32, 320×160 mm, 1/8-scan)** LED panel. Firmware details are in [firmware.md](firmware.md), pins in [pinout.md](pinout.md).
 
-> **Read Before Powering On:**
-> 1. Always disconnect USB-C power before plugging or unplugging the HUB75 ribbon or 5V power cables.
-> 2. **Mandatory multimeter check:** Never trust red/black wire colors across different manufacturers—always verify `+5V` and `GND` polarity with a multimeter before connecting the LED panel.
-> 3. Do not run the panel at high brightness off a laptop USB port (0.5–0.9 A limit). Use a **5V / 3A+** USB-C powerbank or wall adapter for bright tests.
+> **Read before powering on:**
+> 1. Always unplug USB-C power before plugging or unplugging the HUB75 ribbon or the 5V power cables.
+> 2. **Mandatory multimeter check:** never trust red/black wire colours across manufacturers. Always verify `+5V` and `GND` polarity with a multimeter before connecting the LED panel (Step 2).
+> 3. Don't run the panel bright from a laptop USB port (0.5–0.9 A). Use a **5V / 3A+** USB-C powerbank or wall adapter for bright tests.
+> 4. **Never show full-white test patterns from a powerbank:** the panel can draw up to **8.2 A** at full white. The scoreboard itself (coloured digits on black) is designed to stay around 1–1.6 A.
 
 ---
 
 ## 1. Bill of Materials (BOM)
 
-### Core Electronics (Ordered)
-| Item | Exact Spec | Included in Box |
+### Core electronics (ordered)
+| Item | Exact spec | Included in box |
 | :--- | :--- | :--- |
-| **Outdoor LED Panel** | LYSONLED Outdoor P5, `320 × 160 mm`, `64 × 32` px, SMD1921, **1/8 scan**, >4,500 nits, IP65 silicone front | Panel, 16-pin HUB75 flat ribbon cable, 5V power lead, rear silicone rubber beading |
-| **Controller Board** | Waveshare `ESP32-S3-RGB-Matrix` (32 MB Flash, 16 MB PSRAM, dual MEMS mics + ES7210 AEC, ES8311 codec, HUB75, 5V 2-pin VH3.96 output (a.k.a. "VH4")) | Driver board, **8Ω 5W speaker**, 4-pin SH1.0 cable, mounting screws |
+| **Outdoor LED panel** | LYSONLED Outdoor P5, `320 × 160 mm`, `64 × 32` px, SMD1921, **1/8 scan**, >4,500 nits, IP65 silicone front | Panel, 16-pin HUB75 flat ribbon cable, 5V power lead, rear silicone sealing gasket |
+| **Controller board** | Waveshare `ESP32-S3-RGB-Matrix` (ESP32-S3-N32R16: 32 MB flash, 16 MB PSRAM; dual MEMS mics + ES7210 echo cancellation; ES8311 codec; HUB75 port; 2-pin 5V output, JST-VH style, rated up to 10 A; SHTC3 temperature/humidity sensor; PCF85063 clock; BOOT and RESET buttons) | Driver board and the **8Ω 5W speaker** (check the rest against the box contents) |
 
-### Local Consumables & Mounting Checklist
+### Local consumables & mounting checklist
 Grab these small parts locally before assembly:
 
-- [ ] **2× Wago 221-413** (3-way lever splicing connectors) — tool-free splice for `+5V`, `GND`, and the parallel capacitor
-- [ ] **1× Electrolytic Capacitor:** `1000 µF`, `16V` (or `10V` minimum) — prevents ESP32 brownout resets during bright banners + loud speaker output
-- [ ] **1× VH3.96 2-pin female pigtail cable** (16–18 AWG) — connects the Waveshare 5V output header to the Wago splice if the panel's power lead arrives with bare ends or fork lugs
-- [ ] **1× IP65 ABS Waterproof Junction Box:** `~115 × 90 × 55 mm` (or `158 × 90 × 40 mm`) — mounts off-center on the rear of the panel
-- [ ] **4× M4 Machine Screws + Washers/Nylon Spacers:** Check thread depth in the panel's rear M4 brass inserts first (typically `M4 × 6 mm` to `M4 × 10 mm` depending on box wall thickness; screws must **never** bottom out against the LED PCB)
-- [ ] **Acoustic Windscreen & Sand Mesh:** Small piece of **open-cell acoustic foam** (e.g., cheap headset mic foam cover) for the mic ports + breathable **nylon mesh / speaker cloth** for the speaker grille
-- [ ] **1× Rubber Cable Grommet** (8–10 mm ID) — seals the bottom USB-C cable exit against blowing sand
-- [ ] **Power:** Short, thick **USB-C cable rated ≥ 3A** + **10,000–20,000 mAh USB-C powerbank** (5V / 3A output) + small hanging pouch/carabiner
-- [ ] **Stand:** Portable aluminum floor tripod (`0.5 m` for windy beaches or `1.5 m` for higher visibility) + spring-loaded **110–180 mm tablet tripod clamp** (standard 1/4-inch thread)
+- [ ] **2× Wago 221-413** (3-way lever connectors): tool-free splice for `+5V`, `GND` and the parallel capacitor
+- [ ] **1× electrolytic capacitor:** `1000 µF`, `16V` (`10V` minimum): prevents brown-out resets during bright banners + loud speaker output
+- [ ] **1× 2-pin VH (3.96 mm) female pigtail** (16–18 AWG): connects the board's 5V output to the Wago splice if the panel's power lead ends in bare wires or fork lugs
+- [ ] **1× IP65 ABS junction box:** `~115 × 90 × 55 mm` (or `158 × 90 × 40 mm`), **light-coloured**, mounted off-centre on the back of the panel
+- [ ] **4× M4 machine screws + washers/nylon spacers:** check the thread depth of the panel's rear M4 inserts first (typically `M4 × 6 mm` to `M4 × 10 mm` depending on box wall thickness; screws must **never** bottom out against the LED PCB)
+- [ ] **Acoustic windscreen & sand mesh:** a small piece of **open-cell acoustic foam** (e.g. a cheap headset mic cover) for the mic ports + breathable **nylon mesh / speaker cloth** for the speaker grille
+- [ ] **1× rubber cable grommet** (8–10 mm inner diameter): seals the bottom USB-C cable exit against blowing sand
+- [ ] **Power:** short, thick **USB-C cable rated ≥ 3A** + **10,000–20,000 mAh USB-C powerbank** (5V / 3A output) + a small mesh pouch or carabiner
+- [ ] **Stand:** portable aluminium floor tripod (`0.5 m` for windy beaches or `1.5 m` for better visibility) + spring-loaded **110–180 mm tablet clamp** (standard 1/4-inch thread)
+- [ ] *Optional, later:* a coin cell / small battery for the clock chip's SH1.0 connector, so match history has the right time without internet
 
-### Tools Needed
+### Tools needed
 - Digital multimeter (DC voltage mode)
 - Wire stripper (if trimming power leads)
-- Drill with `4 mm`, `5 mm`, and `8–10 mm` bits (for mic ports, speaker grille, mounting holes, and grommet)
+- Drill with `4 mm`, `5 mm` and `8–10 mm` bits (mic ports, speaker grille, grommet)
 - Phillips screwdriver
-- Hot glue or neutral-cure silicone adhesive (for acoustic foam and speaker mesh)
+- Hot glue or neutral-cure silicone (for the acoustic foam and speaker mesh)
 
 ---
 
 ## 2. Electrical Wiring Overview
 
 ```text
-  [ USB-C Powerbank (5V / 3A+) ]
-               │  (Short 3A+ USB-C cable)
+  [ USB-C powerbank (5V / 3A+) ]
+               │  (short 3A+ USB-C cable)
                ▼
   ┌──────────────────────────────┐
   │ Waveshare ESP32-S3-RGB-Matrix│
-  │  • Dual MEMS Mics (onboard)  │
-  │  • Speaker Header ───────────┼──► [ 8Ω 5W Speaker ]
-  │  • HUB75 Header ─────────────┼──► 16-pin Ribbon ──► [ P5 Panel: "IN" Port ]
-  │  • 5V Out (VH3.96 2-pin) ────┼──┬── (+5V, Red) ───► [ P5 Panel: +5V ]
-  └──────────────────────────────┘  │  [ 1000µF 16V ]   (Long leg = +5V, White stripe = GND)
-                                    └── (GND, Black) ─► [ P5 Panel: GND ]
+  │  • Dual MEMS mics (onboard)  │
+  │  • Speaker header ───────────┼──► [ 8Ω 5W speaker ]
+  │  • HUB75 header ─────────────┼──► 16-pin ribbon ──► [ P5 panel: "IN" socket ]
+  │  • 5V out (2-pin VH) ────────┼──┬── (+5V, red) ───► [ P5 panel: +5V ]
+  └──────────────────────────────┘  │  [ 1000µF 16V ]   (long leg = +5V, white stripe = GND)
+                                    └── (GND, black) ─► [ P5 panel: GND ]
 ```
 
-**Why the 1000 µF Capacitor Matters:**
-Digits on a black background draw ~1.5–2.5 A, but flashing a bright yellow `SWITCH` banner while the 5W speaker speaks and Wi-Fi transmits causes microsecond current spikes. Powerbanks take milliseconds to react, so the 5V rail sags; a deep enough sag pulls the board's 3.3 V regulator output down far enough to trip the ESP32-S3 brown-out detector and reboot it. Bridging a `1000 µF 16V` capacitor across `+5V` and `GND` absorbs those spikes locally.
+**Why the 1000 µF capacitor matters:**
+Coloured digits on black draw about **1–1.6 A** (the firmware's power budget: ~1.1 A average, ~1.6 A worst case at full brightness, to be measured at bring-up). But a bright yellow `SWITCH` banner, the 5W speaker and Wi-Fi transmitting at the same moment cause short current spikes. A powerbank needs milliseconds to react, so the 5V rail sags; a deep enough sag pulls the board's 3.3 V supply down and trips the ESP32-S3 brown-out detector, which reboots it. A `1000 µF 16V` capacitor across `+5V` and `GND` absorbs those spikes locally.
 
 ---
 
 ## 3. Step-by-Step Assembly
 
-### Step 1: Unbox & Inspect Components
+### Step 1: Unbox & inspect components
 
-![Step 1: Components Checklist](images/step1-components.jpg)
+![Step 1: Components checklist](images/step1-components.jpg)
 
-> *Illustration only: the controller is drawn as a generic ESP32 dev board, not the Waveshare board.*
+> *Illustration: the controller is drawn as a generic ESP32 board, not the Waveshare board.*
 
 1. Lay out all components on a clean, dry surface.
-2. Locate the **two 16-pin HUB75 sockets** on the back of the LYSONLED P5 panel and identify the **`IN`** socket (marked with directional data arrows) and the **`OUT`** socket.
-3. Inspect the panel's white **5V power socket** and note the `+5V` and `GND` markings printed directly on the rear PCB silkscreen.
-4. Check the loose end of the panel's included 5V power lead: if it terminates in fork lugs or bare wires rather than a 2-pin VH3.96 plug, prepare your VH3.96 pigtail and two Wago 221-413 connectors for Step 2.
+2. Find the **two 16-pin HUB75 sockets** on the back of the P5 panel and identify **`IN`** (marked with data-direction arrows) and **`OUT`**.
+3. Find the panel's white **5V power socket** and note the `+5V` and `GND` markings printed on the rear PCB.
+4. Check the loose end of the panel's 5V power lead: if it ends in fork lugs or bare wires rather than a 2-pin VH plug, prepare the VH pigtail and the two Wago 221-413 connectors for Step 2.
 
 ---
 
-### Step 2: Polarity Check & 1000 µF Capacitor Splice
+### Step 2: Polarity check & 1000 µF capacitor splice
 
-![Step 2: Polarity Check and Capacitor Wiring](images/step2-polarity-capacitor.jpg)
+![Step 2: Polarity check and capacitor splice](images/step2-polarity-capacitor.jpg)
 
-> ⚠️ **The text below is authoritative, not this illustration.** The drawing of the GND Wago (bottom right) shows red wires entering it, which is wrong: only black/GND wires and the capacitor's striped (−) leg go into the GND Wago. Corrected image pending.
+**A. Polarity check (panel disconnected)**
 
 1. **Keep the LED panel completely disconnected.**
-2. Plug your VH3.96 pigtail into the Waveshare board's 5V output header and power the Waveshare board alone via USB-C.
-3. Set your multimeter to **DC Volts (20V range)** and touch the **red probe** to the positive wire and **black probe** to the ground wire. Confirm the readout says **`+5.0V`** (not `-5.0V`).
+2. Plug the VH pigtail into the board's 5V output and power **the board alone** via USB-C.
+3. Set the multimeter to **DC volts (20 V range)**. Red probe on the red wire, black probe on the black wire. It must read **`+5.0 V`**; `-5.0 V` means the wires are swapped.
 4. **Unplug USB-C power.**
-5. Splice the verified Waveshare 5V output wires to the LYSONLED panel's 5V power cable using two **3-way Wago 221-413** connectors (one connector for `+5V`, one for `GND`), double-checking that `+5V` maps to the `+5V` pin on the panel PCB.
-6. Insert the **`1000 µF 16V` electrolytic capacitor** into the empty third lever slot of each Wago connector:
-   - **Long unmarked leg (`+`)** → **`+5V` (Red)** Wago connector.
-   - **Short leg on the white `−` stripe side** → **`GND` (Black)** Wago connector.
-   - *Double-check capacitor polarity before applying power—reversed electrolytic capacitors will fail violently.*
+
+**B. Splice (power off)**
+
+5. Join the board's 5V output wires to the panel's power lead with the two **Wago 221-413**: one Wago for `+5V` (red from the board + red to the panel), one for `GND` (black + black). Double-check that `+5V` ends up on the panel's `+5V` pin.
+6. Put the **`1000 µF 16V` capacitor** into the free third slot of each Wago:
+   - **Long leg (`+`)** → the **`+5V` (red)** Wago.
+   - **Short leg on the white `−` stripe side** → the **`GND` (black)** Wago.
+   - *Check capacitor polarity before applying power: a reversed electrolytic capacitor fails violently.*
 
 ---
 
-### Step 3: Bench Test Wiring (Before Enclosure)
+### Step 3: Bench test (before the enclosure)
 
-![Step 3: Bench Test Wiring](images/step3-bench-wiring.jpg)
+![Step 3: Bench test wiring](images/step3-bench-wiring.jpg)
 
-Keep USB-C power **unplugged** while connecting everything on your desk:
+Keep USB-C power **unplugged** while connecting everything on the desk:
 
-1. **HUB75 Data Cable:** Connect the 16-pin flat ribbon cable from the Waveshare HUB75 port to the P5 panel's **`IN`** socket (the plastic notch enforces orientation). Leave **`OUT`** empty.
-2. **5V Power Cable:** Plug the verified `+5V`/`GND` power lead into the panel's white power socket.
-3. **Speaker:** Click the included **8Ω 5W speaker** connector into the Waveshare board's speaker header.
-4. **First Power-Up & Flashing:**
-   - **When flashing from a laptop USB port:** Keep panel brightness low in firmware (`setBrightness8(40)`–`64`) so total current stays under 0.5–0.9 A.
-   - **When testing outdoor brightness & audio:** Power via a **5V / 3A+** USB-C powerbank. *(If your board revision has a second, power-only USB-C port, you can power through it while reading serial logs over the data port; verify this against the Waveshare `ESP32-S3-RGB-Matrix` schematic first, per CLAUDE.md's pinout rule.)*
-5. Verify that:
-   - The `1/8-scan` (`FourScanPanel`) mapper displays clean, unscrambled rows.
-   - Voice wake-word detection and speaker audio work cleanly.
-   - Wi-Fi connects and `http://beachref.local` loads on your phone.
-
----
-
-### Step 4: Beach-Proof Rear Enclosure & Acoustic Ports
-
-![Step 4: Beach-Proof Rear Box and Acoustic Ports](images/step4-rear-enclosure.jpg)
-
-> ⚠️ **Illustration only:** the ribbon appears to run to the **OUT** socket. It must plug into **IN** (see Step 3). Corrected image pending.
-
-The front of the Outdoor P5 panel is already IP65 silicone-potted waterproof. The rear box shields the controller, speaker, and Wago splice from blowing sand without blocking the tripod clamp or muffling the microphones.
-
-1. **Plan Off-Center Placement (Critical):**
-   - Position the IP65 ABS box on the **left or right third** of the panel's rear face.
-   - Leave the **center vertical strip completely bare**—your tripod's spring tablet clamp needs this flat center zone to grip the 160 mm tall panel securely.
-2. **Drill Enclosure Ports Before Mounting Electronics:**
-   - **Dual Mic Ports:** Align the Waveshare board's dual MEMS microphone edge with one side wall of the box, drill two `4–5 mm` holes directly opposite the mics, and glue a thin patch of **open-cell acoustic foam** over the outside to cut coastal wind rumble and block sand.
-   - **Speaker Grille:** Drill a small grid of `4 mm` holes where the 8Ω 5W speaker sits, glue breathable **nylon mesh / speaker cloth** on the **inside** behind the holes, and secure the speaker snugly against the wall (using the sealed box behind it as an acoustic chamber increases outdoor volume).
-   - **HUB75 Ribbon & 5V Pass-Through:** Cut a clean slot on the box edge facing the panel's `IN` port for the flat ribbon and 5V lead, then seal any gap with tape or a small foam strip.
-   - **Bottom-Exit USB-C Port:** Drill an `8–10 mm` hole on the **bottom wall** of the box and fit the rubber grommet so gravity keeps spray and sand out.
-3. **Mount the Box to the Panel:**
-   - Attach the box base to the panel's rear M4 brass mounting inserts using M4 screws + washers.
-   - **Screw depth check:** Test-thread an M4 screw by hand first to ensure it never bottoms out against the back of the LED PCB; add washers or short nylon spacers if needed.
-4. **Secure Internals & Close Lid:**
-   - Mount the Waveshare board on standoffs (or insulated mounting tape) inside the box, tuck the Wago connectors and capacitor securely so nothing rattles, connect the ribbon/power/speaker leads, route the USB-C cord down through the bottom grommet, and close the gasketed lid.
+1. **HUB75 data cable:** 16-pin ribbon from the board's HUB75 port to the panel's **`IN`** socket (the plastic key sets the orientation). Leave **`OUT`** empty.
+2. **5V power:** plug the verified `+5V`/`GND` lead into the panel's white power socket.
+3. **Speaker:** plug the **8Ω 5W speaker** into the board's speaker header.
+4. **First flash** (see [firmware.md](firmware.md), "Build"):
+   - If the computer doesn't detect the board, hold **BOOT**, plug in USB-C, then release BOOT.
+   - **From a laptop USB port**, keep the panel dim: set `BEACHREF_BRIGHTNESS` to about `40` in `idf.py menuconfig` → *BeachRef* (it is the level used for 100 % on the admin page).
+   - **For full-brightness and audio tests**, power from a **5V / 3A+** powerbank. *(Whether the board has a second, power-only USB-C port is not confirmed; check the schematic in [pinout.md](pinout.md) before relying on one.)*
+5. **First boot and Wi-Fi:**
+   - With no network saved, the board opens the open Wi-Fi hotspot **`BeachRef-Setup`** and scrolls `192.168.4.1` on the panel.
+   - Join it with your phone; the admin page should open by itself (otherwise browse to `http://192.168.4.1`).
+   - On the **Wi-Fi** tab, add your phone hotspot (or another network), then **set an admin PIN** under *Settings → Security*.
+   - Once connected, the panel scrolls `beachref.local` and the board's IP once; `http://beachref.local` (or that IP) then opens the admin page.
+6. **Verify:**
+   - Rows are clean and unscrambled (1/8-scan wiring). If not, see Troubleshooting.
+   - The demo match plays until you score from the admin page; scoring from the page updates the panel.
+   - Speaker audio and voice: after Phase 4C (wake word, [local voice commands](local_commands.md)).
 
 ---
 
-### Step 5: Court Setup on Tripod & Sand
+### Step 4: Beach-proof rear enclosure & acoustic ports
 
-![Step 5: Court Setup on Tripod and Sand](images/step5-court-setup.jpg)
+![Step 4: Beach-proof rear box and acoustic ports](images/step4-rear-enclosure.jpg)
 
-> *Illustration only: the board graphics show an early layout. The current scoreboard design is in [display_ui.md](display_ui.md).*
+The front of the P5 panel is already IP65 silicone-potted. The rear box shields the board, speaker and Wago splice from blowing sand without blocking the tripod clamp or muffling the microphones.
 
-1. **Mount to Tripod:** Open the spring-loaded **110–180 mm tablet clamp** vertically across the clear center zone of the 160 mm tall panel and tighten the ball head/tilt lock.
-2. **Stabilize Against Coastal Wind:**
-   - Spread the tripod legs wide and push the feet **5–10 cm** into the sand.
-   - Hang your **USB-C powerbank** in a mesh pouch from the tripod's center column hook—this keeps the powerbank out of the sand, shortens the USB-C cord run, and acts as a stabilizing counterweight.
-   - On very windy days, keep the tripod height low (~0.5 m) to reduce wind leverage.
-3. **Optimal Court Position:**
-   - Place the scoreboard **2–3 meters** off the net post angled slightly toward both sides of the court. This keeps the dual MEMS microphones within reliable voice range while keeping the 4,500-nit digits effortlessly readable from **8+ meters** away.
+1. **Plan off-centre placement (critical):**
+   - Put the box on the **left or right third** of the panel's back.
+   - Keep the **centre vertical strip completely bare**: the spring clamp needs this flat zone to grip the 160 mm tall panel.
+2. **Drill the box before mounting electronics:**
+   - **Mic ports:** line up the board's MEMS microphone edge with one side wall, drill two `4–5 mm` holes directly opposite the mics, and glue a thin patch of **open-cell acoustic foam** over the outside against wind rumble and sand.
+   - **Speaker grille:** drill a small grid of `4 mm` holes where the speaker sits, glue breathable **nylon mesh / speaker cloth** on the **inside**, and fix the speaker snugly against the wall (the closed box behind it acts as an acoustic chamber and makes it louder).
+   - **Ribbon & 5V pass-through:** cut a clean slot in the box edge facing the panel's `IN` socket for the ribbon and power lead, then seal the gap with tape or a foam strip.
+   - **USB-C exit:** drill an `8–10 mm` hole in the **bottom wall** and fit the rubber grommet, so gravity keeps spray and sand out.
+   - Every hole lowers the box's IP65 rating; foam, mesh and the bottom exit keep it beach-proof, not waterproof. Don't leave it out in heavy rain.
+3. **Mount the box:**
+   - Fix the box to the panel's rear M4 inserts with M4 screws + washers.
+   - **Screw depth check:** turn each screw in by hand first and make sure it never bottoms out against the LED PCB; add washers or short nylon spacers if needed.
+4. **Secure the internals & close the lid:** mount the board on standoffs (or insulated tape), tuck the Wago splice and capacitor in so nothing rattles, connect ribbon / power / speaker, route the USB-C cable through the bottom grommet, and close the gasketed lid.
+
+**Heat:** the box sits behind a panel in full sun. The board's temperature sensor reads the inside of the box, and the firmware dims the panel from **55 °C** (down to 10 % at 65 °C, where the status pixel turns red). A light-coloured box, shade when possible, and nothing covering the panel's back beyond the box help it stay bright.
+
+---
+
+### Step 5: Court setup on tripod & sand
+
+![Step 5: Court setup on tripod and sand](images/step5-court-setup.jpg)
+
+> *The panel shows a real frame from the scoreboard's own display code: Sharks 14 – Gulls 12 in the team colours, the serving player's number between the scores, sets won under each score and the match clock at the bottom ([display_ui.md](display_ui.md)).*
+
+1. **Mount on the tripod:** open the spring-loaded **110–180 mm clamp** vertically across the clear centre strip of the 160 mm tall panel and tighten the ball head / tilt lock.
+2. **Stabilise against coastal wind:**
+   - Spread the legs wide and push the feet **5–10 cm** into the sand.
+   - Hang the **powerbank** in a mesh pouch from the centre column: it stays out of the sand, shortens the USB-C run and acts as a counterweight.
+   - On very windy days keep the tripod low (~0.5 m) to reduce leverage.
+3. **Position on court:**
+   - Place the scoreboard **2–3 m** from the net post, angled slightly toward both halves of the court. This keeps the microphones within voice range while the digits stay readable from **8+ m**.
+   - Avoid pointing the panel straight into the low sun; the louvres help, but a slight angle away from the sun keeps contrast high.
 
 ---
 
 ## 4. Quick Hardware Troubleshooting
 
-| Symptom | Likely Cause | Fix |
+| Symptom | Likely cause | Fix |
 | :--- | :--- | :--- |
-| **Panel stays completely dark** | Ribbon cable plugged into `OUT`, or missing 5V power | Unplug USB-C; move 16-pin ribbon to **`IN`**; re-check `+5.0V` at the panel socket with a multimeter. |
-| **Image appears garbled or rows are doubled/swapped** | Firmware configured for indoor `1/16-scan` instead of outdoor `1/8-scan` | Enable `ESP32-HUB75-MatrixPanel-DMA`'s `1/8-scan` (`FourScanPanel` / `VirtualMatrixPanel`) mapping in firmware. |
-| **ESP32 randomly reboots on bright banners or loud speech** | 5V voltage sag under current spike | Verify the `1000 µF 16V` capacitor is firmly seated in the Wago connectors, use a shorter 3A+ USB-C cable, and confirm the powerbank port outputs `5V / 3A`. |
-| **Wake word rarely triggers outdoors** | Mics sealed inside plastic or overwhelmed by wind noise | Confirm the two `4–5 mm` holes align directly with the onboard MEMS mics and are covered with **open-cell** foam (never closed-cell packing foam). |
+| **Panel stays completely dark** | Ribbon in `OUT`, no 5V at the panel, or the panel's shift-register chip needs another driver | Unplug USB-C; move the ribbon to **`IN`**; re-check `+5.0 V` at the panel socket. Still dark: `idf.py menuconfig` → *BeachRef* → *LED panel shift-register driver* → **FM6126A**. |
+| **Rows scrambled, doubled or swapped** | Wrong scan wiring for this 1/8-scan panel | `idf.py menuconfig` → *BeachRef* → *LED panel scan wiring*: switch between **1/8 scan, 32 px, full-width segments** (default) and **1/8 scan, 32 px, 16 px interleaved segments**. |
+| **Colours swapped (e.g. red shows blue)** | Panel's colour order differs | Note which colours swap and report it; the R/G/B mapping is checked at bring-up ([firmware.md](firmware.md)). |
+| **Board reboots on bright banners or loud speech** | 5V sag during current spikes | Check the `1000 µF 16V` capacitor is seated in both Wagos, use a shorter 3A+ USB-C cable, and confirm the powerbank port gives `5V / 3A`. |
+| **Panel gets dimmer by itself on hot days** | Overheat protection: the box is above 55 °C | Expected. Shade the box, use a light-coloured box, check nothing covers the panel's back. |
+| **Computer doesn't see the board for flashing** | Not in download mode | Hold **BOOT** while plugging in USB-C, then release. |
+| **`beachref.local` doesn't open** | Phone or network without mDNS, or the board isn't on your network | Use the IP the panel scrolls after connecting. If the board can't reach a saved network it opens **`BeachRef-Setup`** again: join it and check the Wi-Fi tab. |
+| **Wake word rarely triggers outdoors** (Phase 4C) | Mics sealed in plastic or drowned by wind noise | Check the two `4–5 mm` holes line up with the onboard mics and are covered with **open-cell** foam (never closed-cell packing foam). |
