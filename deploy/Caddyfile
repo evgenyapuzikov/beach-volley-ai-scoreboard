@@ -1,9 +1,16 @@
 # HTTPS front for the BeachRef simulator (docs/deploy.md).
-# Certificate: Let's Encrypt via the HTTP-01 check on port 80; the site itself
-# is on port 8080 (443 is left free for other services on the VM).
+# Certificate: Let's Encrypt, or ZeroSSL when Let's Encrypt refuses (e.g. its
+# weekly limit for a shared provider domain such as powersrv.de), both via the
+# HTTP-01 check on port 80. The site itself is on port 8080 (443 is left free
+# for other services on the VM).
 {
 	http_port 80
 	https_port 8080
+}
+
+# Plain HTTP (port 80) → the HTTPS site on 8080 (the automatic redirect would go to 443).
+http://{$SITE_HOST} {
+	redir https://{host}:8080{uri} permanent
 }
 
 {$SITE_HOST}:8080 {
@@ -26,6 +33,12 @@
 	tls {
 		issuer acme {
 			disable_tlsalpn_challenge # needs port 443
+		}
+		# Fallback. ZeroSSL needs an account email (ACME_EMAIL in .env).
+		issuer acme {
+			dir https://acme.zerossl.com/v2/DV90
+			email {$ACME_EMAIL}
+			disable_tlsalpn_challenge
 		}
 	}
 }

@@ -78,6 +78,11 @@ The VM needs a DNS name that points to its IP, for the certificate. netcup
 gives every VPS one (`v<number>.powersrv.de`); otherwise use a free DuckDNS
 name or your own domain.
 
+Let's Encrypt issues at most 50 certificates a week per registered domain,
+and all netcup customers share `powersrv.de`, so it often refuses ("too many
+certificates (50) already issued"). Caddy then gets one from ZeroSSL instead,
+which needs `ACME_EMAIL` in `.env`.
+
 ## 2. Install
 
 ```sh
@@ -87,7 +92,7 @@ for f in docker-compose.yml Caddyfile .env.example; do
 done
 cp .env.example .env && chmod 600 .env
 docker run --rm caddy:2 caddy hash-password --plaintext 'the-password-for-friends'
-nano .env        # SITE_HOST, BASIC_AUTH_HASH (in single quotes), GEMINI_API_KEY, BEACHREF_ADMIN_PIN
+nano .env        # SITE_HOST, ACME_EMAIL, BASIC_AUTH_HASH (in single quotes), GEMINI_API_KEY, BEACHREF_ADMIN_PIN
 docker compose pull && docker compose up -d
 docker compose logs -f                              # Ctrl+C to stop watching
 ```
