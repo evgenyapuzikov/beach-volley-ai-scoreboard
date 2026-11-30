@@ -205,7 +205,28 @@ class AdminBridge:
             time.sleep(EVENTS_INTERVAL_S)
 
 
-def make_handler(sim: Sim, admin: AdminBridge, voice=None):
+GARMIN_LOG_BODY = 1000  # characters of the request body kept in the log
+
+
+def garmin_log_line(client: str, method: str, path: str, headers, body: bytes,
+                    status: int, reply: bytes) -> str:
+    """One log line per /garmin-score request, so the watch app's real payload
+    can be captured (docs/garmin_payload.md). JSON keeps odd payloads on one line."""
+    text = body.decode("utf-8", errors="replace")
+    return "garmin: " + json.dumps({
+        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "from": headers.get("X-Forwarded-For") or client,
+        "agent": headers.get("User-Agent", ""),
+        "method": method,
+        "path": path,
+        "type": headers.get("Content-Type", ""),
+        "body": text[:GARMIN_LOG_BODY] + ("..." if len(text) > GARMIN_LOG_BODY else ""),
+        "status": status,
+        "reply": reply[:200].decode("utf-8", errors="replace"),
+    })
+
+
+def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BeachRefSim/1.0"
 
@@ -236,6 +257,9 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None):
                 self._sse(result[1])
                 return True
             status, extra, payload, ctype = result
+            if path == "/garmin-score":
+                log(garmin_log_line(self.client_address[0], method, self.path, self.headers, body,
+                                    status, payload))
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(payload)))
@@ -364,12 +388,14 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None):
 
 
 def serve(sim_exe: str | list[str], host: str, port: int, state_path: str | None = None,
-          pin: str | None = None, voice_factory=None) -> tuple[ThreadingHTTPServer, Sim]:
-    """voice_factory(sim) -> web_voice.VoiceService turns on /api/voice."""
+          pin: str | None = None, voice_factory=None,
+          log=lambda line: print(line, flush=True)) -> tuple[ThreadingHTTPServer, Sim]:
+    """voice_factory(sim) -> web_voice.VoiceService turns on /api/voice.
+    log(line) receives one line per /garmin-score request."""
     sim = Sim(sim_exe, ["--state", sim_path(state_path, sim_exe)] if state_path else None)
     admin = AdminBridge(sim, pin)
     voice = voice_factory(sim) if voice_factory else None
-    httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin, voice))
+    httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin, voice, log))
     httpd.daemon_threads = True
     return httpd, sim
 

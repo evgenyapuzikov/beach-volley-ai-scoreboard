@@ -25,6 +25,22 @@ Responses are the tool result (`status`, `announcement`, …), or
 `{"ok": true, "changed": false}` for a repeated totals update, or an error
 (400 unrecognized payload / unknown team, 409 mismatch or engine state).
 
+## Capturing the real payload
+
+The simulator server (and the cloud demo, `docs/deploy.md`) logs every
+`/garmin-score` request on one line: time, client address, User-Agent,
+method, path with query, content type, body (first 1000 characters) and the
+response status. On the demo VM:
+
+```sh
+docker compose logs -f app | grep garmin:
+```
+
+The Volleyball app's setting is **"URL for score display"**; set it to
+`https://<host>:8080/garmin-score`. In the first test (30 Nov 2026) the app
+sent nothing at all (no connection reached the VM); the developer was asked
+when and how it sends.
+
 ## Mapping (`GET/PUT /api/v1/garmin`, PIN)
 
 | Field | Default | Meaning |
