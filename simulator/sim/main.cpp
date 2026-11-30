@@ -7,7 +7,8 @@
 //
 // Options:
 //   --state FILE   keep the admin state (PIN hash, settings, Wi-Fi list,
-//                  players, history) in FILE across runs; secrets (LLM key,
+//                  players, history, the match in progress) in FILE across
+//                  runs; secrets (LLM key,
 //                  Wi-Fi passwords) are never written. Default: memory only.
 #include <chrono>
 #include <cstdio>

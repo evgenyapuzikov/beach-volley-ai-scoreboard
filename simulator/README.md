@@ -48,7 +48,8 @@ board's own C++ implementation
 there, on this LED page, by voice or by the Garmin webhook (`/garmin-score`)
 all go through the same engine.
 
-- Settings, history and the player list persist in `simulator/.sim_state.json`
+- Settings, history, the player list and the match in progress (score,
+  rotation, sides, undo history, clock) persist in `simulator/.sim_state.json`
   (git-ignored; `--state PATH` to change; `beachref_sim --state FILE` when
   running the binary directly). It never contains secrets: the
   admin PIN is stored as a salted hash, and the LLM key and Wi-Fi passwords

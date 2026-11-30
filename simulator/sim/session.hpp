@@ -38,6 +38,13 @@
 //   quit
 // Responses: {"ok": true, ...} or {"ok": false, "error": "..."}.
 // "now_ms" overrides the session clock (used by tests for determinism).
+//
+// The match in progress survives restarts: with a store (--state FILE) the
+// start settings and every successful match-changing tool call (add_point,
+// undo_last_point, swap_sides, set_sides, reset_match) are saved under the
+// key "match" and replayed through the engine on start, so score, rotation,
+// sides, undo history and the match clock (wall time since the start) come
+// back. Banners and commentary state are not restored.
 #pragma once
 
 #include <cstdint>
@@ -106,6 +113,9 @@ class Session : private admin::MatchBackend,
   voice::ToolResult run_tool(const std::string& name, const json::JsonValue& args);
   std::string local_command(const json::JsonValue& req);
   std::string http(const json::JsonValue& req);
+  void record_match(const std::string& name, const json::JsonValue& args);
+  void save_match();
+  void restore_match();
 
   // admin::MatchBackend
   std::string tool(const std::string& name, const std::string& args_json) override;
@@ -153,6 +163,14 @@ class Session : private admin::MatchBackend,
   display::ThermalGovernor thermal_;
   int brightness_pct_ = 100;  // admin setting (day / sunset)
   bool user_error_ = false;   // set_device error flag
+
+  // Saved match (see above): replayed by restore_match().
+  admin::Store* store_ = nullptr;
+  std::string match_start_args_ = "{}";  // start_match arguments (JSON text)
+  int64_t match_started_unix_ = 0;
+  uint64_t match_start_ms_ = 0;
+  std::vector<std::string> match_ops_;   // {"t", "tool", "args"} JSON texts
+  uint64_t clock_offset_ms_ = 0;         // keeps the restored clock running
 
   MemoryStore memory_store_;
   std::map<std::string, std::string> secrets_;
