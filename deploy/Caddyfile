@@ -1,0 +1,31 @@
+# HTTPS front for the BeachRef simulator (docs/deploy.md).
+# Certificate: Let's Encrypt via the HTTP-01 check on port 80; the site itself
+# is on port 8080 (443 is left free for other services on the VM).
+{
+	http_port 80
+	https_port 8080
+}
+
+{$SITE_HOST}:8080 {
+	encode gzip
+
+	# Garmin watch webhook: open, like on the board (it only changes the score).
+	handle /garmin-score {
+		reverse_proxy app:8064
+	}
+
+	handle {
+		basic_auth {
+			{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+		}
+		reverse_proxy app:8064 {
+			flush_interval -1 # Server-Sent Events: send frames immediately
+		}
+	}
+
+	tls {
+		issuer acme {
+			disable_tlsalpn_challenge # needs port 443
+		}
+	}
+}

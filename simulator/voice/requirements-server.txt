@@ -1,0 +1,4 @@
+# Voice control on the simulator page (server.py --voice; used by deploy/Dockerfile).
+# No sounddevice: the browser records and plays the audio.
+google-genai>=2.0,<3
+vosk>=0.3.45

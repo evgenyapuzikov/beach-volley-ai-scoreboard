@@ -119,3 +119,22 @@ kbd { background: var(--surface-2); border: 1px solid var(--border); border-radi
 }
 
 .hint { color: var(--muted); font-size: 12px; margin: 2px 0 8px; }
+.hint a { color: var(--muted); }
+
+/* Voice (server.py --voice) */
+.talk {
+  width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 16px 10px; font-size: 16px; font-weight: 600;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.talk .mic { width: 14px; height: 14px; border-radius: 50%; background: var(--danger); flex: none; }
+.talk.rec { background: var(--danger); border-color: var(--danger); color: #111; }
+.talk.rec .mic { background: #111; animation: pulse 1s infinite; }
+.talk.busy { opacity: .6; cursor: progress; }
+@keyframes pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .talk.rec .mic { animation: none; } }
+.voice-log { margin-top: 10px; font-size: 13px; }
+.voice-log p { margin: 0 0 6px; }
+.voice-log .you { color: var(--muted); }
+.voice-log .err { color: var(--danger); }
+.voice-log .meta { color: var(--muted); font-size: 11px; }

@@ -1,0 +1,14 @@
+# Docker build context for deploy/Dockerfile: only sources, never secrets or build output.
+**/.env
+**/.env.*
+!**/.env.example
+**/__pycache__
+**/*.pyc
+.git
+build*/
+out/
+firmware/build*/
+firmware/managed_components/
+simulator/voice/clips/
+simulator/.sim_state*
+docs/

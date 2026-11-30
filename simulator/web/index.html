@@ -44,6 +44,18 @@
     </section>
 
     <aside class="controls">
+      <section class="card voice" id="voiceCard" hidden>
+        <h2>Voice</h2>
+        <button class="talk" id="talk" title="Hold to talk (or hold the space bar)">
+          <span class="mic" aria-hidden="true"></span><span id="talkLabel">Hold to talk</span>
+        </button>
+        <div class="voice-log" id="voiceLog" aria-live="polite">
+          <p class="hint" id="voiceHint">Hold the button (or the space bar), speak, release.
+            Try <q>point left</q>, <q>undo</q>, <q>what is the score</q> (the <a href="https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/blob/main/docs/local_commands.md" target="_blank" rel="noopener">full list</a>), or ask the referee anything.</p>
+        </div>
+        <label class="check"><input type="checkbox" id="voiceSpeak" checked> Speak replies</label>
+      </section>
+
       <section class="card">
         <h2>Score</h2>
         <div class="teams">
@@ -142,7 +154,7 @@
       </section>
 
       <p class="keys">Keys: <kbd>1</kbd>/<kbd>2</kbd> point · <kbd>Shift</kbd>+<kbd>1</kbd>/<kbd>2</kbd> ace ·
-        <kbd>Z</kbd> undo · <kbd>S</kbd> swap · <kbd>R</kbd> reset · <kbd>B</kbd> boot · <kbd>M</kbd> view mode</p>
+        <kbd>Z</kbd> undo · <kbd>S</kbd> swap · <kbd>R</kbd> reset · <kbd>B</kbd> boot · <kbd>M</kbd> view mode · <kbd>Space</kbd> hold to talk</p>
       <div class="toast" id="toast" role="status" hidden></div>
     </aside>
   </main>

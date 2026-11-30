@@ -18,6 +18,9 @@ Endpoints:
                            the board's own C++ code (firmware/components/admin_core)
     /api/v1/events         Server-Sent Events: the match status whenever it changes
     /garmin-score          Garmin watch webhook (also admin_core)
+    /api/voice             with --voice: GET = what is on, POST = a WAV clip to act on
+                           (simulator/voice/web_voice.py); /clips/<id>.wav its replies
+    /healthz               "ok" (for container health checks)
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+VOICE_DIR = ROOT / "voice"
 WEB_DIR = ROOT / "web"
 WEB_UI_DIR = ROOT.parent / "web_ui"
 PERSONAS_DIR = ROOT.parent / "prompts" / "personas"
@@ -201,7 +205,7 @@ class AdminBridge:
             time.sleep(EVENTS_INTERVAL_S)
 
 
-def make_handler(sim: Sim, admin: AdminBridge):
+def make_handler(sim: Sim, admin: AdminBridge, voice=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BeachRefSim/1.0"
 
@@ -262,11 +266,40 @@ def make_handler(sim: Sim, admin: AdminBridge):
             if not self._admin("DELETE"):
                 self.send_error(HTTPStatus.NOT_FOUND)
 
+        def _send_bytes(self, data: bytes, ctype: str, cache: str = "no-store") -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _voice_post(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length <= 0 or length > voice.max_body:
+                self._send_json({"ok": False, "error": "bad audio size"}, 413 if length > 0 else 400)
+                return
+            status, body = voice.handle(self.rfile.read(length))
+            self._send_json(body, status)
+
         def do_GET(self):
             if self._admin("GET"):
                 return
             path = self.path.split("?", 1)[0]
-            if path in STATIC_FILES:
+            if path == "/healthz":
+                self._send_bytes(b"ok", "text/plain")
+            elif path == "/api/voice":
+                if voice is None:
+                    self._send_json({"ok": False, "error": "voice control is off (server.py --voice)"}, 404)
+                else:
+                    self._send_json(voice.info())
+            elif path.startswith("/clips/") and path.endswith(".wav") and voice is not None:
+                clip = voice.clip(path[len("/clips/"):-len(".wav")])
+                if clip:
+                    self._send_bytes(clip.read_bytes(), "audio/wav", "public, max-age=3600")
+                else:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+            elif path in STATIC_FILES:
                 name, ctype = STATIC_FILES[path]
                 data = (WEB_DIR / name).read_bytes()
                 self.send_response(200)
@@ -284,6 +317,9 @@ def make_handler(sim: Sim, admin: AdminBridge):
 
         def do_POST(self):
             if self._admin("POST"):
+                return
+            if self.path == "/api/voice" and voice is not None:
+                self._voice_post()
                 return
             if self.path != "/api/cmd":
                 self.send_error(HTTPStatus.NOT_FOUND)
@@ -328,10 +364,12 @@ def make_handler(sim: Sim, admin: AdminBridge):
 
 
 def serve(sim_exe: str | list[str], host: str, port: int, state_path: str | None = None,
-          pin: str | None = None) -> tuple[ThreadingHTTPServer, Sim]:
+          pin: str | None = None, voice_factory=None) -> tuple[ThreadingHTTPServer, Sim]:
+    """voice_factory(sim) -> web_voice.VoiceService turns on /api/voice."""
     sim = Sim(sim_exe, ["--state", sim_path(state_path, sim_exe)] if state_path else None)
     admin = AdminBridge(sim, pin)
-    httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin))
+    voice = voice_factory(sim) if voice_factory else None
+    httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin, voice))
     httpd.daemon_threads = True
     return httpd, sim
 
@@ -346,11 +384,42 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8064)
     ap.add_argument("--state", default=str(ROOT / ".sim_state.json"),
                     help="admin settings/history/players file (git-ignored; never holds secrets)")
-    ap.add_argument("--pin", help="set this admin PIN at startup if none is set yet (dev convenience)")
+    ap.add_argument("--pin", default=os.environ.get("BEACHREF_ADMIN_PIN") or None,
+                    help="set this admin PIN at startup if none is set yet ($BEACHREF_ADMIN_PIN)")
+    v = ap.add_argument_group("voice control on the page (needs: pip install -r simulator/voice/requirements.txt)")
+    v.add_argument("--voice", action="store_true", help="turn on /api/voice and the page's talk button")
+    v.add_argument("--llm", choices=["gemini", "fake", "none"], default="gemini",
+                   help="referee for anything that is not a local command (gemini needs GEMINI_API_KEY "
+                        "or simulator/voice/.env; default: gemini)")
+    v.add_argument("--no-local", action="store_true", help="skip local commands (Vosk)")
+    v.add_argument("--vosk-model", default=os.environ.get("BEACHREF_VOSK_MODEL") or None,
+                   help="Vosk model directory (default: download the small English one)")
+    v.add_argument("--persona", default=os.environ.get("BEACHREF_PERSONA", "classic"))
+    v.add_argument("--commentary", choices=["silent", "helpful", "trash_talk"],
+                   default=os.environ.get("BEACHREF_COMMENTARY") or None)
+    v.add_argument("--voice-per-minute", type=int, default=int(os.environ.get("BEACHREF_VOICE_PER_MINUTE", 20)),
+                   help="voice requests per minute, all users together (0 = no limit)")
+    v.add_argument("--llm-per-day", type=int, default=int(os.environ.get("BEACHREF_LLM_PER_DAY", 300)),
+                   help="AI referee turns per UTC day (0 = no limit)")
+    v.add_argument("--max-seconds", type=float, default=6.0, help="longest voice clip")
     args = ap.parse_args()
 
+    voice_factory = None
+    if args.voice:
+        sys.path.insert(0, str(VOICE_DIR))
+        from harness import load_dotenv
+        import web_voice
+        load_dotenv(VOICE_DIR / ".env")
+        key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        if key == "your-gemini-api-key":
+            key = None
+        voice_factory = lambda s: web_voice.build(  # noqa: E731
+            s, local=not args.no_local, llm=args.llm, vosk_model=args.vosk_model, persona=args.persona,
+            commentary=args.commentary, per_minute=args.voice_per_minute, llm_per_day=args.llm_per_day,
+            max_seconds=args.max_seconds, api_key=key)
+
     sim = shlex.split(args.sim_cmd, posix=os.name != "nt") if args.sim_cmd else find_sim(args.sim)
-    httpd, sim = serve(sim, args.host, args.port, args.state, args.pin)
+    httpd, sim = serve(sim, args.host, args.port, args.state, args.pin, voice_factory)
     port = httpd.server_address[1]
     print(f"BeachRef simulator on http://127.0.0.1:{port}/  - admin UI http://127.0.0.1:{port}/admin/")
     if args.host == "0.0.0.0":

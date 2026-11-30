@@ -84,7 +84,8 @@ beach-volley-ai-scoreboard/
 │   │   └── web_admin/        # ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, HTTP server for admin_core, NVS/LittleFS stores
 │   └── main/                 # Waveshare ESP32-S3-RGB-Matrix hardware glue & HUB75 1/8-scan setup
 ├── web_ui/                   # Lightweight (<50KB gzipped) mobile SPA Admin UI, embedded gzipped in the firmware
-├── simulator/                # Browser 64x32 LED simulator, admin API mock, voice/ desktop harness (Gemini)
+├── simulator/                # Browser 64x32 LED simulator, admin API mock, voice/ desktop harness (Gemini), page voice (--voice)
+├── deploy/                   # Cloud demo: Dockerfile (built by CI, sim-image.yml), Compose + Caddy (docs/deploy.md)
 ├── prompts/                  # tools.json (LLM tool contract), system_prompt.md, personas/*.json
 ├── tests/                    # Native C++ unit tests (GoogleTest/Catch2) run in GitHub Actions
 ├── docs/                     # Pinouts, wiring diagram, 1/8-scan notes, API & tool JSON schemas
