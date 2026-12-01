@@ -16,7 +16,8 @@ const std::vector<std::string>& ToolDispatcher::tool_names() {
   static const std::vector<std::string> kNames = {
       "start_match", "add_point",   "undo_last_point", "query_status",
       "swap_sides",  "set_sides",   "reset_match",     "show_text",
-      "show_climate"};
+      "show_climate", "change_settings", "start_timeout", "end_timeout",
+      "show_address", "set_commentary"};
   return kNames;
 }
 
@@ -131,6 +132,11 @@ std::string server_phrase(const MatchEngine& e) {
   if (player.empty() && e.team_size(e.serving_team()) >= 2)
     player = "player " + std::to_string(e.current_server_index() + 1);
   return player.empty() ? team : player + " (" + team + ")";
+}
+
+std::string side_switch_phrase(int interval) {
+  return interval > 0 ? "Sides switch every " + std::to_string(interval) + " points."
+                      : "No side switches.";
 }
 
 }  // namespace
@@ -334,6 +340,57 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     r.ok = true;
     r.json = std::move(w).str();
     return r;
+  } else if (name == "change_settings") {
+    MatchConfig cfg = engine_.config();
+    std::string first;
+    const bool ok = opt_int(args, "win_points", &cfg.win_points) &&
+                    opt_int(args, "side_switch_interval", &cfg.side_switch_interval) &&
+                    opt_int(args, "best_of_sets", &cfg.best_of_sets) &&
+                    opt_int(args, "players_per_team", &cfg.players_per_team) &&
+                    opt_string(args, "first_server_team", &first);
+    if (!ok) return failure(name, "change_settings: a parameter has the wrong type");
+    if (args.get("side_switch_interval") && (cfg.side_switch_interval < 0 || cfg.side_switch_interval > 255))
+      return failure(name, "\"side_switch_interval\" must be 0 (no side switches) or 1..255");
+    Team first_team = Team::A;
+    if (!first.empty() && !parse_team(first, &first_team))
+      return failure(name, "\"first_server_team\" must be \"A\" or \"B\"");
+    if (cfg.win_points != engine_.config().win_points && cfg.point_cap != 0 && cfg.point_cap <= cfg.win_points)
+      cfg.point_cap = 0;  // a cap below the new target would be invalid: drop it
+    std::string why;
+    const Status s = engine_.update_config(cfg, &why);
+    if (s != Status::Ok) return failure(name, why.empty() ? to_string(s) : why);
+    if (!first.empty() && engine_.set_first_server(first_team) != Status::Ok)
+      return failure(name, "the first server can only be chosen before the first point of a set");
+    changed = true;
+  } else if (name == "start_timeout") {
+    std::string team_s;
+    int seconds = kTimeoutSeconds;
+    if (!opt_string(args, "team", &team_s) || !opt_int(args, "seconds", &seconds))
+      return failure(name, "start_timeout: \"team\" must be a string and \"seconds\" an integer");
+    if (seconds < kMinTimeoutSeconds || seconds > kMaxTimeoutSeconds)
+      return failure(name, "\"seconds\" must be 10..120");
+    r.timeout.start = true;
+    r.timeout.seconds = static_cast<uint32_t>(seconds);
+    if (!team_s.empty()) {
+      if (!parse_team(team_s, &r.timeout.team)) return failure(name, "\"team\" must be \"A\" or \"B\"");
+      r.timeout.has_team = true;
+      const Status s = engine_.take_timeout(r.timeout.team);
+      if (s == Status::CapacityExceeded)
+        return failure(name, "no timeouts left for " + engine_.config().team(r.timeout.team).name + " in this set");
+      if (s != Status::Ok) return failure(name, "a timeout is only possible during a set");
+      changed = true;
+    }
+  } else if (name == "end_timeout") {
+    r.timeout.end = true;
+  } else if (name == "show_address") {
+    r.show_address = true;
+  } else if (name == "set_commentary") {
+    std::string level_s;
+    CommentaryLevel level = CommentaryLevel::Helpful;
+    if (!opt_string(args, "level", &level_s) || !parse_commentary_level(level_s, &level))
+      return failure(name, "\"level\" must be \"silent\", \"helpful\" or \"trash_talk\"");
+    if (!policy_) return failure(name, "commentary is not available");
+    policy_->set_level(level);
   } else {
     return failure(name, "unknown tool \"" + name + "\"");
   }
@@ -343,7 +400,36 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
   JsonWriter w;
   w.begin_object().kv("ok", true).kv("tool", name);
   w.key("status").raw_json(engine_.status_json());
-  w.kv("announcement", announcement(engine_));
+  std::string said = announcement(engine_);
+  if (name == "change_settings") {
+    const MatchConfig& c = engine_.config();
+    said = "Sets to " + std::to_string(c.win_points) + " points" +
+           (c.best_of_sets > 1 ? ", best of " + std::to_string(c.best_of_sets) : std::string(", one set")) +
+           ". " + side_switch_phrase(engine_.side_switch_interval(engine_.current_set())) + " " + said;
+    w.key("settings").begin_object();
+    w.kv("win_points", c.win_points).kv("best_of_sets", c.best_of_sets);
+    w.kv("side_switch_interval", engine_.side_switch_interval(engine_.current_set()));
+    w.kv("players_per_team", c.players_per_team);
+    w.end_object();
+  } else if (name == "start_timeout") {
+    const std::string who = r.timeout.has_team ? " " + engine_.config().team(r.timeout.team).name : "";
+    said = "Timeout" + who + ", " + std::to_string(r.timeout.seconds) + " seconds.";
+    w.key("timeout").begin_object();
+    w.key("team");
+    if (r.timeout.has_team) w.value(to_string(r.timeout.team)); else w.null();
+    w.kv("seconds", static_cast<int>(r.timeout.seconds));
+    w.key("left");
+    if (r.timeout.has_team) w.value(engine_.timeouts_left(r.timeout.team)); else w.null();
+    w.end_object();
+  } else if (name == "end_timeout") {
+    said = "Play on. " + said;
+  } else if (name == "show_address") {
+    said = "The board's address is on the panel.";
+  } else if (name == "set_commentary") {
+    w.kv("level", to_string(policy_->level()));
+    said = std::string("Commentary: ") + to_string(policy_->level()) + ".";
+  }
+  w.kv("announcement", said);
   if (with_events) {
     write_events(w, engine_.milestones());
     if (policy_) {

@@ -34,6 +34,16 @@ struct TextMessage {
   uint32_t seconds = 5;
 };
 
+/// Team timeout countdown the caller runs on the panel (start_timeout /
+/// end_timeout). The engine only counts timeouts; the clock is the caller's.
+struct TimeoutRequest {
+  bool start = false;
+  bool end = false;
+  bool has_team = false;  // false: plain "timeout", not counted, neutral colour
+  Team team = Team::A;
+  uint32_t seconds = 30;
+};
+
 struct ToolResult {
   bool ok = false;
   /// JSON object to hand back to the LLM as the function response:
@@ -46,11 +56,19 @@ struct ToolResult {
   TextMessage message;
   /// show_climate: the caller shows its latest ClimateReading on the panel.
   bool show_climate = false;
+  /// start_timeout / end_timeout: the caller starts or ends the countdown.
+  TimeoutRequest timeout;
+  /// show_address: the caller shows its address screen (IP, beachref.local).
+  bool show_address = false;
 };
 
 class ToolDispatcher {
  public:
   static constexpr std::size_t kMaxTextLength = 50;
+  /// Team timeout length (FIVB beach: 30 s) and the allowed range.
+  static constexpr int kTimeoutSeconds = 30;
+  static constexpr int kMinTimeoutSeconds = 10;
+  static constexpr int kMaxTimeoutSeconds = 120;
 
   /// `policy` (optional) adds a commentary decision to add_point results.
   explicit ToolDispatcher(MatchEngine& engine, CommentaryPolicy* policy = nullptr)

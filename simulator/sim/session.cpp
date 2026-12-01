@@ -154,7 +154,8 @@ std::string json_text(const JsonValue& v) {
 // Tools that change the match: saved so the match survives a restart.
 bool changes_match(const std::string& tool) {
   return tool == "start_match" || tool == "add_point" || tool == "undo_last_point" ||
-         tool == "swap_sides" || tool == "set_sides" || tool == "reset_match";
+         tool == "swap_sides" || tool == "set_sides" || tool == "reset_match" ||
+         tool == "change_settings" || tool == "start_timeout";  // a team timeout is counted
 }
 
 }  // namespace
@@ -307,6 +308,12 @@ voice::ToolResult Session::run_tool(const std::string& name, const JsonValue& ar
   if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms_);
   if (r.show_climate)
     banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms_);
+  if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms_);
+  if (r.timeout.end) banners_.end_timeout();
+  if (r.show_address) {  // the boot text: the simulator's address (server.py sets it)
+    boot_start_ms_ = now_ms_;
+    boot_until_ms_ = now_ms_ + kAddressScreenMs;
+  }
   banners_.update(display::make_display_model(engine_, device_), now_ms_);
   // Finished matches go to the admin history, whatever triggered the point.
   if (r.ok) admin_->on_tool_result(r.json);
@@ -555,17 +562,6 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     return std::move(w).str();
   }
 
-  if (cmd == "set_commentary") {
-    std::string level;
-    voice::CommentaryLevel l = voice::CommentaryLevel::Helpful;
-    if (!opt_string(req, "level", &level) || !voice::parse_commentary_level(level, &l))
-      return error("\"level\" must be silent|helpful|trash_talk");
-    policy_.set_level(l);
-    JsonWriter w;
-    w.begin_object().kv("ok", true).kv("level", voice::to_string(l)).end_object();
-    return std::move(w).str();
-  }
-
   if (cmd == "set_device") {
     std::string wifi;
     if (!opt_string(req, "wifi", &wifi) || !opt_bool(req, "listening", &device_.listening) ||
@@ -641,13 +637,13 @@ std::string Session::frame_response(uint64_t now_ms) {
   std::string banner;
   bool has_banner = false;
 
+  const display::DisplayModel model = display::make_display_model(engine_, device_);
+  banners_.update(model, now_ms);  // also when the boot screen covers it: timeouts run out
   if (now_ms < boot_until_ms_) {
     display::render_boot(canvas, boot_text_, device_, now_ms - boot_start_ms_);
     canvas.present();
     screen = "boot";
   } else {
-    const display::DisplayModel model = display::make_display_model(engine_, device_);
-    banners_.update(model, now_ms);
     display::render_frame(canvas, model, banners_, now_ms);
     if (model.phase == Phase::MatchOver) {
       screen = "match_over";
@@ -675,6 +671,17 @@ std::string Session::frame_response(uint64_t now_ms) {
   w.kv("rgb", base64_encode(rgb));
   w.kv("brightness", scale);
   w.key("climate").raw_json(climate_json());
+  // Team timeout countdown, and how many have run out (the page whistles
+  // when this grows).
+  w.key("timeout");
+  if (const display::Banner* t = banners_.countdown(); t && banners_.timeout_running(now_ms)) {
+    w.begin_object().key("team");
+    if (t->both_teams) w.null(); else w.value(to_string(t->team));
+    w.kv("seconds_left", static_cast<int>(banners_.timeout_seconds_left(now_ms))).end_object();
+  } else {
+    w.null();
+  }
+  w.kv("timeouts_over", static_cast<int>(banners_.timeouts_over()));
   w.key("status").raw_json(engine_.status_json());
   w.end_object();
   return std::move(w).str();

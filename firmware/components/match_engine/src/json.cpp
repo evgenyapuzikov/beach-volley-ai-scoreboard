@@ -96,6 +96,7 @@ std::string MatchEngine::to_json() const {
   w.kv("technical_timeout_enabled", config_.technical_timeout_enabled);
   w.kv("technical_timeout_at", config_.technical_timeout_at);
   w.kv("players_per_team", config_.players_per_team);
+  w.kv("timeouts_per_set", config_.timeouts_per_set);
   w.kv("first_server", to_string(config_.first_server));
   w.end_object();
 
@@ -117,6 +118,7 @@ std::string MatchEngine::to_json() const {
     w.kv("finished", s.finished);
     w.key("winner");
     if (s.finished) w.value(to_string(s.winner)); else w.null();
+    write_team_pair(w, "timeouts", s.timeouts[0], s.timeouts[1]);
     w.end_object();
   }
   w.end_array();
@@ -152,6 +154,8 @@ std::string MatchEngine::status_json() const {
   write_team_list(w, "match_point", state_.milestones.match_point);
   w.key("winner");
   if (is_match_over()) w.value(to_string(match_winner())); else w.null();
+  w.kv("set_target", set_target(state_.current_set));
+  write_team_pair(w, "timeouts", timeouts_taken(Team::A), timeouts_taken(Team::B));  // this set
   w.end_object();
   return std::move(w).str();
 }

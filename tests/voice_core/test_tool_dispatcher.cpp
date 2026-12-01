@@ -65,7 +65,8 @@ TEST(ToolContract, ToolsJsonMatchesDispatcher) {
       if (const json::JsonValue* en = schema.get("enum"))
         sample = en->items[0].is(json::JsonValue::Type::String) ? "\"" + en->items[0].text + "\""
                                                                  : en->items[0].text;
-      else if (type == "integer") sample = key == "seconds" ? "5" : (key == "win_points" ? "21" : "0");
+      else if (type == "integer")
+        sample = key == "seconds" ? (name->text == "start_timeout" ? "30" : "5") : (key == "win_points" ? "21" : "0");
       else if (type == "boolean") sample = "true";
       else if (type == "array") sample = "[\"P\"]";
       else sample = "\"Hi\"";
@@ -282,4 +283,87 @@ TEST(ToolDispatcher, ShowClimate) {
                        "Inside the scoreboard box it is 41 degrees Celsius and 30 percent humidity. "
                        "The air on court is cooler than that."));
   EXPECT_FALSE(res.engine_changed);
+}
+
+// ---- Settings, timeouts, address, commentary -------------------------------------------
+
+TEST(ToolDispatcher, ChangeSettingsDuringTheMatch) {
+  Rig r;
+  for (int i = 0; i < 9; ++i) ASSERT_TRUE(r.call("add_point", R"({"team":"A"})").ok);
+  ToolResult res = r.call("change_settings", R"({"win_points":15,"side_switch_interval":5})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_TRUE(res.engine_changed);
+  EXPECT_EQ(r.engine.score(Team::A), 9);
+  EXPECT_EQ(r.engine.config().win_points, 15);
+  EXPECT_TRUE(contains(res.json, R"("settings":{"win_points":15,"best_of_sets":1,"side_switch_interval":5)"));
+  EXPECT_TRUE(contains(res.json, "Sets to 15 points, one set. Sides switch every 5 points.")) << res.json;
+  res = r.call("change_settings", R"({"side_switch_interval":0})");
+  EXPECT_TRUE(contains(res.json, "No side switches.")) << res.json;
+  res = r.call("change_settings", R"({"win_points":7})");  // 9-0 would be over
+  EXPECT_FALSE(res.ok);
+  EXPECT_TRUE(contains(res.json, "already be over")) << res.json;
+  EXPECT_FALSE(r.call("change_settings", R"({"players_per_team":3})").ok);  // after the first point
+  EXPECT_FALSE(r.call("change_settings", R"({"side_switch_interval":-2})").ok);
+}
+
+TEST(ToolDispatcher, ChangeSettingsBeforeTheFirstPoint) {
+  Rig r(make_config({}, {}));
+  const ToolResult res =
+      r.call("change_settings", R"({"players_per_team":2,"best_of_sets":3,"first_server_team":"B"})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_EQ(r.engine.config().best_of_sets, 3);
+  EXPECT_EQ(r.engine.team_size(Team::B), 2);
+  EXPECT_EQ(r.engine.serving_team(), Team::B);
+  // A later setting keeps the first-server choice.
+  ASSERT_TRUE(r.call("change_settings", R"({"win_points":15})").ok);
+  EXPECT_EQ(r.engine.serving_team(), Team::B);
+}
+
+TEST(ToolDispatcher, ChangeSettingsDropsACapBelowTheNewTarget) {
+  MatchConfig c = make_config();
+  c.point_cap = 23;
+  Rig r(c);
+  ASSERT_TRUE(r.call("change_settings", R"({"win_points":25})").ok);
+  EXPECT_EQ(r.engine.config().point_cap, 0);
+}
+
+TEST(ToolDispatcher, TeamTimeouts) {
+  Rig r;
+  ToolResult res = r.call("start_timeout", R"({"team":"B"})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_TRUE(res.timeout.start);
+  EXPECT_TRUE(res.timeout.has_team);
+  EXPECT_EQ(res.timeout.team, Team::B);
+  EXPECT_EQ(res.timeout.seconds, 30u);
+  EXPECT_TRUE(contains(res.json, R"("timeout":{"team":"B","seconds":30,"left":0})")) << res.json;
+  EXPECT_TRUE(contains(res.json, "Timeout Team 2, 30 seconds."));
+  res = r.call("start_timeout", R"({"team":"B"})");
+  EXPECT_FALSE(res.ok);
+  EXPECT_FALSE(res.timeout.start);
+  EXPECT_TRUE(contains(res.json, "no timeouts left for Team 2")) << res.json;
+  // Without a team: a countdown only, not counted.
+  res = r.call("start_timeout", R"({"seconds":45})");
+  ASSERT_TRUE(res.ok);
+  EXPECT_FALSE(res.timeout.has_team);
+  EXPECT_EQ(res.timeout.seconds, 45u);
+  EXPECT_FALSE(r.call("start_timeout", R"({"seconds":5})").ok);
+  res = r.call("end_timeout");
+  ASSERT_TRUE(res.ok);
+  EXPECT_TRUE(res.timeout.end);
+  EXPECT_TRUE(contains(res.json, "Play on."));
+}
+
+TEST(ToolDispatcher, ShowAddressAndCommentary) {
+  Rig r;
+  const ToolResult a = r.call("show_address");
+  ASSERT_TRUE(a.ok);
+  EXPECT_TRUE(a.show_address);
+  ToolResult c = r.call("set_commentary", R"({"level":"silent"})");
+  ASSERT_TRUE(c.ok) << c.json;
+  EXPECT_EQ(r.policy.level(), voice::CommentaryLevel::Silent);
+  EXPECT_TRUE(contains(c.json, R"("level":"silent")"));
+  EXPECT_FALSE(r.call("set_commentary", R"({"level":"loud"})").ok);
+  MatchEngine e;
+  ToolDispatcher no_policy(e);
+  EXPECT_FALSE(no_policy.call("set_commentary", R"({"level":"silent"})", 0).ok);
 }

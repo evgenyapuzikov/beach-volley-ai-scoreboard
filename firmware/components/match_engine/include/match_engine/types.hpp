@@ -89,6 +89,8 @@ struct MatchConfig {
   /// 0 = the size comes from the name lists. When set, a team that has names
   /// must list exactly this many. 0..kMaxPlayersPerTeam.
   int players_per_team = 0;
+  /// Team timeouts per set and team (FIVB beach: 1); 0 = no limit.
+  int timeouts_per_set = 1;
   TeamConfig team_a{"Team 1", {}, 0x00A0FFu};  // bright cyan-blue
   TeamConfig team_b{"Team 2", {}, 0xFF2020u};  // bright red
   Team first_server = Team::A;  // serving team of set 1 (sets then alternate)
@@ -103,6 +105,7 @@ struct SetRecord {
   bool finished = false;
   uint64_t start_ms = 0;
   uint64_t end_ms = 0;
+  std::array<uint8_t, 2> timeouts{0, 0};  // team timeouts taken in this set
 };
 
 /// Everything that is announced/displayed as a consequence of the latest

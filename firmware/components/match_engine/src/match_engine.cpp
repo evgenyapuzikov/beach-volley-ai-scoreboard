@@ -82,6 +82,8 @@ bool MatchEngine::validate_config(const MatchConfig& c, std::string* error) {
   if (c.team_a.players.size() > static_cast<size_t>(kMaxPlayersPerTeam) ||
       c.team_b.players.size() > static_cast<size_t>(kMaxPlayersPerTeam))
     return fail("too many players in a team (max 8)");
+  if (c.timeouts_per_set < 0 || c.timeouts_per_set > 9)
+    return fail("timeouts_per_set must be 0 (no limit) or 1..9");
   if (c.players_per_team < 0 || c.players_per_team > kMaxPlayersPerTeam)
     return fail("players_per_team must be 0..8");
   if (c.players_per_team > 0)
@@ -98,6 +100,85 @@ Status MatchEngine::start_match(const MatchConfig& config, uint64_t now_ms, std:
   left_team_ = Team::A;
   reset_match(now_ms);
   return Status::Ok;
+}
+
+namespace {
+// True if a set at a-b is already won under these rules.
+bool set_decided(int a, int b, int target, int cap, bool win_by_two) {
+  const int hi = std::max(a, b), lo = std::min(a, b);
+  return hi >= target && (hi - lo >= (win_by_two ? 2 : 1) || (cap > 0 && hi >= cap));
+}
+
+// Settings that only change before the first point.
+bool same_fixed_settings(const MatchConfig& x, const MatchConfig& y) {
+  auto same_team = [](const TeamConfig& p, const TeamConfig& q) {
+    return p.name == q.name && p.players == q.players && p.color_rgb == q.color_rgb;
+  };
+  return x.win_by_two == y.win_by_two && x.players_per_team == y.players_per_team &&
+         x.first_server == y.first_server && same_team(x.team_a, y.team_a) &&
+         same_team(x.team_b, y.team_b);
+}
+}  // namespace
+
+Status MatchEngine::update_config(const MatchConfig& config, std::string* error) {
+  auto fail = [error](Status s, const char* msg) {
+    if (error) *error = msg;
+    return s;
+  };
+  if (!validate_config(config, error)) return Status::InvalidConfig;
+  if (state_.phase == Phase::MatchOver) return fail(Status::InvalidState, "the match is over");
+
+  if (state_.total_points == 0) {  // nothing played yet: restart with the new settings
+    const Team first = state_.sets[0].first_server;
+    const bool first_changed = config.first_server != config_.first_server;
+    config_ = config;
+    if (!first_changed) config_.first_server = first;  // keep a "left serves" choice
+    reset_match(start_ms_);
+    return Status::Ok;
+  }
+
+  if (!same_fixed_settings(config, config_))
+    return fail(Status::InvalidState,
+                "teams, players, first server and win-by-two change only before the first point");
+  bool set_finished = false;
+  for (int i = 0; i <= state_.current_set; ++i)
+    set_finished = set_finished || state_.sets[static_cast<size_t>(i)].finished;
+  if (config.best_of_sets != config_.best_of_sets && set_finished)
+    return fail(Status::InvalidState, "best_of_sets changes only before the first set is finished");
+
+  const MatchConfig old = config_;
+  config_ = config;
+  if (state_.phase == Phase::InProgress) {
+    const SetRecord& set = state_.sets[state_.current_set];
+    if (set_decided(set.score[0], set.score[1], set_target(state_.current_set),
+                    set_cap(state_.current_set), config_.win_by_two)) {
+      config_ = old;
+      return fail(Status::InvalidState, "the current set would already be over with these settings");
+    }
+    // Same point, new rules: set/match point and deuce follow the new target.
+    const Milestones now = compute_milestones(
+        state_.milestones.side_out, state_.milestones.ace ? PointReason::Ace : PointReason::Normal);
+    state_.milestones.deuce = now.deuce;
+    state_.milestones.set_point = now.set_point;
+    state_.milestones.match_point = now.match_point;
+  }
+  return Status::Ok;
+}
+
+Status MatchEngine::take_timeout(Team team) {
+  if (state_.phase != Phase::InProgress) return Status::InvalidState;
+  if (timeouts_left(team) == 0) return Status::CapacityExceeded;
+  ++state_.sets[state_.current_set].timeouts[slot(team)];
+  return Status::Ok;
+}
+
+int MatchEngine::timeouts_taken(Team t) const {
+  return state_.sets[state_.current_set].timeouts[slot(t)];
+}
+
+int MatchEngine::timeouts_left(Team t) const {
+  if (config_.timeouts_per_set == 0) return -1;
+  return std::max(0, config_.timeouts_per_set - timeouts_taken(t));
 }
 
 void MatchEngine::reset_match(uint64_t now_ms) {
@@ -152,6 +233,7 @@ Status MatchEngine::set_first_server(Team team, int player_index) {
   if (player_index < 0 || player_index >= std::max(n, 1)) return Status::InvalidArgument;
 
   state_.sets[state_.current_set].first_server = team;
+  if (state_.total_points == 0) config_.first_server = team;  // kept by update_config()
   state_.serving_team = team;
   state_.server_index = {-1, -1};
   state_.starting_server[slot(team)] = static_cast<uint8_t>(player_index);
@@ -257,7 +339,11 @@ PointResult MatchEngine::add_point(Team team, PointReason reason, uint64_t now_m
 Status MatchEngine::undo_last_point() {
   if (history_.empty()) return Status::NothingToUndo;
   if (events_.back().auto_swapped) left_team_ = other(left_team_);  // switch didn't happen
+  // Timeouts taken after the undone point stay taken (same set).
+  const int set_now = state_.current_set;
+  const auto timeouts_now = state_.sets[state_.current_set].timeouts;
   state_ = history_.back().before;
+  if (state_.current_set == set_now) state_.sets[state_.current_set].timeouts = timeouts_now;
   history_.pop_back();
   events_.pop_back();
   return Status::Ok;

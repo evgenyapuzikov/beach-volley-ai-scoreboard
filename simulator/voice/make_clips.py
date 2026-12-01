@@ -10,6 +10,7 @@ text-to-speech, so the board will play pre-recorded words).
 16 kHz, mono, 16-bit, the format the board plays. Engines:
   * Windows: the built-in speech engine (System.Speech via PowerShell), no install
   * Linux:   espeak-ng (sudo apt install espeak-ng)
+Sounds listed under "tones" (the timeout whistle) are synthesized here, not spoken.
 The output is git-ignored; real recordings can replace it later.
 """
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -90,20 +92,44 @@ def trim_silence(path: Path, threshold: int = 400, margin_ms: int = 40) -> None:
         w.writeframes(cut.tobytes())
 
 
+def render_tone(spec: dict, target: Path, rate: int = 16000) -> None:
+    """A warbling referee-whistle tone: sine around frequency_hz, wobbled by
+    warble_depth_hz at warble_hz, with 15 ms fades."""
+    import wave
+    n = int(rate * spec["ms"] / 1000)
+    fade = int(rate * 0.015)
+    f0, wf, depth = spec["frequency_hz"], spec.get("warble_hz", 0), spec.get("warble_depth_hz", 0)
+    phase, frames = 0.0, bytearray()
+    for i in range(n):
+        t = i / rate
+        phase += 2 * math.pi * (f0 + depth * math.sin(2 * math.pi * wf * t)) / rate
+        env = min(1.0, i / fade, (n - 1 - i) / fade) if fade else 1.0
+        frames += int(0.6 * 32767 * env * math.sin(phase)).to_bytes(2, "little", signed=True)
+    with wave.open(str(target), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--voice", help="installed voice name part (Windows: e.g. Zira, David; espeak: e.g. en-gb)")
     ap.add_argument("--rate", type=int, default=1, help="speaking rate (Windows -10..10, default 1)")
     ap.add_argument("--out", default=str(OUT))
     args = ap.parse_args()
-    clips = json.loads((PROMPTS / "clips.json").read_text(encoding="utf-8"))["clips"]
+    spec = json.loads((PROMPTS / "clips.json").read_text(encoding="utf-8"))
+    clips, tones = spec["clips"], spec.get("tones", {})
+    spoken = {cid: text for cid, text in clips.items() if cid not in tones}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
-        render_windows(clips, out, args.voice, args.rate)
+        render_windows(spoken, out, args.voice, args.rate)
     else:
-        render_espeak(clips, out, args.voice, args.rate)
-    for c in clips:
+        render_espeak(spoken, out, args.voice, args.rate)
+    for cid, tone in tones.items():
+        render_tone(tone, out / f"{cid}.wav")
+    for c in spoken:
         if (out / f"{c}.wav").is_file():
             trim_silence(out / f"{c}.wav")
     made = sum(1 for c in clips if (out / f"{c}.wav").is_file())

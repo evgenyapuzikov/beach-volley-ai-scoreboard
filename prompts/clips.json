@@ -26,6 +26,34 @@
     "inside_box": "Inside the box,",
     "degrees": "degrees,",
     "percent": "percent humidity.",
-    "no_sensor": "No temperature sensor."
+    "no_sensor": "No temperature sensor.",
+    "playing_to": "Playing to",
+    "switch_every": "Switching sides every",
+    "points": "points.",
+    "no_switches": "No side switches.",
+    "best_of": "Best of",
+    "one_set": "One set.",
+    "on": "on",
+    "serves": "serves.",
+    "player": "player",
+    "left": "left",
+    "right": "right",
+    "sets": "Sets:",
+    "minute": "minute.",
+    "minutes": "minutes.",
+    "team_timeout": "Timeout",
+    "seconds": "seconds.",
+    "no_timeouts": "No timeouts left.",
+    "play_on": "Play on.",
+    "time_up": "Time!",
+    "whistle": "(whistle)",
+    "address_shown": "The address is on the board.",
+    "quiet_mode": "Quiet mode.",
+    "talk_more": "I will talk more.",
+    "trash_talk_on": "Trash talk on."
+  },
+  "tones": {
+    "whistle": {"description": "Referee whistle at the end of a timeout: synthesized, not spoken.",
+                "frequency_hz": 2900, "warble_hz": 35, "warble_depth_hz": 180, "ms": 700}
   }
 }

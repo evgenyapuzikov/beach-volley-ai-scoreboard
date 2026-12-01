@@ -24,9 +24,29 @@ Header: [`match_engine/match_engine.hpp`](../firmware/components/match_engine/in
 | `team_a` / `team_b` | `Team 1` `#00A0FF` / `Team 2` `#FF2020` | `players` = serving order, 0..8 players |
 | `players_per_team` | `0` | players in a team entered without names (2 = 2v2): the server still rotates, the board shows the player number, the announcement says "player 2 (Team 1)". `0` = size from the name lists. When set, a team with names must list exactly this many. `team_size(t)` gives the result |
 | `first_server` | `A` | serving team of set 1 |
+| `timeouts_per_set` | `1` | team timeouts per team and set (FIVB beach); `0` = no limit, max 9 |
 
 `start_match()` validates and returns `Status::InvalidConfig` (with a message)
 without touching the running match if the config is bad.
+
+**Changing settings mid-match** (`update_config(cfg, &error)`, the
+`change_settings` tool, voice "play to fifteen"): before the first point
+anything may change (the match restarts at 0-0, keeping sides, clock and a
+"left serves" choice). After it only `win_points`, `deciding_set_points`, the
+caps, `side_switch_interval`, `auto_swap_sides`, the technical timeout and
+`timeouts_per_set`, plus `best_of_sets` while no set is finished. The current
+set must not already be won under the new rules (13-10 → "play to 11" is
+refused; 16-15 → "play to 15" is fine with win-by-two). Set/match point and
+deuce follow the new target at once. Side switches keep counting the set
+total: 8 points played, "switch every 5" → next switch at 10. Not undoable:
+undo only reverts points.
+
+**Team timeouts** (`take_timeout(team)`, `timeouts_taken(t)`,
+`timeouts_left(t)`): counted per set in `SetRecord::timeouts`; `CapacityExceeded`
+when none are left, `InvalidState` between sets and after the match. Undo keeps
+timeouts taken after the undone point (same set). The 30 s countdown is the
+caller's (`display::BannerDirector`), since the engine never reads a clock.
+`status_json()` carries `timeouts` (this set) and `set_target`.
 
 ## Rules implemented
 
@@ -138,3 +158,5 @@ pickers, matching a spoken name to its stored spelling, per-player stats).
 | `swap_sides` | `swap_sides()` |
 | `set_sides {left_team}` | `set_left_team(left_team)` |
 | `reset_match` | `reset_match(now)` |
+| `change_settings {...}` | copy of `config()` with the changes → `update_config(cfg)`; `first_server_team` → `set_first_server(team)` |
+| `start_timeout {team?}` | `take_timeout(team)` when a team is given |

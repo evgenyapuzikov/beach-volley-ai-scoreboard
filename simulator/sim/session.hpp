@@ -11,9 +11,11 @@
 //     start_match {..., team_a_color/team_b_color "#RRGGBB" (simulator extra)}
 //     add_point {team, reason?} | undo_last_point | query_status | swap_sides
 //     set_sides {left_team} | reset_match | show_text {text, seconds?}
+//     change_settings {win_points?, side_switch_interval?, best_of_sets?, players_per_team?,
+//                      first_server_team?} | start_timeout {team?, seconds?} | end_timeout
+//     show_address (boot text for 15 s) | set_commentary {level} | show_climate
 //   Tool responses carry status, a deterministic "announcement" and, for
 //   add_point, "events" + "commentary" (see voice_core/tool_dispatcher.hpp).
-//   set_commentary {level: silent|helpful|trash_talk}
 //   Player registry (match_engine/player_registry.hpp):
 //     players                       -> {"players": <registry JSON>}
 //     player_add {name}             -> {"id": N}
@@ -34,14 +36,17 @@
 //     admin_config {personas: [...]}      persona names offered by /api/v1/options
 //   status | state | summary      engine JSON (query_status / full / post-match)
 //   frame                         {width, height, screen, banner, rgb(base64), status,
-//                                  brightness (0..1, applied to rgb), climate}
+//                                  brightness (0..1, applied to rgb), climate,
+//                                  timeout: null | {team: "A"|"B"|null, seconds_left},
+//                                  timeouts_over: countdowns run out so far (whistle)}
 //   quit
 // Responses: {"ok": true, ...} or {"ok": false, "error": "..."}.
 // "now_ms" overrides the session clock (used by tests for determinism).
 //
 // The match in progress survives restarts: with a store (--state FILE) the
 // start settings and every successful match-changing tool call (add_point,
-// undo_last_point, swap_sides, set_sides, reset_match) are saved under the
+// undo_last_point, swap_sides, set_sides, reset_match, change_settings,
+// start_timeout) are saved under the
 // key "match" and replayed through the engine on start, so score, rotation,
 // sides, undo history and the match clock (wall time since the start) come
 // back. Banners and commentary state are not restored.
@@ -149,6 +154,7 @@ class Session : private admin::MatchBackend,
   display::BannerDirector banners_;
   PlayerRegistry players_;
   display::DeviceStatus device_;
+  static constexpr uint64_t kAddressScreenMs = 15000;  // show_address tool
   std::string boot_text_ = "beachref.local 192.168.4.1";
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;

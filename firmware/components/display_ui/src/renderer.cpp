@@ -105,8 +105,10 @@ Rgb banner_color(const DisplayModel& model, const Banner& b) {
   switch (b.kind) {
     case BannerKind::Switch: return colors::kSwitch;
     case BannerKind::Timeout: return colors::kTimeout;
+    case BannerKind::TimeUp: return colors::kTimeout;
     case BannerKind::Message:
     case BannerKind::Climate: return colors::kMessage;
+    case BannerKind::Countdown:
     case BannerKind::SetWon:
     case BannerKind::MatchPoint:
     case BannerKind::SetPoint:
@@ -176,9 +178,20 @@ void render_scoreboard(ICanvas& canvas, const DisplayModel& model, uint64_t now_
 void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& banner,
                    uint64_t now_ms) {
   canvas.clear();
-  if (banner.kind == BannerKind::Switch) {
+  if (banner.kind == BannerKind::Switch || banner.kind == BannerKind::TimeUp) {
     const uint64_t elapsed = now_ms - banner.start_ms;
     if ((elapsed / 250) % 2 == 1) return;  // flash: 250 ms on / 250 ms off
+  }
+  if (banner.kind == BannerKind::Countdown) {
+    // Seconds left in big digits (team colour), the score small below it.
+    const uint64_t end = banner.start_ms + banner.duration_ms;
+    const int left = now_ms >= end ? 0 : static_cast<int>((end - now_ms + 999) / 1000);
+    draw_team_score(canvas, left, (kWidth - kTeamAreaWidth) / 2, banner_color(model, banner));
+    const std::string score = std::to_string(model.team(model.left_team).score) + "-" +
+                              std::to_string(model.team(model.right_team()).score);
+    draw_text(canvas, score, (kWidth - text_width(score, TextStyle::Tiny)) / 2, kBottomY, colors::kClock,
+              TextStyle::Tiny);
+    return;
   }
   if (banner.kind == BannerKind::Climate) {
     // Static, two 5x14 lines: temperature in its heat colour, humidity below.

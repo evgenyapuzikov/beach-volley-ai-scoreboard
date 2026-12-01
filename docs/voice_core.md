@@ -22,6 +22,11 @@ implements exactly those tools and accepts every declared parameter.
 | `reset_match` | back to 0-0 |
 | `show_text {text, seconds?}` | running line on the board (≤ 50 ASCII chars) |
 | `show_climate` | box temperature / humidity on the board for 8 s, plus a fixed sentence that says the box reads hotter than the air |
+| `change_settings {win_points?, side_switch_interval?, best_of_sets?, players_per_team?, first_server_team?}` | settings of the running match (`MatchEngine::update_config`): anything before the first point, later only target, side switches and (until a set is finished) best of. A point cap below a new target is dropped. Result: `settings` + announcement ("Sets to 15 points, one set. Sides switch every 5 points. ...") |
+| `start_timeout {team?, seconds?}` | team timeout: the engine counts it (1 per team per set, `timeouts_per_set`; "no timeouts left for ..." otherwise), the owner shows the countdown (`ToolResult::timeout`, 30 s, 10..120). Without a team: countdown only |
+| `end_timeout` | ends the countdown early (the timeout still counts); a new point ends it too |
+| `show_address` | the owner shows its address screen (IP, `beachref.local`) for 15 s |
+| `set_commentary {level}` | `CommentaryPolicy` level: `silent` / `helpful` / `trash_talk` |
 
 ## Tool results
 

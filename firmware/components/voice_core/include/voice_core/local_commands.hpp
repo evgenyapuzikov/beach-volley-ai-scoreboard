@@ -25,9 +25,10 @@ struct LocalCommand {
   std::string id;
   std::vector<std::string> phrases;  // "POINT LEFT": upper-case letters and single spaces
   std::string tool;                  // tools.json name; empty for control commands
-  std::string args_json = "{}";      // "team": "left" / "right" = the side of the board now
+  std::string args_json = "{}";      // "left" / "right" values = the side of the board now
   bool confirm = false;              // runs only after a following CONFIRM
-  std::string control;               // "confirm" | "cancel" | ""
+  std::string control;               // "confirm" | "cancel" | "repeat" | ""
+  std::string say = "score";         // query_status reply: score | server | sets | time
 };
 
 class CommandSet {
@@ -65,6 +66,13 @@ class SpokenReply {
   static std::vector<std::string> score(const MatchEngine& engine);
   /// "inside the box, forty one degrees, thirty percent humidity" / "no sensor".
   static std::vector<std::string> climate(const ClimateReading& reading);
+  /// "left serves, player two" (side of the board; the player when the team
+  /// has 2+ players). After the match: the final score.
+  static std::vector<std::string> server(const MatchEngine& engine);
+  /// "sets, left one, right zero".
+  static std::vector<std::string> sets(const MatchEngine& engine);
+  /// "twelve minutes" since the match started (frozen once it is over).
+  static std::vector<std::string> match_time(const MatchEngine& engine, uint64_t now_ms);
   /// Every clip id these functions can produce for scores 0..max_number.
   static std::vector<std::string> vocabulary(long max_number);
 };
@@ -95,13 +103,15 @@ class CommandRouter {
   static const char* to_string(Result::Kind kind);
 
  private:
-  Result run(const LocalCommand& c, const Exec& exec);
+  Result run(const LocalCommand& c, uint64_t now_ms, const Exec& exec);
+  std::vector<std::string> reply(const LocalCommand& c, uint64_t now_ms) const;
 
   const CommandSet& set_;
   const MatchEngine& engine_;
   const ToolDispatcher& dispatcher_;
   std::string pending_;         // command waiting for CONFIRM
   uint64_t pending_until_ = 0;
+  std::vector<std::string> last_clips_;  // for REPEAT
 };
 
 }  // namespace beachref::voice

@@ -7,6 +7,9 @@
 // A new point replaces the queue; an undo or reset clears it.
 // Free-text messages (show_message, e.g. from the LLM's show_text tool) have
 // the lowest priority: game banners cover them, and they keep their own timer.
+// A team timeout countdown (start_timeout) covers everything; when it runs
+// out a flashing TIME banner follows and timeouts_over() counts up (the owner
+// plays the whistle). A new point or end_timeout() ends it without TIME.
 // Time comes from the caller (ms, monotonic), so behaviour is deterministic.
 #pragma once
 
@@ -18,7 +21,11 @@
 
 namespace beachref::display {
 
-enum class BannerKind : uint8_t { SetWon, Switch, Timeout, MatchPoint, SetPoint, Ace, Message, Climate };
+enum class BannerKind : uint8_t {
+  SetWon, Switch, Timeout, MatchPoint, SetPoint, Ace, Message, Climate,
+  Countdown,  // team timeout: big seconds left in the team's colour, score below
+  TimeUp,     // "TIME", flashing, after the countdown ran out
+};
 
 const char* banner_text(BannerKind kind);  // "SET WON", "SWITCH", ... ("" for Message/Climate)
 uint32_t banner_duration_ms(BannerKind kind);
@@ -57,6 +64,19 @@ class BannerDirector {
   static constexpr double kWarmC = 45.0;
   static constexpr double kHotC = 55.0;
 
+  /// Team timeout countdown (`has_team` false: neutral colour). Replaces a
+  /// running one.
+  void start_timeout(bool has_team, Team team, uint32_t seconds, uint64_t now_ms);
+  /// Ends the countdown early (no TIME banner, no whistle).
+  void end_timeout();
+  bool timeout_running(uint64_t now_ms) const;
+  /// Seconds left, rounded up (0 when no countdown runs).
+  uint32_t timeout_seconds_left(uint64_t now_ms) const;
+  const Banner* countdown() const { return has_countdown_ ? &countdown_ : nullptr; }
+  /// How many countdowns have run out: the owner whistles when it grows.
+  uint32_t timeouts_over() const { return timeouts_over_; }
+  static constexpr uint32_t kTimeUpMs = 3000;
+
   /// The banner to show at `now_ms` (game banners first), or nullptr.
   const Banner* current(uint64_t now_ms) const;
   const std::vector<Banner>& queue() const { return queue_; }
@@ -64,12 +84,21 @@ class BannerDirector {
   void clear() {
     queue_.clear();
     has_message_ = false;
+    has_countdown_ = false;
+    has_time_up_ = false;
   }
 
  private:
   void push(BannerKind kind, Team team, bool both, uint64_t* t);
 
+  void expire_countdown(uint64_t now_ms);
+
   uint32_t last_seq_ = 0;
+  bool has_countdown_ = false;
+  Banner countdown_;
+  bool has_time_up_ = false;
+  Banner time_up_;
+  uint32_t timeouts_over_ = 0;
   std::vector<Banner> queue_;
   bool has_message_ = false;
   Banner message_;

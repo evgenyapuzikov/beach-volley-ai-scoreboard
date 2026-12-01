@@ -35,6 +35,14 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
     if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms);
     if (r.show_climate)
       banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms);
+    // Team timeout countdown; the whistle when it runs out follows
+    // BannerDirector::timeouts_over() (audio: phase 4C).
+    if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms);
+    if (r.timeout.end) banners_.end_timeout();
+    if (r.show_address) {  // the boot / connection text: IP and beachref.local once online
+      boot_start_ms_ = now_ms;
+      boot_until_ms_ = now_ms + kAddressScreenMs;
+    }
     banners_.update(display::make_display_model(engine_, device_), now_ms);
     json = r.json;
     ok = r.ok;

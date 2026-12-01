@@ -93,6 +93,15 @@ scoreboard): static for 8 s, two centred 5×14 lines, `BOX 41C` in light grey
 (yellow from 45 °C, red from 55 °C) over `RH 30%`; `BOX --C` / `RH --%` with no
 sensor. It shares the running-text slot (the newer one wins).
 
+**Team timeout countdown** (`start_timeout(has_team, team, seconds, now)`,
+from the `start_timeout` tool): covers everything else while it runs. The
+seconds left (rounded up) in the 12×24 score digits, centred, in the calling
+team's colour (grey without a team), and the score small (3×5, grey, left team
+first) on the bottom row. When it runs out, `TIME` flashes (orange, 250 ms
+on/off) for 3 s and `timeouts_over()` counts up once: the owner whistles
+(simulator page: `whistle.wav`; board: audio in phase 4C). A new point or
+`end_timeout()` ends it early, without `TIME` or whistle.
+
 A won match shows the match-over screen instead: winner
 name (flashing 700/300 ms, marquee if wider than the panel) and the final
 score (best of 1) or sets won.
