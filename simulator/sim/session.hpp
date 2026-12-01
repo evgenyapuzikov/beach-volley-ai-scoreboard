@@ -134,7 +134,10 @@ class Session : private admin::MatchBackend,
   std::string player_remove(uint32_t id) override;
   bool players_load(const std::string& json) override;
   void set_commentary(const std::string& level) override;
-  void set_brightness(int percent) override { brightness_pct_ = percent; }
+  void set_brightness(int percent) override {
+    brightness_pct_ = percent;
+    dispatcher_.set_brightness_percent(percent);  // change_brightness steps from it
+  }
   std::string climate_json() override;
   // admin::SecretStore (memory only in the simulator)
   bool get(const std::string& key, std::string* value) override;

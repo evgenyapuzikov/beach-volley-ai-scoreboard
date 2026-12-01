@@ -69,6 +69,11 @@
 
     {"id": "show_address", "phrases": ["SHOW ADDRESS", "WHAT IS THE ADDRESS"], "tool": "show_address",
      "description": "Show the board's IP address and beachref.local on the panel, to open the admin page.", "reply": "The address is on the board."},
+    {"id": "brighter", "phrases": ["BRIGHTER", "BRIGHTNESS UP", "MORE LIGHT"], "tool": "change_brightness", "args": {"step": 15},
+     "description": "Panel 15 points brighter (max 100 %). Changes the day or sunset brightness setting in use.",
+     "reply": "Brightness eighty five percent."},
+    {"id": "dimmer", "phrases": ["DIMMER", "DARKER", "BRIGHTNESS DOWN", "LESS LIGHT"], "tool": "change_brightness", "args": {"step": -15},
+     "description": "Panel 15 points dimmer (min 5 %), as above.", "reply": "Brightness seventy percent."},
     {"id": "quiet", "phrases": ["QUIET", "BE QUIET"], "tool": "set_commentary", "args": {"level": "silent"},
      "description": "Commentary level Silent: the referee speaks only at key moments.", "reply": "Quiet mode."},
     {"id": "talk_more", "phrases": ["TALK MORE"], "tool": "set_commentary", "args": {"level": "helpful"},

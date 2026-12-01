@@ -315,6 +315,26 @@ void AdminCore::on_tool_result(const std::string& result_json) {
   std::string why;
   if (!json::parse_json(result_json, &r, &why)) return;
   const JsonValue* ok = r.get("ok");
+  const JsonValue* tool = r.get("tool");
+  // Settings changed by voice are the same settings as on the admin page.
+  if (ok && ok->boolean && tool && tool->is(JsonValue::Type::String)) {
+    long n = 0;
+    const JsonValue* b = r.get("brightness");
+    if (tool->text == "change_brightness" && b && json_int(*b, &n) && n >= 5 && n <= 100) {
+      (settings_.brightness_mode == "sunset" ? settings_.brightness_sunset : settings_.brightness_day) =
+          static_cast<int>(n);
+      p_.match->set_brightness(brightness_percent());
+      save("settings");
+      return;
+    }
+    const JsonValue* level = r.get("level");
+    if (tool->text == "set_commentary" && level && level->is(JsonValue::Type::String) &&
+        contains(kCommentary, level->text)) {
+      settings_.commentary = level->text;
+      save("settings");
+      return;
+    }
+  }
   const JsonValue* events = r.get("events");
   const JsonValue* won = events ? events->get("match_won") : nullptr;
   if (!ok || !ok->boolean || !won || !won->boolean) return;

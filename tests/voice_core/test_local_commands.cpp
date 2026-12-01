@@ -314,3 +314,12 @@ TEST(LocalCommands, SayAndRepeatValidation) {
   EXPECT_NE(parse_error(R"([{"id":"x","phrases":["X"],"tool":"undo_last_point","say":"time"}])").find("only for"),
             std::string::npos);
 }
+
+TEST(CommandRouter, BrighterAndDimmer) {
+  Rig r;
+  r.dispatcher.set_brightness_percent(70);
+  auto res = r.say("brighter");
+  ASSERT_EQ(res.kind, Kind::Executed) << res.tool_json;
+  EXPECT_EQ(res.clips, (Clips{"brightness", "n80", "n5", "percent_plain"}));
+  EXPECT_EQ(r.say("dimmer").clips, (Clips{"brightness", "n70", "percent_plain"}));
+}

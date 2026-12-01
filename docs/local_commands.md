@@ -40,6 +40,8 @@ questions, banter) goes to the LLM when online.
 | `left serves` / `left serves first` | The left team serves first (before the first point of a set). | Left serves. |
 | `right serves` / `right serves first` | The right team serves first (as above). | right serves. |
 | `show address` / `what is the address` | Show the board's IP address and beachref.local on the panel, to open the admin page. | The address is on the board. |
+| `brighter` / `brightness up` / `more light` | Panel 15 points brighter (max 100 %). Changes the day or sunset brightness setting in use. | Brightness eighty five percent. |
+| `dimmer` / `darker` / `brightness down` / `less light` | Panel 15 points dimmer (min 5 %), as above. | Brightness seventy percent. |
 | `quiet` / `be quiet` | Commentary level Silent: the referee speaks only at key moments. | Quiet mode. |
 | `talk more` | Commentary level Helpful: score after every point. | I will talk more. |
 | `trash talk` | Commentary level Trash-Talk: more jokes and playful roasts. | Trash talk on. |
@@ -63,7 +65,7 @@ questions, banter) goes to the LLM when online.
 
 ## Limits and where it runs
 
-- 36 commands, 63 phrases (MultiNet on the ESP32-S3 allows 200).
+- 38 commands, 70 phrases (MultiNet on the ESP32-S3 allows 200).
 - Phrases are upper-case letters and single spaces in `commands.json` (MultiNet accepts
   no digits or symbols); they are shown lower-case here.
 - **Board (Phase 4C):** ESP-SR wake word + MultiNet. The wake word "Hey Ref" needs

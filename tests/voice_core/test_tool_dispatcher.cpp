@@ -66,7 +66,10 @@ TEST(ToolContract, ToolsJsonMatchesDispatcher) {
         sample = en->items[0].is(json::JsonValue::Type::String) ? "\"" + en->items[0].text + "\""
                                                                  : en->items[0].text;
       else if (type == "integer")
-        sample = key == "seconds" ? (name->text == "start_timeout" ? "30" : "5") : (key == "win_points" ? "21" : "0");
+        sample = key == "seconds"    ? (name->text == "start_timeout" ? "30" : "5")
+                 : key == "win_points" ? "21"
+                 : key == "percent"    ? "50"
+                                       : "0";
       else if (type == "boolean") sample = "true";
       else if (type == "array") sample = "[\"P\"]";
       else sample = "\"Hi\"";
@@ -366,4 +369,24 @@ TEST(ToolDispatcher, ShowAddressAndCommentary) {
   MatchEngine e;
   ToolDispatcher no_policy(e);
   EXPECT_FALSE(no_policy.call("set_commentary", R"({"level":"silent"})", 0).ok);
+}
+
+TEST(ToolDispatcher, ChangeBrightnessStepsFromTheCurrentSetting) {
+  Rig r;
+  r.dispatcher.set_brightness_percent(40);  // e.g. sunset value
+  ToolResult res = r.call("change_brightness", R"({"step":15})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_EQ(res.brightness_percent, 55);
+  EXPECT_TRUE(contains(res.json, R"("brightness":55)"));
+  EXPECT_TRUE(contains(res.json, "Brightness 55 percent."));
+  EXPECT_EQ(r.call("change_brightness", R"({"step":15})").brightness_percent, 70);  // steps on
+  res = r.call("change_brightness", R"({"step":50})");
+  EXPECT_EQ(res.brightness_percent, 100);
+  EXPECT_TRUE(contains(res.json, "(maximum)"));
+  EXPECT_EQ(r.call("change_brightness", R"({"percent":5})").brightness_percent, 5);
+  EXPECT_EQ(r.call("change_brightness", R"({"step":-15})").brightness_percent, 5);  // clamped
+  EXPECT_FALSE(r.call("change_brightness", "{}").ok);
+  EXPECT_FALSE(r.call("change_brightness", R"({"percent":2})").ok);
+  EXPECT_FALSE(r.call("change_brightness", R"({"step":"up"})").ok);
+  EXPECT_EQ(r.call("query_status").brightness_percent, -1);  // other tools leave it
 }

@@ -60,11 +60,17 @@ struct ToolResult {
   TimeoutRequest timeout;
   /// show_address: the caller shows its address screen (IP, beachref.local).
   bool show_address = false;
+  /// change_brightness: the new panel brightness setting in percent (-1 =
+  /// unchanged). The owner's admin settings store it (AdminCore::on_tool_result).
+  int brightness_percent = -1;
 };
 
 class ToolDispatcher {
  public:
   static constexpr std::size_t kMaxTextLength = 50;
+  /// Panel brightness setting range (admin brightness_day / brightness_sunset).
+  static constexpr int kMinBrightness = 5;
+  static constexpr int kMaxBrightness = 100;
   /// Team timeout length (FIVB beach: 30 s) and the allowed range.
   static constexpr int kTimeoutSeconds = 30;
   static constexpr int kMinTimeoutSeconds = 10;
@@ -83,6 +89,11 @@ class ToolDispatcher {
   /// sensor reading).
   void set_climate(const ClimateReading& reading) { climate_ = reading; }
   const ClimateReading& climate() const { return climate_; }
+
+  /// The brightness setting now in use (percent, day or sunset value); the
+  /// owner keeps it current so change_brightness can step from it.
+  void set_brightness_percent(int percent) { brightness_percent_ = percent; }
+  int brightness_percent() const { return brightness_percent_; }
 
   /// Deterministic sentence for a reading, e.g. "Inside the scoreboard box it
   /// is 41 degrees Celsius and 30 percent humidity. The air on court is
@@ -104,6 +115,7 @@ class ToolDispatcher {
   MatchEngine& engine_;
   CommentaryPolicy* policy_;
   ClimateReading climate_;
+  int brightness_percent_ = kMaxBrightness;
 };
 
 }  // namespace beachref::voice

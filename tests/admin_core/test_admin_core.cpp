@@ -428,3 +428,33 @@ TEST_F(AdminCoreTest, StatusCarriesClimate) {
   const JsonValue s = parse(req("GET", "/api/v1/status"));
   EXPECT_EQ(s.get("climate")->get("temperature_c")->text, "58.5");
 }
+
+TEST_F(AdminCoreTest, VoiceBrightnessAndCommentaryAreStoredSettings) {
+  // Day mode: the voice result sets brightness_day and the panel follows.
+  core.on_tool_result(R"({"ok":true,"tool":"change_brightness","brightness":85})");
+  EXPECT_EQ(match.brightness, 85);
+  JsonValue got = parse(req("GET", "/api/v1/settings"));  // keep it: get() points into it
+  EXPECT_EQ(got.get("settings")->get("brightness_day")->text, "85");
+  EXPECT_EQ(got.get("settings")->get("brightness_sunset")->text, "40");
+  // Sunset mode: the sunset value changes instead.
+  set_pin("1234");
+  ASSERT_EQ(req("PUT", "/api/v1/settings", R"({"brightness_mode":"sunset"})").status, 200);
+  core.on_tool_result(R"({"ok":true,"tool":"change_brightness","brightness":25})");
+  EXPECT_EQ(match.brightness, 25);
+  got = parse(req("GET", "/api/v1/settings"));
+  EXPECT_EQ(got.get("settings")->get("brightness_sunset")->text, "25");
+  EXPECT_EQ(got.get("settings")->get("brightness_day")->text, "85");
+  // Failed or out-of-range results change nothing.
+  core.on_tool_result(R"({"ok":false,"tool":"change_brightness","brightness":90})");
+  core.on_tool_result(R"({"ok":true,"tool":"change_brightness","brightness":300})");
+  EXPECT_EQ(match.brightness, 25);
+  // Commentary by voice is the admin setting too, and is saved.
+  core.on_tool_result(R"({"ok":true,"tool":"set_commentary","level":"silent"})");
+  got = parse(req("GET", "/api/v1/settings"));
+  EXPECT_EQ(got.get("settings")->get("commentary")->text, "silent");
+  JsonValue saved;
+  std::string why;
+  ASSERT_TRUE(beachref::json::parse_json(store.m["settings"], &saved, &why)) << why;
+  EXPECT_EQ(saved.get("commentary")->text, "silent");
+  EXPECT_EQ(saved.get("brightness_sunset")->text, "25");
+}
