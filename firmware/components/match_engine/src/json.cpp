@@ -156,6 +156,7 @@ std::string MatchEngine::status_json() const {
   if (is_match_over()) w.value(to_string(match_winner())); else w.null();
   w.kv("set_target", set_target(state_.current_set));
   write_team_pair(w, "timeouts", timeouts_taken(Team::A), timeouts_taken(Team::B));  // this set
+  w.kv("side_switch_due", state_.milestones.side_switch_due);  // on the last point
   w.end_object();
   return std::move(w).str();
 }

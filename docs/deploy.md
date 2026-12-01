@@ -29,7 +29,8 @@ phone / laptop browser ──HTTPS :8080──> Caddy ──> app (server.py --v
 
 | | |
 |---|---|
-| Password | Browser login (Caddy basic auth) on everything except `/garmin-score` |
+| Password | Browser login (Caddy basic auth) on everything except `/garmin-score` and `/watch` |
+| Watch token | Set one on the admin page (Garmin card, or `PUT /api/v1/watch`): then `/watch` and `/garmin-score` need it |
 | Admin PIN | `BEACHREF_ADMIN_PIN`, set at first start: protects `/admin/` settings |
 | Gemini key | `GEMINI_API_KEY` in `deploy/.env` on the VM only: never in git or the image |
 | Voice requests | 20 per minute, everyone together (`BEACHREF_VOICE_PER_MINUTE`) |
@@ -40,9 +41,11 @@ Use a **separate Google AI Studio project** for the key, with a budget alert,
 so a leaked password can cost at most that project's budget. Each AI referee
 turn is one or a few Flash-Lite requests.
 
-`/garmin-score` stays open (no password), as on the board, so a watch can
-reach it: it can only change the score. Its payload is still being mapped
-([garmin_payload.md](garmin_payload.md)).
+`/garmin-score` and `/watch` stay open (no password), as on the board, so a
+watch can reach them: they can only change the score. Scanners do probe the
+port, so **set a watch token** before sharing the URL with a watch app
+([watch_protocol.md](watch_protocol.md)). The third-party app's payload is
+still being mapped ([garmin_payload.md](garmin_payload.md)).
 
 ## 1. Prepare the VM (once)
 
@@ -112,7 +115,7 @@ cd ~/beachref
 docker compose pull && docker compose up -d         # newest image from main (the match in progress is kept)
 docker compose ps                                   # "healthy"?
 docker compose logs --tail 50 app                   # each voice request is logged in one line
-docker compose logs -f app | grep garmin:           # Garmin watch requests, with their payload
+docker compose logs -f app | grep -E "garmin:|watch:"  # watch requests, with their payload
 docker compose down                                 # stop (match, settings and certificate are kept)
 ```
 

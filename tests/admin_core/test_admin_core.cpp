@@ -458,3 +458,84 @@ TEST_F(AdminCoreTest, VoiceBrightnessAndCommentaryAreStoredSettings) {
   EXPECT_EQ(saved.get("commentary")->text, "silent");
   EXPECT_EQ(saved.get("brightness_sunset")->text, "25");
 }
+
+// ---- Watch protocol (docs/watch_protocol.md) ---------------------------------------------------
+
+TEST_F(AdminCoreTest, WatchPointsAreAppliedOncePerSeq) {
+  auto watch = [this](const std::string& body) { return parse(req("POST", "/watch", body)); };
+  JsonValue r = watch(R"({"v":1,"id":"w1","seq":1,"do":"point","team":"A"})");
+  EXPECT_TRUE(r.get("ok")->boolean);
+  EXPECT_FALSE(r.get("dup")->boolean);
+  EXPECT_EQ(r.get("s")->get("a")->text, "1");
+  EXPECT_EQ(match.a, 1);
+  r = watch(R"({"v":1,"id":"w1","seq":1,"do":"point","team":"A"})");  // retry
+  EXPECT_TRUE(r.get("dup")->boolean);
+  EXPECT_EQ(match.a, 1);
+  watch(R"({"v":1,"id":"w1","seq":2,"do":"point","team":"B"})");
+  watch(R"({"v":1,"id":"w2","seq":1,"do":"point","team":"B"})");  // another watch, own counter
+  EXPECT_EQ(match.b, 2);
+  watch(R"({"v":1,"id":"w1","seq":3,"do":"undo"})");
+  EXPECT_EQ(match.b, 1);
+  EXPECT_EQ(match.calls.back(), "undo_last_point {}");
+  watch(R"({"v":1,"id":"w1","seq":4,"do":"timeout","team":"B"})");
+  EXPECT_EQ(match.calls.back(), R"(start_timeout {"team":"B"})");
+  watch(R"({"v":1,"id":"w1","seq":5,"do":"end_timeout"})");
+  EXPECT_EQ(match.calls.back(), "end_timeout {}");
+  const std::size_t calls = match.calls.size();
+  r = watch(R"({"v":1,"do":"sync"})");  // no seq, nothing applied
+  EXPECT_TRUE(r.get("ok")->boolean);
+  EXPECT_EQ(r.get("seq"), nullptr);
+  EXPECT_EQ(match.calls.size(), calls);
+}
+
+TEST_F(AdminCoreTest, WatchFailedActionStillReturnsState) {
+  match.a = 3;  // the fake match is over at 3
+  const JsonValue r = parse(req("POST", "/watch", R"({"v":1,"seq":1,"do":"point","team":"A"})"));
+  EXPECT_FALSE(r.get("ok")->boolean);
+  EXPECT_EQ(r.get("error")->text, "match_over");
+  ASSERT_NE(r.get("s"), nullptr);
+  // Defaults when the backend's status has fewer fields.
+  EXPECT_EQ(r.get("s")->get("na")->text, "Team 1");
+  EXPECT_EQ(r.get("s")->get("tl")->type, JsonValue::Type::Null);
+}
+
+TEST_F(AdminCoreTest, WatchRejectsBadRequests) {
+  EXPECT_EQ(req("GET", "/watch").status, 405);
+  EXPECT_EQ(req("POST", "/watch", R"({"seq":1,"do":"sync"})").status, 400);          // no version
+  EXPECT_EQ(req("POST", "/watch", R"({"v":2,"do":"sync"})").status, 400);            // future version
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"do":"point","team":"A"})").status, 400);  // no seq
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":1,"do":"point"})").status, 400);    // no team
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":1,"do":"point","team":"C"})").status, 400);
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":1,"do":"dance"})").status, 400);
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":0,"do":"undo"})").status, 400);
+}
+
+TEST_F(AdminCoreTest, WatchTokenProtectsWatchAndGarmin) {
+  EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":"s3cret"})").status, 200);  // no PIN yet: open
+  set_pin("1234");
+  EXPECT_EQ(req("GET", "/api/v1/watch", "", false).status, 401);  // config needs the PIN
+  JsonValue cfg = parse(req("GET", "/api/v1/watch"));
+  EXPECT_TRUE(cfg.get("token_set")->boolean);
+  EXPECT_EQ(cfg.get("token"), nullptr);  // write-only
+  EXPECT_EQ(secrets.m["watch_token"], "s3cret");
+
+  const std::string body = R"({"v":1,"do":"sync"})";
+  EXPECT_EQ(req("POST", "/watch", body).status, 401);
+  HttpRequest r;
+  r.method = "POST";
+  r.target = "/watch";
+  r.body = body;
+  r.headers = {{"Content-Type", "application/json"}, {"X-BeachRef-Token", "s3cret"}};
+  EXPECT_EQ(core.handle(r).status, 200);
+  r.headers.back().second = "s3creT";
+  EXPECT_EQ(core.handle(r).status, 401);
+  EXPECT_EQ(req("GET", "/garmin-score?team=A").status, 401);
+  EXPECT_EQ(req("GET", "/garmin-score?team=A&token=s3cret").status, 200);
+
+  AdminCore reloaded(ports);  // the token is kept as a secret
+  r.headers.back().second = "s3cret";
+  EXPECT_EQ(reloaded.handle(r).status, 200);
+  EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":"has space"})").status, 400);
+  EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":""})").status, 200);  // open again
+  EXPECT_EQ(req("GET", "/garmin-score?team=A").status, 200);
+}

@@ -139,6 +139,9 @@ class Session : private admin::MatchBackend,
     dispatcher_.set_brightness_percent(percent);  // change_brightness steps from it
   }
   std::string climate_json() override;
+  int timeout_seconds_left() override {
+    return banners_.timeout_running(now_ms_) ? static_cast<int>(banners_.timeout_seconds_left(now_ms_)) : -1;
+  }
   // admin::SecretStore (memory only in the simulator)
   bool get(const std::string& key, std::string* value) override;
   void set(const std::string& key, const std::string& value) override;

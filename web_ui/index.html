@@ -142,6 +142,12 @@
         <label>Watch "home" is <select name="home_team"><option value="A">Team A</option><option value="B">Team B</option></select></label>
         <button class="primary">Save</button>
       </form>
+      <form id="watchForm" class="form">
+        <p class="hint">Watch app: <code id="watchUrl"></code>. A token protects both URLs
+          (header X-BeachRef-Token or ?token=). Write-only; empty = no token.</p>
+        <label>Watch token <input name="token" maxlength="64" pattern="[!-~]*" autocomplete="off"></label>
+        <button class="primary">Save token</button>
+      </form>
     </details>
 
     <details class="card" id="sec-security">

@@ -17,7 +17,7 @@ http://{$SITE_HOST} {
 	encode gzip
 
 	# Garmin watch webhook: open, like on the board (it only changes the score).
-	handle /garmin-score {
+	handle /garmin-score /watch {
 		reverse_proxy app:8064
 	}
 

@@ -18,6 +18,7 @@ Endpoints:
                            the board's own C++ code (firmware/components/admin_core)
     /api/v1/events         Server-Sent Events: the match status whenever it changes
     /garmin-score          Garmin watch webhook (also admin_core)
+    /watch                 watch protocol (docs/watch_protocol.md, admin_core)
     /api/voice             with --voice: GET = what is on, POST = a WAV clip to act on
                            (simulator/voice/web_voice.py); /clips/<id>.wav its replies
     /healthz               "ok" (for container health checks)
@@ -207,6 +208,7 @@ class AdminBridge:
 
 
 GARMIN_LOG_BODY = 1000  # characters of the request body kept in the log
+WATCH_PATHS = ("/garmin-score", "/watch")  # open watch endpoints, logged one line each
 
 
 def garmin_log_line(client: str, method: str, path: str, headers, body: bytes,
@@ -214,7 +216,7 @@ def garmin_log_line(client: str, method: str, path: str, headers, body: bytes,
     """One log line per /garmin-score request, so the watch app's real payload
     can be captured (docs/garmin_payload.md). JSON keeps odd payloads on one line."""
     text = body.decode("utf-8", errors="replace")
-    return "garmin: " + json.dumps({
+    return ("garmin: " if path.startswith("/garmin-score") else "watch: ") + json.dumps({
         "time": time.strftime("%Y-%m-%d %H:%M:%S"),
         "from": headers.get("X-Forwarded-For") or client,
         "agent": headers.get("User-Agent", ""),
@@ -246,7 +248,7 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
 
         def _admin(self, method: str) -> bool:
             path = self.path.split("?", 1)[0]
-            if not (path.startswith("/api/v1/") or path.startswith("/admin") or path == "/garmin-score"):
+            if not (path.startswith("/api/v1/") or path.startswith("/admin") or path in WATCH_PATHS):
                 return False
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
@@ -258,7 +260,7 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 self._sse(result[1])
                 return True
             status, extra, payload, ctype = result
-            if path == "/garmin-score":
+            if path in WATCH_PATHS:
                 log(garmin_log_line(self.client_address[0], method, self.path, self.headers, body,
                                     status, payload))
             self.send_response(status)
