@@ -281,7 +281,8 @@ std::vector<std::string> SpokenReply::vocabulary(long max_number) {
                             "one_set",   "on",         "serves",     "player",      "left",
                             "right",     "sets",       "minute",     "minutes",     "team_timeout",
                             "seconds",   "no_timeouts", "play_on",   "time_up",     "whistle",
-                            "address_shown", "quiet_mode", "talk_more", "trash_talk_on"};
+                            "address_shown", "quiet_mode", "talk_more", "trash_talk_on",
+                            "brightness", "percent_plain"};
   for (long n = -max_number; n <= max_number; ++n)
     for (const std::string& id : number(n)) ids.insert(id);
   return {ids.begin(), ids.end()};
@@ -370,13 +371,20 @@ CommandRouter::Result CommandRouter::run(const LocalCommand& c, uint64_t now_ms,
     return r;
   }
   r.kind = Result::Kind::Executed;
-  r.clips = reply(c, now_ms);
+  r.clips = reply(c, t, now_ms);
   last_clips_ = r.clips;
   return r;
 }
 
-std::vector<std::string> CommandRouter::reply(const LocalCommand& c, uint64_t now_ms) const {
+std::vector<std::string> CommandRouter::reply(const LocalCommand& c, const ToolResult& t,
+                                              uint64_t now_ms) const {
   std::vector<std::string> out;
+  if (c.tool == "change_brightness") {  // "brightness eighty five percent"
+    out.push_back("brightness");
+    append(&out, SpokenReply::number(t.brightness_percent));
+    out.push_back("percent_plain");
+    return out;
+  }
   if (c.tool == "change_settings") {
     long n = 0;
     if (arg_int(c.args_json, "win_points", &n)) {

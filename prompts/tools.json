@@ -68,6 +68,18 @@
       "parameters": {"type": "object", "properties": {}, "required": []}
     },
     {
+      "name": "change_brightness",
+      "description": "Make the LED panel brighter or dimmer: a step (e.g. 15 brighter, -15 dimmer) or an absolute percent. Changes the brightness setting in use (day or sunset) like the admin page; 5..100 %. Overheat dimming still applies on top.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "step": {"type": "integer", "minimum": -100, "maximum": 100, "description": "Change in percentage points, e.g. 15 or -15."},
+          "percent": {"type": "integer", "minimum": 5, "maximum": 100, "description": "Absolute brightness in percent (instead of step)."}
+        },
+        "required": []
+      }
+    },
+    {
       "name": "set_commentary",
       "description": "Change how much the referee talks: silent (only key moments), helpful (score after every point) or trash_talk (more jokes and playful roasts).",
       "parameters": {

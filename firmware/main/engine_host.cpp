@@ -47,8 +47,10 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
     json = r.json;
     ok = r.ok;
   }
-  // Outside the lock: the listener may call back into this object.
-  if (real && ok && listener_) listener_(json);
+  // Outside the lock: the listener may call back into this object. Settings
+  // tools always reach the admin settings (they set the panel brightness).
+  const bool setting = name == "change_brightness" || name == "set_commentary";
+  if ((real || setting) && ok && listener_) listener_(json);
   return json;
 }
 
@@ -92,6 +94,7 @@ void EngineHost::set_climate(const voice::ClimateReading& reading) {
 void EngineHost::set_brightness(int percent) {
   std::lock_guard<std::mutex> lock(mu_);
   brightness_pct_ = percent;
+  dispatcher_.set_brightness_percent(percent);  // change_brightness steps from it
 }
 
 std::string EngineHost::climate_json() {

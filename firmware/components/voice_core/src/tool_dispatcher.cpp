@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "voice_core/tool_dispatcher.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <utility>
@@ -17,7 +18,7 @@ const std::vector<std::string>& ToolDispatcher::tool_names() {
       "start_match", "add_point",   "undo_last_point", "query_status",
       "swap_sides",  "set_sides",   "reset_match",     "show_text",
       "show_climate", "change_settings", "start_timeout", "end_timeout",
-      "show_address", "set_commentary"};
+      "show_address", "set_commentary", "change_brightness"};
   return kNames;
 }
 
@@ -384,6 +385,19 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     r.timeout.end = true;
   } else if (name == "show_address") {
     r.show_address = true;
+  } else if (name == "change_brightness") {
+    int step = 0, percent = -1;
+    if (!opt_int(args, "step", &step) || !opt_int(args, "percent", &percent))
+      return failure(name, "change_brightness: \"step\" and \"percent\" must be integers");
+    if (args.get("step") == nullptr && args.get("percent") == nullptr)
+      return failure(name, "change_brightness: give \"step\" (e.g. 15 or -15) or \"percent\"");
+    if (args.get("percent") && (percent < kMinBrightness || percent > kMaxBrightness))
+      return failure(name, "\"percent\" must be 5..100");
+    if (args.get("step") && (step < -100 || step > 100)) return failure(name, "\"step\" must be -100..100");
+    int target = args.get("percent") ? percent : brightness_percent_ + step;
+    target = std::max(kMinBrightness, std::min(kMaxBrightness, target));
+    brightness_percent_ = target;
+    r.brightness_percent = target;
   } else if (name == "set_commentary") {
     std::string level_s;
     CommentaryLevel level = CommentaryLevel::Helpful;
@@ -425,6 +439,12 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     said = "Play on. " + said;
   } else if (name == "show_address") {
     said = "The board's address is on the panel.";
+  } else if (name == "change_brightness") {
+    w.kv("brightness", r.brightness_percent);
+    said = "Brightness " + std::to_string(r.brightness_percent) + " percent" +
+           (r.brightness_percent == kMaxBrightness   ? " (maximum)."
+            : r.brightness_percent == kMinBrightness ? " (minimum)."
+                                                     : ".");
   } else if (name == "set_commentary") {
     w.kv("level", to_string(policy_->level()));
     said = std::string("Commentary: ") + to_string(policy_->level()) + ".";

@@ -26,7 +26,8 @@ implements exactly those tools and accepts every declared parameter.
 | `start_timeout {team?, seconds?}` | team timeout: the engine counts it (1 per team per set, `timeouts_per_set`; "no timeouts left for ..." otherwise), the owner shows the countdown (`ToolResult::timeout`, 30 s, 10..120). Without a team: countdown only |
 | `end_timeout` | ends the countdown early (the timeout still counts); a new point ends it too |
 | `show_address` | the owner shows its address screen (IP, `beachref.local`) for 15 s |
-| `set_commentary {level}` | `CommentaryPolicy` level: `silent` / `helpful` / `trash_talk` |
+| `set_commentary {level}` | `CommentaryPolicy` level: `silent` / `helpful` / `trash_talk`; stored as the admin `commentary` setting (`AdminCore::on_tool_result`) |
+| `change_brightness {step? \| percent?}` | panel brightness setting: `step` (e.g. ±15 points, voice "brighter" / "dimmer") from the value in use, or an absolute `percent`; clamped to 5..100. The owner keeps `set_brightness_percent()` current; `AdminCore::on_tool_result` stores the result as `brightness_day` or `brightness_sunset` (whichever mode is active) and sends it to the panel. Overheat dimming still applies on top |
 
 ## Tool results
 

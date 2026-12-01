@@ -50,7 +50,9 @@
     "address_shown": "The address is on the board.",
     "quiet_mode": "Quiet mode.",
     "talk_more": "I will talk more.",
-    "trash_talk_on": "Trash talk on."
+    "trash_talk_on": "Trash talk on.",
+    "brightness": "Brightness",
+    "percent_plain": "percent."
   },
   "tones": {
     "whistle": {"description": "Referee whistle at the end of a timeout: synthesized, not spoken.",

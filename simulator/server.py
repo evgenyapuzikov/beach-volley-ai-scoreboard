@@ -63,6 +63,7 @@ ALLOWED_COMMANDS = {
     "reset_match", "set_device", "boot", "status", "state", "summary", "frame",
     "query_status", "show_text", "tool", "set_commentary", "set_climate", "show_climate",
     "local_command", "change_settings", "start_timeout", "end_timeout", "show_address",
+    "change_brightness",
 }
 MAX_BODY = 16 * 1024
 STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change

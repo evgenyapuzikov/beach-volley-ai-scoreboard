@@ -427,3 +427,15 @@ TEST(SimSession, SettingsAndTimeoutsSurviveRestart) {
   EXPECT_EQ(s.engine().timeouts_taken(Team::A), 1);
   EXPECT_FALSE(s.banners().timeout_running(0));  // the countdown itself is not restored
 }
+
+TEST(SimSession, BrightnessByVoiceReachesPanelAndAdminSettings) {
+  Session s;
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"change_brightness","step":-15})")));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("brightness":0.85)"));
+  const std::string settings =
+      call(s, R"({"cmd":"http","method":"GET","target":"/api/v1/settings"})");
+  EXPECT_TRUE(contains(settings, R"(\"brightness_day\":85)")) << settings;
+  // The next step starts from the stored value.
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"change_brightness","step":-15})")));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("brightness":0.7)"));
+}

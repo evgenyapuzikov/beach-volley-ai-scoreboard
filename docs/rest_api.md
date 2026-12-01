@@ -59,6 +59,9 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
   temperature: inside the enclosure, hotter than the air).
 - `PUT /settings` brightness (`brightness_day`, `brightness_sunset`,
   `brightness_mode`) goes to the panel at once; overheat dimming applies on top.
+  Voice changes the same settings: "brighter" / "dimmer" (tool
+  `change_brightness`) set the value of the active mode, "quiet" / "talk more"
+  (tool `set_commentary`) set `commentary`.
 - `GET /events` → Server-Sent Events, `data: {"status": {...}}` whenever the
   status changes.
 - `GET /options` → `{personas, languages, commentary, providers, brightness_modes}`.

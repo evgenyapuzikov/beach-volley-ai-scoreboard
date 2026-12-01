@@ -104,7 +104,7 @@ class CommandRouter {
 
  private:
   Result run(const LocalCommand& c, uint64_t now_ms, const Exec& exec);
-  std::vector<std::string> reply(const LocalCommand& c, uint64_t now_ms) const;
+  std::vector<std::string> reply(const LocalCommand& c, const ToolResult& t, uint64_t now_ms) const;
 
   const CommandSet& set_;
   const MatchEngine& engine_;
