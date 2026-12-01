@@ -41,7 +41,15 @@ stops at the match end), the watch's own in standalone mode.
 | DOWN | +1 us |
 | START | sync now |
 | BACK | undo (asks "Undo?") |
-| hold UP (MENU) | timeout us / them, end timeout, new match (asks first; same teams and settings, 0-0), my team, pause / resume recording, save & exit, discard & exit (asks first) |
+| hold UP (MENU) | timeout us / them, end timeout, new match (asks first; same teams and settings, 0-0), **match settings**, my team, pause / resume recording, save & exit, discard & exit (asks first) |
+
+**Match settings** (menu): points to win (21 / 15 / 11 / 25), sets (one / best
+of 3), switch sides (standard 7 / 5, every 3 to 10, never), players per team
+(1 to 4), first serve (us / them), each showing its current value. With a board
+they change the **board's** match, like the voice "play to fifteen": points and
+side switches apply mid-match, players and first serve only before the first
+point (otherwise the watch shows the board's reason). Without a board they set
+the watch's own "Without board" settings, as in the phone app.
 
 **Alerts** (on by default): a distinct vibration and tone when a point makes a
 side switch due (three short buzzes), wins a set (one long) or ends the match
@@ -90,6 +98,11 @@ The activity type is volleyball (FIT sport 75; the Instinct 2's Connect IQ
 **Save & exit** in the menu: it syncs to Garmin Connect through the phone like
 any workout. Closing the app another way also saves it; **Discard & exit**
 throws it away. A set won before the app started is not written as a lap.
+
+The recording **pauses by itself on the point that ends the match**, so the
+time until you save is not counted, and the last set is the lap closed at
+save (no extra lap after the match). A new match, or undoing the final point,
+resumes it; "Resume recording" in the menu does too.
 
 The watch reaches the board through Garmin Connect on the phone, which
 requires **HTTPS with a publicly trusted certificate** (plain `http://` is

@@ -336,6 +336,14 @@ class AdminApiTest(unittest.TestCase):
         for i in range(4, 10):  # B to 7 points: side switch due on 7
             self.c.post("/watch", {"v": 1, "id": "t", "seq": i, "do": "point", "team": "B"})
         _, r = self.c.post("/watch", {"v": 1, "do": "sync"})
+        self.assertEqual((r["s"]["bo"], r["s"]["si"], r["s"]["pp"]), (1, -1, 2))  # match settings
+        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 20, "do": "settings", "win_points": 25,
+                                      "side_switch_interval": 5})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["s"]["to"], r["s"]["si"]), (25, 5))
+        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 21, "do": "settings", "players_per_team": 3})
+        self.assertFalse(r["ok"])  # only before the first point
+        _, r = self.c.post("/watch", {"v": 1, "do": "sync"})
         self.assertEqual(r["s"]["b"], 7)
         self.assertTrue(r["s"]["sw"])
         self.assertEqual(r["s"]["left"], "B")  # auto swap

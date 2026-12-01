@@ -25,6 +25,8 @@ class Recorder {
     private var _setsUs as FitContributor.Field? = null;
     private var _setsThem as FitContributor.Field? = null;
     private var _laps as Number = -1;  // sets already written as laps; -1 = not yet known
+    private var _over as Boolean = false;  // the match was over at the last update
+    private var _autoPaused as Boolean = false;
 
     function initialize() {
     }
@@ -88,14 +90,40 @@ class Recorder {
         set(_setsThem, setsThem);
         // The reply after a set-winning point still shows that set's final score.
         var finished = setsUs + setsThem;
+        var over = false;
+        if (s["win"] != null) {
+            over = true;
+        }
         if (_laps < 0) {
-            _laps = finished;
-        } else if (finished > _laps) {
-            (_session as ActivityRecording.Session).addLap();
+            _laps = finished;   // baseline: sets won before the app started
+            _over = over;
+            return;
+        }
+        if (finished > _laps) {
+            // A won set closes its lap; the match's last set is closed by the
+            // lap Garmin writes at save instead (no empty lap after the match).
+            if (!over) {
+                (_session as ActivityRecording.Session).addLap();
+            }
             _laps = finished;
         } else if (finished < _laps) {
             _laps = finished;  // undo or a new match
         }
+        // Match over: pause, so the time after the final point is not counted.
+        // A new match (or undoing the final point) resumes. Transitions only,
+        // so a manual resume after the match is not undone by the next sync.
+        if (over && !_over) {
+            if (isRecording()) {
+                pause();
+                _autoPaused = true;
+            }
+        } else if (!over && _over) {
+            if (_autoPaused && !isRecording()) {
+                resume();
+            }
+            _autoPaused = false;
+        }
+        _over = over;
     }
 
     //! Saves the activity (it syncs to Garmin Connect through the phone).
