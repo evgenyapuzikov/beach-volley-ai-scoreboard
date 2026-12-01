@@ -3,8 +3,12 @@
 // Talks to the scoreboard over the watch protocol (docs/watch_protocol.md):
 // intents go out one at a time with an increasing seq (stored on the watch,
 // so the board never applies a retry twice), and every reply carries the
-// board's state, which is all the watch shows. The watch never computes the
-// score itself.
+// board's state, which is all the watch shows. With a board the watch never
+// computes the score itself. Without a board URL it scores standalone
+// (LocalBoard), producing the same state.
+//
+// Every new state goes through publish(): alerts for a side switch, a set
+// won and the match end, and the activity recording's score fields.
 
 import Toybox.Application;
 import Toybox.Attention;
@@ -23,10 +27,13 @@ class BoardClient {
         ONLINE,    // last request answered
         OFFLINE,   // no answer: retrying
         TOKEN,     // 401: wrong or missing token
+        LOCAL,     // no board URL: standalone scoring on the watch
     }
 
     const PROTOCOL = 1;
-    const SYNC_EVERY_S = 5;     // poll for points scored elsewhere (voice, board)
+    const SYNC_DEFAULT_S = 20;  // poll for points scored elsewhere (voice, board)
+    const SYNC_MIN_S = 5;
+    const SYNC_MAX_S = 600;
     const RETRY_EVERY_S = 3;
     const MAX_QUEUE = 20;
     const ERROR_SHOW_S = 4;
@@ -45,9 +52,13 @@ class BoardClient {
     private var _token as String = "";
     private var _timer as Timer.Timer = new Timer.Timer();
     private var _nextSyncS as Number = 0;
+    private var _syncEveryS as Number = 20;  // 0 = no automatic sync
     private var _nextRetryS as Number = 0;
+    private var _local as LocalBoard? = null;
+    private var _recorder as Recorder?;
 
-    function initialize() {
+    function initialize(recorder as Recorder?) {
+        _recorder = recorder;
         var seq = Application.Storage.getValue("seq");
         _seq = seq instanceof Number ? seq : 0;
         var saved = Application.Storage.getValue("state");
@@ -67,10 +78,16 @@ class BoardClient {
         sync();
     }
 
+    function isLocal() as Boolean {
+        return _local != null;
+    }
+
     function stop() as Void {
         _timer.stop();
         Application.Storage.setValue("seq", _seq);
-        if (state != null) {
+        if (_local != null) {
+            (_local as LocalBoard).save();
+        } else if (state != null) {
             Application.Storage.setValue("state", state as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
             Application.Storage.setValue("stateUrl", _url);
         }
@@ -86,10 +103,36 @@ class BoardClient {
         }
         _url = newUrl;
         _token = token instanceof String ? token : "";
+        var every = Application.Properties.getValue("SyncSeconds");
+        _syncEveryS = every instanceof Number ? every : SYNC_DEFAULT_S;
+        if (_syncEveryS != 0) {
+            _syncEveryS = _syncEveryS < SYNC_MIN_S ? SYNC_MIN_S : (_syncEveryS > SYNC_MAX_S ? SYNC_MAX_S : _syncEveryS);
+        }
+        _nextSyncS = nowS() + (_syncEveryS > 0 ? _syncEveryS : 0);
         if (_url.length() == 0) {
-            status = NO_URL;
-        } else if (status == NO_URL || status == TOKEN) {
-            status = OFFLINE;
+            // No board: standalone scoring with the "Standalone" settings
+            // (they take effect with the next new match).
+            var pts = intSetting("LocalPoints", 21);
+            var bestOf = intSetting("LocalBestOf", 1);
+            var players = intSetting("LocalPlayers", 2);
+            var switchEvery = intSetting("LocalSwitch", -1);
+            var first = intSetting("LocalFirstServe", 0) == 1 ? other(myTeam()) : myTeam();
+            if (_local == null) {
+                _local = new LocalBoard(pts, bestOf, players, switchEvery, first);
+            } else {
+                (_local as LocalBoard).configure(pts, bestOf, players, switchEvery, first);
+            }
+            status = LOCAL;
+            state = (_local as LocalBoard).snapshot();
+            stateAtS = nowS();
+        } else {
+            if (_local != null) {
+                (_local as LocalBoard).save();
+                _local = null;
+            }
+            if (status == NO_URL || status == TOKEN || status == LOCAL) {
+                status = OFFLINE;
+            }
         }
     }
 
@@ -101,7 +144,24 @@ class BoardClient {
 
     function setMyTeam(team as String) as Void {
         Application.Properties.setValue("MyTeam", team.equals("B") ? 1 : 0);
+        if (_local != null) {
+            loadSettings();  // "first serve: us / them" follows the team
+        }
         WatchUi.requestUpdate();
+    }
+
+    //! Match time in seconds: the board's clock ("el"), counted on between syncs.
+    function elapsed() as Number? {
+        var s = state;
+        if (s == null) {
+            return null;
+        }
+        var el = (s as Dictionary)["el"];
+        if (!(el instanceof Number)) {
+            return null;
+        }
+        var over = (s as Dictionary)["win"] != null;
+        return over ? el : el + (nowS() - stateAtS);
     }
 
     function pending() as Number {
@@ -117,12 +177,32 @@ class BoardClient {
     function newMatch() as Void { act("new_match", null); }
 
     function sync() as Void {
+        if (_local != null) {
+            publish((_local as LocalBoard).snapshot());
+            return;
+        }
         if (_inFlight == null && _queue.size() == 0) {
             send({"v" => PROTOCOL, "id" => _id, "do" => "sync"});
         }
     }
 
     private function act(what as String, team as String?) as Void {
+        if (_local != null) {
+            var board = _local as LocalBoard;
+            var r = board.apply(what, team);
+            board.save();
+            publish(board.snapshot());
+            if (r["ok"] == true) {
+                if (what.equals("point")) {
+                    confirm();
+                }
+            } else {
+                var e = r["error"];
+                showError(shortError(e instanceof String ? e : "failed"));
+            }
+            WatchUi.requestUpdate();
+            return;
+        }
         if (_queue.size() >= MAX_QUEUE) {
             showError("TOO MANY QUEUED");
             return;
@@ -167,12 +247,11 @@ class BoardClient {
         _inFlight = null;
         var now = nowS();
         if (code == 200 && data instanceof Dictionary && data["s"] instanceof Dictionary) {
-            state = data["s"] as Dictionary;
-            stateAtS = now;
+            publish(data["s"] as Dictionary);
             status = ONLINE;
-            _nextSyncS = now + SYNC_EVERY_S;
+            _nextSyncS = now + _syncEveryS;
             if (isAction(msg)) {
-                _queue.remove(msg);
+                _queue.remove(msg as Dictionary);
                 if (data["ok"] == true) {
                     if (data["dup"] != true) {
                         confirm();
@@ -188,7 +267,7 @@ class BoardClient {
             }
             status = TOKEN;          // wait for new settings
         } else if (code >= 400 && code < 500 && isAction(msg)) {
-            _queue.remove(msg);      // the board will never accept it: drop
+            _queue.remove(msg as Dictionary);  // the board will never accept it: drop
             showError("REJECTED " + code);
             status = ONLINE;
         } else {
@@ -206,14 +285,18 @@ class BoardClient {
 
     function onTick() as Void {
         var now = nowS();
-        if (_inFlight == null) {
+        if (_local != null) {
+            if (state != null && state["tl"] != null) {
+                publish((_local as LocalBoard).snapshot());  // the countdown runs out on the watch
+            }
+        } else if (_inFlight == null) {
             if (status == OFFLINE && now >= _nextRetryS) {
                 if (_queue.size() > 0) {
                     pump();
                 } else {
                     sync();
                 }
-            } else if (status == ONLINE && now >= _nextSyncS) {
+            } else if (status == ONLINE && _syncEveryS > 0 && now >= _nextSyncS) {
                 sync();
             }
         }
@@ -223,7 +306,64 @@ class BoardClient {
         WatchUi.requestUpdate();  // countdown and status line
     }
 
+    // ---- New state: alerts and the recording --------------------------------------
+
+    private function publish(next as Dictionary) as Void {
+        var prev = state;
+        state = next;
+        stateAtS = nowS();
+        if (prev != null) {
+            alertFor(prev, next);
+        }
+        if (_recorder != null) {
+            (_recorder as Recorder).update(next, myTeam());
+        }
+    }
+
+    //! A distinct buzz (and tone) when a point makes a side switch due, wins a
+    //! set or ends the match. Only for a new point, not on undo or a new match.
+    private function alertFor(prev as Dictionary, next as Dictionary) as Void {
+        if (!setting("Alerts", true)) {
+            return;
+        }
+        var setsBefore = num(prev, "sa") + num(prev, "sb");
+        var setsAfter = num(next, "sa") + num(next, "sb");
+        var pointsBefore = num(prev, "a") + num(prev, "b") + setsBefore * 1000;
+        var pointsAfter = num(next, "a") + num(next, "b") + setsAfter * 1000;
+        if (next["win"] != null && prev["win"] == null) {
+            alert([600, 300, 600, 300, 600], Attention.TONE_SUCCESS);  // match over
+        } else if (setsAfter > setsBefore) {
+            alert([600], Attention.TONE_LAP);                          // set won
+        } else if (next["sw"] == true && pointsAfter > pointsBefore) {
+            alert([150, 150, 150], Attention.TONE_ALERT_HI);           // switch sides
+        }
+    }
+
+    //! Vibration pattern (on, off, on, ... ms) and a tone.
+    private function alert(pattern as Array<Number>, tone as Attention.Tone) as Void {
+        if (Attention has :vibrate) {
+            var profile = [] as Array<Attention.VibeProfile>;
+            for (var i = 0; i < pattern.size(); i++) {
+                profile.add(new Attention.VibeProfile(i % 2 == 0 ? 100 : 0, pattern[i]));
+            }
+            Attention.vibrate(profile);
+        }
+        if (Attention has :playTone) {
+            Attention.playTone(tone);
+        }
+    }
+
     // ---- Helpers -----------------------------------------------------------------
+
+    private function num(s as Dictionary, key as String) as Number {
+        var v = s[key];
+        return v instanceof Number ? v : 0;
+    }
+
+    private function intSetting(key as String, fallback as Number) as Number {
+        var v = Application.Properties.getValue(key);
+        return v instanceof Number ? v : fallback;
+    }
 
     //! An intent (point, undo, ...), not a sync. Strings are compared with
     //! equals(): == / != compare object references in Monkey C.
@@ -232,7 +372,10 @@ class BoardClient {
             return false;
         }
         var what = msg["do"];
-        return what instanceof String && !what.equals("sync");
+        if (what instanceof String) {
+            return !what.equals("sync");
+        }
+        return false;
     }
 
     private function confirm() as Void {

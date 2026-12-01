@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+//
+// Records the match as a Garmin activity: the watch itself records heart
+// rate, calories and time; this adds the score as custom FIT data (shown in
+// Garmin Connect after the activity syncs from the phone):
+//   record  "Us" / "Them"            current set score (charts over time)
+//   lap     "Set us" / "Set them"    final score of each set (one lap per set)
+//   session "Sets us" / "Sets them"  sets won
+// Volleyball is FIT sport 75 (Activity.SPORT_VOLLEYBALL, API 4.1.6); older
+// devices such as the Instinct 2 (API 3.4) get the number directly.
+
+import Toybox.Activity;
+import Toybox.ActivityRecording;
+import Toybox.FitContributor;
+import Toybox.Lang;
+
+class Recorder {
+    const SPORT_VOLLEYBALL = 75;
+
+    private var _session as ActivityRecording.Session? = null;
+    private var _us as FitContributor.Field? = null;
+    private var _them as FitContributor.Field? = null;
+    private var _setUs as FitContributor.Field? = null;
+    private var _setThem as FitContributor.Field? = null;
+    private var _setsUs as FitContributor.Field? = null;
+    private var _setsThem as FitContributor.Field? = null;
+    private var _laps as Number = -1;  // sets already written as laps; -1 = not yet known
+
+    function initialize() {
+    }
+
+    function isActive() as Boolean {
+        return _session != null;
+    }
+
+    function isRecording() as Boolean {
+        return _session != null && (_session as ActivityRecording.Session).isRecording();
+    }
+
+    function start() as Void {
+        if (_session != null || !(Toybox has :ActivityRecording)) {
+            return;
+        }
+        var session = ActivityRecording.createSession({
+            :name => "Beach Volley",
+            :sport => SPORT_VOLLEYBALL as Activity.Sport,
+            :subSport => Activity.SUB_SPORT_GENERIC
+        });
+        var u8 = FitContributor.DATA_TYPE_UINT8;
+        _us = session.createField("us", 0, u8, {:mesgType => FitContributor.MESG_TYPE_RECORD, :units => "pts"});
+        _them = session.createField("them", 1, u8, {:mesgType => FitContributor.MESG_TYPE_RECORD, :units => "pts"});
+        _setUs = session.createField("set_us", 2, u8, {:mesgType => FitContributor.MESG_TYPE_LAP, :units => "pts"});
+        _setThem = session.createField("set_them", 3, u8, {:mesgType => FitContributor.MESG_TYPE_LAP, :units => "pts"});
+        _setsUs = session.createField("sets_us", 4, u8, {:mesgType => FitContributor.MESG_TYPE_SESSION, :units => "sets"});
+        _setsThem = session.createField("sets_them", 5, u8, {:mesgType => FitContributor.MESG_TYPE_SESSION, :units => "sets"});
+        session.start();
+        _session = session;
+        _laps = -1;  // the first state sets the baseline (sets won before the app started)
+    }
+
+    function pause() as Void {
+        if (isRecording()) {
+            (_session as ActivityRecording.Session).stop();
+        }
+    }
+
+    function resume() as Void {
+        if (_session != null && !isRecording()) {
+            (_session as ActivityRecording.Session).start();
+        }
+    }
+
+    //! Keeps the score fields current; writes a lap when a set is won.
+    function update(s as Dictionary, us as String) as Void {
+        if (_session == null) {
+            return;
+        }
+        var them = us.equals("A") ? "B" : "A";
+        var a = num(s, us.toLower());
+        var b = num(s, them.toLower());
+        set(_us, a);
+        set(_them, b);
+        set(_setUs, a);    // the lap fields follow the current set, so each lap
+        set(_setThem, b);  // (and the closing one at save) has its set's score
+        var setsUs = num(s, "s" + us.toLower());
+        var setsThem = num(s, "s" + them.toLower());
+        set(_setsUs, setsUs);
+        set(_setsThem, setsThem);
+        // The reply after a set-winning point still shows that set's final score.
+        var finished = setsUs + setsThem;
+        if (_laps < 0) {
+            _laps = finished;
+        } else if (finished > _laps) {
+            (_session as ActivityRecording.Session).addLap();
+            _laps = finished;
+        } else if (finished < _laps) {
+            _laps = finished;  // undo or a new match
+        }
+    }
+
+    //! Saves the activity (it syncs to Garmin Connect through the phone).
+    function save() as Void {
+        if (_session != null) {
+            var session = _session as ActivityRecording.Session;
+            if (session.isRecording()) {
+                session.stop();
+            }
+            session.save();
+            _session = null;
+        }
+    }
+
+    function discard() as Void {
+        if (_session != null) {
+            var session = _session as ActivityRecording.Session;
+            if (session.isRecording()) {
+                session.stop();
+            }
+            session.discard();
+            _session = null;
+        }
+    }
+
+    private function set(field as FitContributor.Field?, value as Number) as Void {
+        if (field != null) {
+            (field as FitContributor.Field).setData(value);
+        }
+    }
+
+    private function num(s as Dictionary, key as String) as Number {
+        var v = s[key];
+        return v instanceof Number ? v : 0;
+    }
+}

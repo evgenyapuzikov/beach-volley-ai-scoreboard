@@ -12,7 +12,7 @@ Files next to this one: `icon_512.png`, `screenshot_main.png`,
 **Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition
 
 **Short description:**
-Score a BeachRef beach volleyball scoreboard from your wrist.
+Beach volleyball scoring from your wrist: with a BeachRef scoreboard or on its own, recorded with heart rate.
 
 **Description:**
 BeachRef turns your watch into the remote control for a BeachRef beach
@@ -25,17 +25,21 @@ serves, and keep playing.
 - Set point, match point, side switches and the timeout countdown.
 - Undo (BACK), team timeouts and a new match from the menu (hold UP).
 - Works with points scored by voice or on the board: the watch syncs every
-  few seconds.
-- Optional vibration on each confirmed point (off by default, saves battery)
-  and an error tone when something goes wrong.
+  20 seconds (configurable, or only on demand to save battery).
+- Alerts for side switches, sets won and the match end (vibration and tone).
+- Records the match as a volleyball activity: heart rate and calories, plus
+  the score of every set and the sets won, synced to Garmin Connect.
+- No scoreboard? Leave the address empty and the watch keeps the score by
+  itself (points to win, best of 1 or 3, side switches, serving order, undo).
 
-Requires a BeachRef scoreboard reachable over HTTPS and the Garmin Connect
-app on your phone. Set the scoreboard address, its token and your team in the
-app settings (Connect IQ app → BeachRef → Settings).
+With a BeachRef scoreboard: it must be reachable over HTTPS, and the Garmin
+Connect app runs on your phone. Set the scoreboard address, its token and your
+team in the app settings (Connect IQ app → BeachRef → Settings).
 
 **What's new (first version):** first release for Instinct 2.
 
 **Privacy policy URL:**
 https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/blob/main/watch/garmin/store/PRIVACY.md
 
-**Permissions:** Communications (sends scores to the scoreboard you configure).
+**Permissions:** Communications (sends scores to the scoreboard you configure);
+Fit and FitContributor (records the activity with the score).

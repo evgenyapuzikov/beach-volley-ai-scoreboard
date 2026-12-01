@@ -321,6 +321,8 @@ class AdminApiTest(unittest.TestCase):
         self.assertTrue(r["ok"])
         s = r["s"]
         self.assertEqual((s["a"], s["b"], s["srv"], s["p"], s["na"], s["left"]), (0, 1, "B", 1, "Sharks", "A"))
+        self.assertIsInstance(s["el"], int)  # match time from the board's clock
+        self.assertGreaterEqual(s["el"], 0)
         self.assertIsNone(s["tl"])
         _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 2, "do": "timeout", "team": "A"})
         self.assertTrue(r["ok"])

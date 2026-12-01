@@ -17,4 +17,53 @@
   <setting propertyKey="@Properties.ErrorSound" title="@Strings.ErrorSoundTitle">
     <settingConfig type="boolean"/>
   </setting>
+  <setting propertyKey="@Properties.SyncSeconds" title="@Strings.SyncTitle" prompt="@Strings.SyncPrompt">
+    <settingConfig type="numeric" min="0" max="600"/>
+  </setting>
+  <setting propertyKey="@Properties.Alerts" title="@Strings.AlertsTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.Record" title="@Strings.RecordTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.LocalPoints" title="@Strings.LocalPointsTitle">
+    <settingConfig type="list">
+      <listEntry value="21">@Strings.Points21</listEntry>
+      <listEntry value="15">@Strings.Points15</listEntry>
+      <listEntry value="11">@Strings.Points11</listEntry>
+    </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.LocalBestOf" title="@Strings.LocalBestOfTitle">
+    <settingConfig type="list">
+      <listEntry value="1">@Strings.OneSet</listEntry>
+      <listEntry value="3">@Strings.BestOfThree</listEntry>
+    </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.LocalPlayers" title="@Strings.LocalPlayersTitle">
+    <settingConfig type="list">
+      <listEntry value="2">@Strings.Players2</listEntry>
+      <listEntry value="3">@Strings.Players3</listEntry>
+      <listEntry value="4">@Strings.Players4</listEntry>
+      <listEntry value="1">@Strings.Players1</listEntry>
+    </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.LocalSwitch" title="@Strings.LocalSwitchTitle">
+    <settingConfig type="list">
+      <listEntry value="-1">@Strings.SwitchStandard</listEntry>
+      <listEntry value="3">@Strings.Switch3</listEntry>
+      <listEntry value="4">@Strings.Switch4</listEntry>
+      <listEntry value="5">@Strings.Switch5</listEntry>
+      <listEntry value="6">@Strings.Switch6</listEntry>
+      <listEntry value="7">@Strings.Switch7</listEntry>
+      <listEntry value="8">@Strings.Switch8</listEntry>
+      <listEntry value="10">@Strings.Switch10</listEntry>
+      <listEntry value="0">@Strings.SwitchNever</listEntry>
+    </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.LocalFirstServe" title="@Strings.LocalFirstServeTitle">
+    <settingConfig type="list">
+      <listEntry value="0">@Strings.ServeUs</listEntry>
+      <listEntry value="1">@Strings.ServeThem</listEntry>
+    </settingConfig>
+  </setting>
 </settings>

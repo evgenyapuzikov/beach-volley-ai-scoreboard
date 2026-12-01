@@ -1,25 +1,37 @@
 # BeachRef for Garmin watches
 
-Score the BeachRef board from the wrist. A Connect IQ **watch app**, first for
-the **Instinct 2** (176×176 black/white, no touch, round subscreen top right).
-It is a thin client of the [watch protocol](../../docs/watch_protocol.md): it
-sends intents and shows the board's state from every reply; it never runs the
-scoring rules itself.
+Score the BeachRef board from the wrist, and record the match as a Garmin
+activity. A Connect IQ **watch app**, first for the **Instinct 2** (176×176
+black/white, no touch, round subscreen top right).
+
+- **With a board** (URL set): a thin client of the
+  [watch protocol](../../docs/watch_protocol.md). It sends intents and shows
+  the board's state from every reply; it never runs the scoring rules itself.
+- **Without a board** (no URL): standalone scoring on the watch
+  (`source/LocalBoard.mc`): points to win and win by two, best of 1 or 3
+  (third set to 15), side switches every 7 (5 in a set to 15), side-outs and
+  the serving order, one timeout per team and set, undo. It produces the same
+  state as the board, so the screen is the same. A board, when set, is always
+  the authority.
 
 ## Screen
 
 ```
  SET 1  0-0      ( SERVE )   circle: who serves next (US / THEM, player #)
- ONLINE          (  US   )   WON / LOST at the end
+ 14:05           (  US   )   WON / LOST at the end
                  (  #2   )
     3   :   1                big scores: the wearer's team on the left
  --------------------
-    TIMEOUT 27               status: error > timeout > match pt > set pt > switch
+  HR 128  25:13              error > timeout > match pt > set pt > switch >
+                             heart rate (recording) and match time
 ```
 
-Top left: set number and sets won (us first), then the connection state:
-`ONLINE`, `SYNC` / `SENDING n`, `OFFLINE +n` (n actions queued, retried every
-3 s), `BAD TOKEN`, `NO URL`.
+Top left: set number and sets won (us first), then the time of day (12 or 24
+hours, as the watch is set) while all is well, or the problem: `SENDING n`,
+`OFFLINE +n` (n actions queued, retried every 3 s), `BAD TOKEN`. When nothing
+more important is there, the bottom line shows the heart rate while recording
+(`HR 128`, or `PAUSED`) and the match time: the board's clock with a board (it
+stops at the match end), the watch's own in standalone mode.
 
 ## Buttons
 
@@ -29,14 +41,17 @@ Top left: set number and sets won (us first), then the connection state:
 | DOWN | +1 us |
 | START | sync now |
 | BACK | undo (asks "Undo?") |
-| hold UP (MENU) | timeout us / them, end timeout, new match (asks first; same teams and settings, 0-0), my team, exit |
+| hold UP (MENU) | timeout us / them, end timeout, new match (asks first; same teams and settings, 0-0), my team, pause / resume recording, save & exit, discard & exit (asks first) |
 
-A short vibration confirms each point if "Vibrate on point" is on (off by
-default: it costs battery). An error tone sounds when an action fails, when the
+**Alerts** (on by default): a distinct vibration and tone when a point makes a
+side switch due (three short buzzes), wins a set (one long) or ends the match
+(three long), whoever scored it. A short vibration also confirms each own point
+if "Vibrate on point" is on (off by default: it costs battery). An error tone sounds when an action fails, when the
 board stops answering (once, not on every retry) and on a wrong token ("Sound
-on errors", on by default). The app syncs every
-5 s, so points scored by voice or on the board show up too, and counts a
-running timeout down between syncs.
+on errors", on by default). The app syncs every 20 s
+by default ("Sync interval", 5 to 600 s, or 0 = only with START), so points
+scored by voice or on the board show up too; every own action returns the
+board's state at once. A running timeout is counted down between syncs.
 
 ## Settings (Connect IQ phone app → BeachRef → Settings)
 
@@ -47,6 +62,34 @@ running timeout down between syncs.
 | My team | Team A (first team) / Team B |
 | Vibrate on point | off (default) / on |
 | Sound on errors | on (default) / off |
+| Sync interval (seconds) | 20 (default); 5 to 600, 0 = only with START |
+| Alerts: switch, set, match end | on (default) / off |
+| Record activity | on (default) / off |
+| Without board: points to win / sets / players per team | 21 / one set / 2 |
+| Without board: switch sides every | standard (7, or 5 in a set to 15) / 3, 4, 5, 6, 7, 8 or 10 points / never |
+| Without board: first serve | my team / the other team |
+
+The "Without board" settings take effect at once if no point has been played
+yet, otherwise with the next new match. With a board, its own settings apply
+(e.g. voice "switch every five", "left serves").
+
+## Activity recording
+
+With "Record activity" on, the app records a Garmin activity from the start:
+the watch records heart rate, calories and time, and the app adds the score as
+custom data (`source/Recorder.mc`, labels in `resources/fitcontributions/`):
+
+| In Garmin Connect | |
+|---|---|
+| Chart "Us" / "Them" | the current set score over time |
+| Laps | one per set, with "Set: us" / "Set: them" (the set's score) |
+| Summary | "Sets won: us" / "Sets won: them" |
+
+The activity type is volleyball (FIT sport 75; the Instinct 2's Connect IQ
+3.4 has no named constant for it, so the number is used). Save it with
+**Save & exit** in the menu: it syncs to Garmin Connect through the phone like
+any workout. Closing the app another way also saves it; **Discard & exit**
+throws it away. A set won before the app started is not written as a lap.
 
 The watch reaches the board through Garmin Connect on the phone, which
 requires **HTTPS with a publicly trusted certificate** (plain `http://` is
@@ -68,6 +111,14 @@ simulator & monkeydo bin/beachref.prg instinct2                                 
 
 Or in VS Code with the Monkey C extension: "Monkey C: Build for Device" /
 "Run" / "Export Project".
+
+Unit tests (the standalone rules, `source/LocalBoardTest.mc`; `(:test)` code is
+left out of normal builds):
+
+```sh
+monkeyc -d instinct2 -f monkey.jungle -o bin/beachref-test.prg -y <developer_key> -l 2 --unit-test
+monkeydo bin/beachref-test.prg instinct2 /t        # Windows; -t on Linux / macOS
+```
 
 Simulator tips:
 

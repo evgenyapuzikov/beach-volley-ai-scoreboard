@@ -7,4 +7,42 @@
   <string id="TeamB">Team B (second team)</string>
   <string id="VibrateTitle">Vibrate on point</string>
   <string id="ErrorSoundTitle">Sound on errors</string>
+  <string id="SyncTitle">Sync interval (seconds)</string>
+  <string id="SyncPrompt">5 to 600; 0 = sync only with START (saves battery)</string>
+  <string id="AlertsTitle">Alerts: switch, set, match end</string>
+  <string id="RecordTitle">Record activity (heart rate, score)</string>
+  <string id="LocalPointsTitle">Without board: points to win</string>
+  <string id="Points21">21</string>
+  <string id="Points15">15</string>
+  <string id="Points11">11</string>
+  <string id="LocalBestOfTitle">Without board: sets</string>
+  <string id="OneSet">One set</string>
+  <string id="BestOfThree">Best of three (3rd set to 15)</string>
+  <string id="LocalPlayersTitle">Without board: players per team</string>
+  <string id="Players1">1 (no player numbers)</string>
+  <string id="Players2">2</string>
+  <string id="Players3">3</string>
+  <string id="Players4">4</string>
+  <string id="LocalSwitchTitle">Without board: switch sides every</string>
+  <string id="SwitchStandard">Standard: 7 points (5 in a set to 15)</string>
+  <string id="Switch3">3 points</string>
+  <string id="Switch4">4 points</string>
+  <string id="Switch5">5 points</string>
+  <string id="Switch6">6 points</string>
+  <string id="Switch7">7 points</string>
+  <string id="Switch8">8 points</string>
+  <string id="Switch10">10 points</string>
+  <string id="SwitchNever">Never</string>
+  <string id="LocalFirstServeTitle">Without board: first serve</string>
+  <string id="ServeUs">My team</string>
+  <string id="ServeThem">The other team</string>
+  <!-- Labels of the custom activity data in Garmin Connect (Recorder.mc) -->
+  <string id="FitUs">Us</string>
+  <string id="FitThem">Them</string>
+  <string id="FitSetUs">Set: us</string>
+  <string id="FitSetThem">Set: them</string>
+  <string id="FitSetsUs">Sets won: us</string>
+  <string id="FitSetsThem">Sets won: them</string>
+  <string id="FitPoints">pts</string>
+  <string id="FitSets">sets</string>
 </strings>

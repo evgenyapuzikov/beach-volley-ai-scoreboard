@@ -19,8 +19,14 @@ not to Garmin.
 its sequence number on the watch, to show the score and avoid counting a
 point twice. Uninstalling the app removes them.
 
-**No location, no health data, no advertising.** The app does not use GPS,
-heart rate or other sensor data, and contains no ads or tracking.
+**Activity recording.** If "Record activity" is on, the match is saved as an
+activity on your watch (heart rate, calories, time and the score), like any
+Garmin workout, and syncs to your own Garmin Connect account. The app's
+developer does not receive it. The app sends no heart-rate or other sensor
+data to the scoreboard.
+
+**No location, no advertising.** The app does not use GPS and contains no ads
+or tracking.
 
 Questions: open an issue at
 https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/issues

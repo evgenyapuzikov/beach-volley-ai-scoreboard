@@ -499,6 +499,7 @@ TEST_F(AdminCoreTest, WatchFailedActionStillReturnsState) {
   // Defaults when the backend's status has fewer fields.
   EXPECT_EQ(r.get("s")->get("na")->text, "Team 1");
   EXPECT_EQ(r.get("s")->get("tl")->type, JsonValue::Type::Null);
+  EXPECT_EQ(r.get("s")->get("el")->type, JsonValue::Type::Null);  // backend without a clock
 }
 
 TEST_F(AdminCoreTest, WatchRejectsBadRequests) {

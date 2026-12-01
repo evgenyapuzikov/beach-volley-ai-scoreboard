@@ -3,6 +3,7 @@
 
 #include <cstdio>
 
+#include "display_ui/renderer.hpp"
 #include "esp_timer.h"
 
 namespace beachref::fw {
@@ -89,6 +90,12 @@ void EngineHost::set_climate(const voice::ClimateReading& reading) {
   if (reading.valid) thermal_.update(reading.temperature_c);
   dispatcher_.set_climate(reading);
   device_.error = user_error_ || thermal_.overheated();  // red status pixel when too hot
+}
+
+int EngineHost::match_elapsed_s() {
+  const uint64_t t = now_ms();
+  std::lock_guard<std::mutex> lock(mu_);
+  return static_cast<int>(display::match_clock_ms(display::make_display_model(engine_, device_), t) / 1000);
 }
 
 int EngineHost::timeout_seconds_left() {
