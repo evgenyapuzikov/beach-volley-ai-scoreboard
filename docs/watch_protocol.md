@@ -1,0 +1,89 @@
+# Watch protocol (v1)
+
+How a watch app (first: our own Garmin Connect IQ app, `watch/garmin/`)
+scores on the board. The board is the **single source of truth**
+(CLAUDE.md invariant #1): the watch sends *intents* ("point for team A",
+"undo"), the board applies them through the same tool contract as voice and
+buttons (banners, side switches, commentary all fire), and every reply carries
+the board's compact state for the watch to show. The watch never computes the
+score from rules.
+
+Transport now: HTTPS (`POST /watch`, through Garmin Connect on the phone).
+Later the same messages go over BLE (phase 4C); only the transport changes.
+
+Implemented once in `firmware/components/admin_core` (`AdminCore::watch`),
+so the board, the simulator and the cloud demo all speak it.
+
+## Request
+
+`POST /watch`, `Content-Type: application/json`:
+
+```json
+{"v": 1, "id": "inst2-7f3a", "seq": 17, "do": "point", "team": "A"}
+```
+
+| Field | | |
+|---|---|---|
+| `v` | required | protocol version, `1` |
+| `id` | optional | the watch, 1–32 characters (default `"watch"`); each watch has its own `seq` counter |
+| `seq` | required except `sync` | positive integer, +1 per new action. A request whose `seq` is not higher than the last one the board applied for this `id` is **not applied again** (`"dup": true`): retries after a lost reply are safe |
+| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `sync` (state only) |
+| `team` | | `"A"` or `"B"`: the board's team ids. The watch maps "us / them" to these itself (setting "my team") |
+
+The board remembers the last `seq` of up to 8 watches, in memory (a board
+restart forgets them: keep `seq` increasing across app restarts by storing it
+on the watch).
+
+## Reply
+
+Always `200` once the request is understood, even if the action failed, so
+the watch can resync from `s`:
+
+```json
+{"ok": true, "v": 1, "seq": 17, "dup": false,
+ "s": {"a": 12, "b": 10, "sa": 1, "sb": 0, "set": 2, "to": 21,
+       "srv": "A", "p": 2, "left": "B", "na": "Sharks", "nb": "Gulls",
+       "sp": "A", "mp": null, "sw": false, "ta": 0, "tb": 1, "tl": 25, "win": null}}
+```
+
+Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
+(or `match_over`, `nothing_to_undo`, ...), plus `s`. `sync` replies have no
+`seq` / `dup`.
+
+| `s` field | Meaning |
+|---|---|
+| `a`, `b` | points of team A / B in the current set |
+| `sa`, `sb` | sets won |
+| `set`, `to` | set number (1-based), points to win this set |
+| `srv`, `p` | serving team; serving player's number in that team's order (`0` = no player numbers) |
+| `left` | team on the left of the board (after side switches) |
+| `na`, `nb` | team names |
+| `sp`, `mp` | team on set point / match point: `"A"`, `"B"`, `"AB"` (both) or `null` |
+| `sw` | the last point made a side switch due |
+| `ta`, `tb` | team timeouts taken in this set |
+| `tl` | seconds left of the timeout countdown on the board, or `null` |
+| `win` | match winner `"A"` / `"B"`, or `null` |
+
+Short keys keep replies small for watch memory (an Instinct 2 watch app has
+96 KB).
+
+Errors that mean "fix the request" are `4xx` with `{"ok": false, "error"}`:
+`400` (bad JSON, version, `seq`, `do`, `team`), `401` (token), `405` (not POST).
+
+## Token
+
+The endpoint is open, like `/garmin-score`, because a watch cannot log in.
+On a public URL (cloud demo, future relay) set a **token** on the admin page
+(`PUT /api/v1/watch {"token": "..."}`, PIN; write-only, kept as a secret).
+Then `/watch` **and** `/garmin-score` need it, as header
+`X-BeachRef-Token: <token>` or query `?token=<token>` (for apps that can only
+set a URL). `"token": ""` removes it.
+
+## Watch behaviour (guidance for the app)
+
+- Store the next `seq` on the watch (`Application.Storage`).
+- One request in flight at a time; queue presses while waiting. On no reply,
+  retry the same `seq`; the board will not apply it twice.
+- Show `s` as received; after a failed action show `error` briefly.
+- Without a board (no connection), the app may keep a local count; when it
+  reconnects, `sync` and the board's state wins.

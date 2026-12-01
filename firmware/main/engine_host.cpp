@@ -91,6 +91,12 @@ void EngineHost::set_climate(const voice::ClimateReading& reading) {
   device_.error = user_error_ || thermal_.overheated();  // red status pixel when too hot
 }
 
+int EngineHost::timeout_seconds_left() {
+  const uint64_t t = now_ms();
+  std::lock_guard<std::mutex> lock(mu_);
+  return banners_.timeout_running(t) ? static_cast<int>(banners_.timeout_seconds_left(t)) : -1;
+}
+
 void EngineHost::set_brightness(int percent) {
   std::lock_guard<std::mutex> lock(mu_);
   brightness_pct_ = percent;

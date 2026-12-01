@@ -221,6 +221,9 @@ async function loadSettings() {
   const g = await tryApi("GET", "/garmin");
   if (g) for (const [k, v] of Object.entries(g.garmin)) $("garminForm").elements[k].value = v;
   $("garminUrl").textContent = location.origin + "/garmin-score";
+  $("watchUrl").textContent = location.origin + "/watch";
+  const wt = await tryApi("GET", "/watch");
+  if (wt) $("watchForm").elements.token.placeholder = wt.token_set ? "•••••••• (set — type to replace)" : "not set";
 }
 
 async function loadWifi() {
@@ -330,6 +333,15 @@ function wire() {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     if (await tryApi("PUT", "/garmin", body)) toast("Saved");
+  };
+  $("watchForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const r = await tryApi("PUT", "/watch", { token: f.token.value });
+    if (!r) return;
+    f.token.value = "";
+    f.token.placeholder = r.token_set ? "•••••••• (set — type to replace)" : "not set";
+    toast(r.token_set ? "Token saved" : "Token removed");
   };
   $("pinForm").onsubmit = async (e) => {
     e.preventDefault();

@@ -41,6 +41,10 @@ The Volleyball app's setting is **"URL for score display"**; set it to
 sent nothing at all (no connection reached the VM); the developer was asked
 when and how it sends.
 
+With a webhook token set (`PUT /api/v1/watch`, see
+[watch_protocol.md](watch_protocol.md)) the webhook needs it too: put
+`?token=<token>` into the app's URL.
+
 ## Mapping (`GET/PUT /api/v1/garmin`, PIN)
 
 | Field | Default | Meaning |

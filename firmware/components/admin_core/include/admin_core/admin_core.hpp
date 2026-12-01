@@ -91,6 +91,9 @@ class MatchBackend {
   /// {"temperature_c","humidity_pct","brightness_scale","overheated"}, or
   /// "null" when there is no sensor reading.
   virtual std::string climate_json() { return "null"; }
+  /// Seconds left of the team timeout countdown on the panel, or -1 when none
+  /// runs (watch protocol state).
+  virtual int timeout_seconds_left() { return -1; }
 };
 
 struct SavedNetwork {
@@ -158,6 +161,11 @@ class AdminCore {
   static constexpr uint64_t kLockoutMs = 60 * 1000;
   static constexpr std::size_t kMaxHistory = 50;
   static constexpr std::size_t kMaxNetworks = 5;
+  /// Watch protocol (docs/watch_protocol.md): version and how many watches'
+  /// last sequence numbers are remembered (oldest forgotten first).
+  static constexpr int kWatchProtocolVersion = 1;
+  static constexpr std::size_t kMaxWatches = 8;
+  static constexpr std::size_t kMaxTokenLength = 64;
   /// PBKDF2-SHA256 rounds for new PINs (stored with the hash, so it can grow).
   /// The 5-try lockout is the main brute-force defence for a 4-8 digit PIN.
   static constexpr uint32_t kPinIterations = 10000;
@@ -196,6 +204,12 @@ class AdminCore {
 
   HttpResponse route(const HttpRequest& req, const std::string& path, const std::string& query);
   HttpResponse garmin(const HttpRequest& req, const std::string& query);
+  HttpResponse watch(const HttpRequest& req);
+  /// Compact match state for watches ("s" in watch replies).
+  std::string watch_state();
+  /// True when no webhook token is set, or the request carries it
+  /// (X-BeachRef-Token header or ?token= query).
+  bool token_ok(const HttpRequest& req, const std::string& query) const;
   HttpResponse run_tool(const std::string& name, const std::string& args_json);
   void save_players();
 
@@ -219,6 +233,13 @@ class AdminCore {
 
   // memory only
   std::map<std::string, uint64_t> sessions_;  // token -> expiry (monotonic ms)
+  std::string watch_token_;                   // secret "watch_token" ("" = open)
+  struct WatchSeq {
+    std::string id;
+    uint64_t seq = 0;
+    uint64_t used_ms = 0;
+  };
+  std::vector<WatchSeq> watch_seqs_;  // last applied seq per watch
   int failed_logins_ = 0;
   uint64_t locked_until_ms_ = 0;
 };

@@ -231,6 +231,7 @@ void AdminCore::load() {
         networks_.push_back({ssid->text, static_cast<int>(prio)});
     }
   }
+  if (!p_.secrets->get("watch_token", &watch_token_)) watch_token_.clear();
   if (p_.store->get("garmin", &text) && json::parse_json(text, &v, &why) && v.is(JsonValue::Type::Object)) {
     for (auto& kv : garmin_)
       if (const JsonValue* x = v.get(kv.first.c_str()); x && x->is(JsonValue::Type::String)) kv.second = x->text;
@@ -451,6 +452,7 @@ HttpResponse AdminCore::handle(const HttpRequest& req) {
     if (ctype != "application/json") return error(415, "Content-Type must be application/json");
   }
   if (path == "/garmin-score") return garmin(req, query);
+  if (path == "/watch") return watch(req);
   if (path.rfind("/api/v1/", 0) != 0) return error(404, "not found");
   return route(req, path.substr(8), query);
 }
@@ -610,8 +612,26 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
   }
 
   // ---- protected configuration
-  if (head == "settings" || head == "llm" || head == "wifi" || head == "garmin") {
+  if (head == "settings" || head == "llm" || head == "wifi" || head == "garmin" || head == "watch") {
     if (!authorized(req)) return error(401, "PIN required");
+  }
+
+  // Watch / webhook token (write-only, like the LLM key).
+  if (head == "watch" && parts.size() == 1 && (m == "GET" || m == "PUT")) {
+    if (m == "PUT") {
+      const JsonValue* t = data.get("token");
+      if (!t || !t->is(JsonValue::Type::String) || t->text.size() > kMaxTokenLength)
+        return error(400, "\"token\" must be a string of at most 64 characters (\"\" = no token)");
+      for (char c : t->text)
+        if (c <= ' ' || c > '~') return error(400, "\"token\" must be printable ASCII without spaces");
+      watch_token_ = t->text;
+      if (watch_token_.empty()) p_.secrets->erase("watch_token");
+      else p_.secrets->set("watch_token", watch_token_);
+    }
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("token_set", !watch_token_.empty());
+    w.kv("protocol", kWatchProtocolVersion).end_object();
+    return json_response(200, std::move(w).str());
   }
 
   if (head == "settings" && parts.size() == 1) {
@@ -796,7 +816,23 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
 
 // ---- Garmin webhook ---------------------------------------------------------------------------------
 
+bool AdminCore::token_ok(const HttpRequest& req, const std::string& query) const {
+  if (watch_token_.empty()) return true;
+  std::string given = req.header("X-BeachRef-Token");
+  if (given.empty()) {
+    const auto q = parse_query(query);
+    const auto it = q.find("token");
+    if (it != q.end()) given = it->second;
+  }
+  if (given.size() != watch_token_.size()) return false;
+  unsigned diff = 0;  // same time for every wrong token of the right length
+  for (std::size_t i = 0; i < given.size(); ++i)
+    diff |= static_cast<unsigned>(given[i] ^ watch_token_[i]);
+  return diff == 0;
+}
+
 HttpResponse AdminCore::garmin(const HttpRequest& req, const std::string& query) {
+  if (!token_ok(req, query)) return error(401, "token required");
   if (req.method == "GET" && query.empty()) return error(400, "send a point, e.g. /garmin-score?team=A");
   if (req.method != "GET" && req.method != "POST") return error(405, "use GET or POST");
 
@@ -859,6 +895,151 @@ HttpResponse AdminCore::garmin(const HttpRequest& req, const std::string& query)
                           std::to_string(sh) + "-" + std::to_string(sa));
   }
   return error(400, "unrecognized payload (see docs/garmin_payload.md)");
+}
+
+// ---- Watch protocol (docs/watch_protocol.md) ------------------------------------------------
+
+namespace {
+int int_at(const JsonValue* v, int fallback) {
+  long n = 0;
+  return v && json_int(*v, &n) && n >= -1000000 && n <= 1000000 ? static_cast<int>(n) : fallback;
+}
+// "A", "B" or null from a ["A"] / ["B"] / ["A","B"] / [] list (both: "AB").
+void team_list(JsonWriter& w, const char* key, const JsonValue* list) {
+  std::string s;
+  if (list && list->is(JsonValue::Type::Array))
+    for (const JsonValue& t : list->items) s += t.text;
+  w.key(key);
+  if (s.empty()) w.null(); else w.value(s);
+}
+}  // namespace
+
+std::string AdminCore::watch_state() {
+  JsonValue st;
+  std::string why;
+  if (!json::parse_json(p_.match->status_json(), &st, &why)) st.type = JsonValue::Type::Object;
+  auto pair = [&st](const char* obj, const char* team) {
+    const JsonValue* o = st.get(obj);
+    return int_at(o ? o->get(team) : nullptr, 0);
+  };
+  auto text = [](const JsonValue* v, const char* fallback) {
+    return v && v->is(JsonValue::Type::String) ? v->text : std::string(fallback);
+  };
+  const JsonValue* teams = st.get("teams");
+  const JsonValue* serving = st.get("serving");
+  JsonWriter w;
+  w.begin_object();
+  w.kv("a", pair("score", "A")).kv("b", pair("score", "B"));
+  w.kv("sa", pair("sets_won", "A")).kv("sb", pair("sets_won", "B"));
+  w.kv("set", int_at(st.get("set_number"), 1)).kv("to", int_at(st.get("set_target"), 21));
+  w.kv("srv", text(serving ? serving->get("team") : nullptr, "A"));
+  w.kv("p", int_at(serving ? serving->get("player_index") : nullptr, -1) + 1);  // 0 = no player numbers
+  w.kv("left", text(st.get("left_team"), "A"));
+  w.kv("na", text(teams ? teams->get("A") : nullptr, "Team 1"));
+  w.kv("nb", text(teams ? teams->get("B") : nullptr, "Team 2"));
+  team_list(w, "sp", st.get("set_point"));
+  team_list(w, "mp", st.get("match_point"));
+  const JsonValue* sw = st.get("side_switch_due");
+  w.kv("sw", sw && sw->is(JsonValue::Type::Bool) && sw->boolean);
+  w.kv("ta", pair("timeouts", "A")).kv("tb", pair("timeouts", "B"));
+  const int left = p_.match->timeout_seconds_left();
+  w.key("tl");
+  if (left >= 0) w.value(left); else w.null();
+  const JsonValue* winner = st.get("winner");
+  w.key("win");
+  if (winner && winner->is(JsonValue::Type::String)) w.value(winner->text); else w.null();
+  w.end_object();
+  return std::move(w).str();
+}
+
+HttpResponse AdminCore::watch(const HttpRequest& req) {
+  const std::size_t q = req.target.find('?');
+  if (!token_ok(req, q == std::string::npos ? "" : req.target.substr(q + 1))) return error(401, "token required");
+  if (req.method != "POST") return error(405, "use POST with a JSON body (docs/watch_protocol.md)");
+  JsonValue data;
+  HttpResponse err;
+  if (!body_object(req.body, &data, &err)) return err;
+
+  const int version = int_at(data.get("v"), -1);
+  if (version != kWatchProtocolVersion) return error(400, "unsupported protocol version (\"v\" must be 1)");
+  std::string id = "watch", action, team;
+  if (const JsonValue* v = data.get("id")) {
+    if (!v->is(JsonValue::Type::String) || v->text.empty() || v->text.size() > 32)
+      return error(400, "\"id\" must be 1..32 characters");
+    id = v->text;
+  }
+  const JsonValue* d = data.get("do");
+  if (!d || !d->is(JsonValue::Type::String)) return error(400, "\"do\" missing (point, undo, timeout, end_timeout, sync)");
+  action = d->text;
+  if (const JsonValue* t = data.get("team")) {
+    if (!t->is(JsonValue::Type::String) || (t->text != "A" && t->text != "B"))
+      return error(400, "\"team\" must be \"A\" or \"B\"");
+    team = t->text;
+  }
+  long seq = 0;
+  const bool needs_seq = action != "sync";
+  if (needs_seq && (!data.get("seq") || !json_int(*data.get("seq"), &seq) || seq < 1))
+    return error(400, "\"seq\" must be a positive integer");
+
+  std::string tool, args = "{}";
+  if (action == "point") {
+    if (team.empty()) return error(400, "\"point\" needs \"team\"");
+    tool = "add_point";
+    args = R"({"team":")" + team + "\"}";
+  } else if (action == "undo") {
+    tool = "undo_last_point";
+  } else if (action == "timeout") {
+    tool = "start_timeout";
+    if (!team.empty()) args = R"({"team":")" + team + "\"}";
+  } else if (action == "end_timeout") {
+    tool = "end_timeout";
+  } else if (action != "sync") {
+    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, sync)");
+  }
+
+  // A retried request (same or older seq from this watch) is not applied again.
+  bool dup = false, ok = true;
+  std::string why;
+  if (needs_seq) {
+    const uint64_t now = p_.clock->monotonic_ms();
+    auto it = std::find_if(watch_seqs_.begin(), watch_seqs_.end(), [&id](const WatchSeq& s) { return s.id == id; });
+    dup = it != watch_seqs_.end() && static_cast<uint64_t>(seq) <= it->seq;
+    if (!dup) {
+      const std::string result = p_.match->tool(tool, args);
+      JsonValue r;
+      std::string perr;
+      if (json::parse_json(result, &r, &perr)) {
+        const JsonValue* rok = r.get("ok");
+        ok = rok && rok->boolean;
+        if (!ok) {
+          const JsonValue* e = r.get("error");
+          why = e && e->is(JsonValue::Type::String) ? e->text : "failed";
+        }
+      } else {
+        ok = false;
+        why = "failed";
+      }
+      if (it == watch_seqs_.end()) {
+        if (watch_seqs_.size() >= kMaxWatches)
+          watch_seqs_.erase(std::min_element(watch_seqs_.begin(), watch_seqs_.end(),
+                                             [](const WatchSeq& a, const WatchSeq& b) { return a.used_ms < b.used_ms; }));
+        watch_seqs_.push_back({id, 0, 0});
+        it = watch_seqs_.end() - 1;
+      }
+      it->seq = static_cast<uint64_t>(seq);
+    }
+    it->used_ms = now;
+  }
+
+  JsonWriter w;
+  w.begin_object().kv("ok", ok).kv("v", kWatchProtocolVersion);
+  if (needs_seq) w.kv("seq", static_cast<uint64_t>(seq)).kv("dup", dup);
+  if (!ok) w.kv("error", why);
+  w.key("s").raw_json(watch_state());
+  w.end_object();
+  // Processed requests are 200 even when the action failed ("ok": false):
+  // the watch always gets the board's state to resync from.
+  return json_response(200, std::move(w).str());
 }
 
 }  // namespace beachref::admin

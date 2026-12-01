@@ -164,6 +164,7 @@ Must implement complete, deterministic beach volleyball logic:
   - Accept HTTP `POST`/`GET` JSON payloads from the Garmin Connect IQ Volleyball app (`fb464049-f2f0-49d6-a451-48139e0ae2d7`).
   - Route Garmin updates through the exact same `MatchEngine` so side-switch banners and optional voice commentary still fire.
   - Keep payload mapping configurable/adaptable until the live watch payload is captured and documented in `docs/garmin_payload.md`.
+- **Watch protocol (`POST /watch`, [`docs/watch_protocol.md`](docs/watch_protocol.md)):** our own Garmin app (Instinct 2 first, `watch/garmin/`) is a thin client: it sends intents (`point`/`undo`/`timeout`/`end_timeout`/`sync`, per-watch `seq` so retries are applied once) and shows the board's compact state from every reply; it never runs the rules itself. Same messages over BLE later. Optional webhook token (`PUT /api/v1/watch`, secret) protects `/watch` and `/garmin-score`.
 
 ---
 

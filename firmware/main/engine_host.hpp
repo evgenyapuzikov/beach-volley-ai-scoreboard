@@ -88,6 +88,7 @@ class EngineHost : public admin::MatchBackend {
   bool players_load(const std::string& json) override;
   void set_commentary(const std::string& level) override;
   void set_brightness(int percent) override;
+  int timeout_seconds_left() override;
   std::string climate_json() override;
 
  private:

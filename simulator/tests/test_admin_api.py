@@ -314,6 +314,30 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(post["body"], raw.decode())
         self.assertEqual(post["from"], "127.0.0.1")
 
+    def test_watch_protocol_with_the_real_engine(self):
+        self.assertEqual(self.c.post("/api/v1/match/start", {"players_per_team": 2, "team_a_name": "Sharks"})[0], 200)
+        status, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 1, "do": "point", "team": "B"})
+        self.assertEqual(status, 200)
+        self.assertTrue(r["ok"])
+        s = r["s"]
+        self.assertEqual((s["a"], s["b"], s["srv"], s["p"], s["na"], s["left"]), (0, 1, "B", 1, "Sharks", "A"))
+        self.assertIsNone(s["tl"])
+        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 2, "do": "timeout", "team": "A"})
+        self.assertTrue(r["ok"])
+        self.assertEqual((r["s"]["ta"], r["s"]["tl"]), (1, 30))  # counted, countdown running
+        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 3, "do": "timeout", "team": "A"})
+        self.assertFalse(r["ok"])
+        self.assertIn("no timeouts left", r["error"])
+        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 3, "do": "point", "team": "A"})
+        self.assertTrue(r["dup"])  # same seq: not applied
+        self.assertEqual(r["s"]["a"], 0)
+        for i in range(4, 10):  # B to 7 points: side switch due on 7
+            self.c.post("/watch", {"v": 1, "id": "t", "seq": i, "do": "point", "team": "B"})
+        _, r = self.c.post("/watch", {"v": 1, "do": "sync"})
+        self.assertEqual(r["s"]["b"], 7)
+        self.assertTrue(r["s"]["sw"])
+        self.assertEqual(r["s"]["left"], "B")  # auto swap
+
     def test_garmin_mapping_is_configurable(self):
         status, r = self.c.put("/api/v1/garmin", {"team_field": "side", "home_team": "B"})
         self.assertEqual(status, 200, r)

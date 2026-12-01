@@ -3,7 +3,7 @@
 // esp_http_server adapter for admin_core:
 //   /, /index.html, /app.js, /style.css   the admin page (gzipped, embedded in the app)
 //   /api/v1/events                        Server-Sent Events (async requests, own task)
-//   /api/v1/..., /garmin-score            AdminCore::handle
+//   /api/v1/..., /garmin-score, /watch    AdminCore::handle
 //   anything else                         redirect to the page (captive portal)
 #include <cctype>
 #include <cstring>
@@ -199,7 +199,7 @@ esp_err_t handle(httpd_req_t* req) {
     if (const StaticFile* f = find_static(path)) return serve_static(req, *f);
     if (path == "/api/v1/events") return start_events(req);
   }
-  const bool api = path.rfind("/api/v1/", 0) == 0 || path == "/garmin-score";
+  const bool api = path.rfind("/api/v1/", 0) == 0 || path == "/garmin-score" || path == "/watch";
   if (!api) {
     if (req->method == HTTP_GET) return redirect_to_page(req);
     return send_json_error(req, 404, "not found");
