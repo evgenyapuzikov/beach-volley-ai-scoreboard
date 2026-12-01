@@ -20,6 +20,8 @@ const char* banner_text(BannerKind kind) {
     case BannerKind::Ace: return "ACE!";
     case BannerKind::Message: return "";
     case BannerKind::Climate: return "";
+    case BannerKind::Countdown: return "TIMEOUT";
+    case BannerKind::TimeUp: return "TIME";
   }
   return "";
 }
@@ -31,7 +33,7 @@ std::string banner_label(const Banner& b) {
 }
 
 uint32_t banner_duration_ms(BannerKind kind) {
-  return kind == BannerKind::Switch ? 4000u : 3000u;
+  return kind == BannerKind::Switch ? 4000u : 3000u;  // Countdown: its own length
 }
 
 void BannerDirector::push(BannerKind kind, Team team, bool both, uint64_t* t) {
@@ -45,12 +47,26 @@ void BannerDirector::push(BannerKind kind, Team team, bool both, uint64_t* t) {
   queue_.push_back(b);
 }
 
+void BannerDirector::expire_countdown(uint64_t now_ms) {
+  if (!has_countdown_ || now_ms < countdown_.start_ms + countdown_.duration_ms) return;
+  has_countdown_ = false;
+  ++timeouts_over_;
+  time_up_ = Banner{};
+  time_up_.kind = BannerKind::TimeUp;
+  time_up_.start_ms = countdown_.start_ms + countdown_.duration_ms;
+  time_up_.duration_ms = kTimeUpMs;
+  has_time_up_ = true;
+}
+
 void BannerDirector::update(const DisplayModel& model, uint64_t now_ms) {
+  expire_countdown(now_ms);
   if (model.point_seq == last_seq_) return;
   const bool new_point = model.point_seq > last_seq_;
   last_seq_ = model.point_seq;
   queue_.clear();  // a newer point, an undo or a reset makes old banners stale
   if (!new_point) return;
+  has_countdown_ = false;  // play resumed
+  has_time_up_ = false;
 
   const Milestones& m = model.milestones;
   if (m.match_won) return;  // the match-over screen takes over
@@ -110,7 +126,37 @@ void BannerDirector::show_climate(bool valid, double temperature_c, double humid
   has_message_ = true;
 }
 
+void BannerDirector::start_timeout(bool has_team, Team team, uint32_t seconds, uint64_t now_ms) {
+  countdown_ = Banner{};
+  countdown_.kind = BannerKind::Countdown;
+  countdown_.team = team;
+  countdown_.both_teams = !has_team;
+  countdown_.start_ms = now_ms;
+  countdown_.duration_ms = std::max<uint32_t>(seconds, 1u) * 1000u;
+  has_countdown_ = true;
+  has_time_up_ = false;
+}
+
+void BannerDirector::end_timeout() {
+  has_countdown_ = false;
+  has_time_up_ = false;
+}
+
+bool BannerDirector::timeout_running(uint64_t now_ms) const {
+  return has_countdown_ && now_ms >= countdown_.start_ms &&
+         now_ms < countdown_.start_ms + countdown_.duration_ms;
+}
+
+uint32_t BannerDirector::timeout_seconds_left(uint64_t now_ms) const {
+  if (!timeout_running(now_ms)) return 0;
+  const uint64_t left = countdown_.start_ms + countdown_.duration_ms - now_ms;
+  return static_cast<uint32_t>((left + 999) / 1000);
+}
+
 const Banner* BannerDirector::current(uint64_t now_ms) const {
+  if (timeout_running(now_ms)) return &countdown_;
+  if (has_time_up_ && now_ms >= time_up_.start_ms && now_ms < time_up_.start_ms + time_up_.duration_ms)
+    return &time_up_;
   for (const Banner& b : queue_)
     if (now_ms >= b.start_ms && now_ms < b.start_ms + b.duration_ms) return &b;
   if (has_message_ && now_ms >= message_.start_ms &&

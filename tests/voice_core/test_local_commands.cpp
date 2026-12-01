@@ -43,7 +43,8 @@ std::string parse_error(const std::string& commands_array) {
 
 struct Rig {
   MatchEngine engine;
-  ToolDispatcher dispatcher{engine};
+  CommentaryPolicy policy;
+  ToolDispatcher dispatcher{engine, &policy};
   CommandSet set = real_commands();
   CommandRouter router{set, engine, dispatcher};
   uint64_t now = 1000;
@@ -231,4 +232,85 @@ TEST(CommandRouter, Temperature) {
   c.humidity_pct = 45;
   r.dispatcher.set_climate(c);
   EXPECT_EQ(r.say("temperature").clips, (Clips{"inside_box", "n30", "n8", "degrees", "n40", "n5", "percent"}));
+}
+
+// ---- Settings, timeouts, queries, repeat ------------------------------------------------
+
+TEST(CommandRouter, SettingsCommands) {
+  Rig r;
+  for (int i = 0; i < 4; ++i) r.say("point_left");
+  auto res = r.say("play_to_15");
+  ASSERT_EQ(res.kind, Kind::Executed) << res.tool_json;
+  EXPECT_EQ(res.clips, (Clips{"playing_to", "n15"}));
+  EXPECT_EQ(r.engine.config().win_points, 15);
+  EXPECT_EQ(r.engine.score(Team::A), 4);
+  EXPECT_EQ(r.say("switch_every_5").clips, (Clips{"switch_every", "n5", "points"}));
+  EXPECT_EQ(r.engine.config().side_switch_interval, 5);
+  EXPECT_EQ(r.say("no_switches").clips, Clips{"no_switches"});
+  EXPECT_EQ(r.say("best_of_three").clips, (Clips{"best_of", "n3"}));
+  // After the first point: team size and first server are fixed.
+  EXPECT_EQ(r.say("two_on_two").kind, Kind::Failed);
+  EXPECT_EQ(r.say("left_serves").clips, Clips{"not_possible"});
+}
+
+TEST(CommandRouter, SetupBeforeTheFirstPointUsesBoardSides) {
+  Rig r(make_config({}, {}));
+  r.engine.swap_sides();  // B on the left
+  EXPECT_EQ(r.say("three_on_three").clips, (Clips{"n3", "on", "n3"}));
+  EXPECT_EQ(r.engine.team_size(Team::A), 3);
+  auto res = r.say("left_serves");
+  ASSERT_EQ(res.kind, Kind::Executed) << res.tool_json;
+  EXPECT_EQ(res.args_json, R"({"first_server_team":"B"})");
+  EXPECT_EQ(res.clips, (Clips{"left", "serves"}));
+  EXPECT_EQ(r.engine.serving_team(), Team::B);
+  EXPECT_EQ(r.say("one_set").clips, Clips{"one_set"});
+}
+
+TEST(CommandRouter, TimeoutsAreCountedPerSide) {
+  Rig r;
+  auto res = r.say("timeout_right");  // B is on the right
+  ASSERT_EQ(res.kind, Kind::Executed) << res.tool_json;
+  EXPECT_EQ(res.args_json, R"({"team":"B"})");
+  EXPECT_EQ(res.clips, (Clips{"team_timeout", "right", "n30", "seconds"}));
+  EXPECT_EQ(r.engine.timeouts_taken(Team::B), 1);
+  res = r.say("timeout_right");
+  EXPECT_EQ(res.kind, Kind::Failed);
+  EXPECT_EQ(res.clips, Clips{"no_timeouts"});
+  EXPECT_EQ(r.say("timeout").clips, (Clips{"team_timeout", "n30", "seconds"}));
+  EXPECT_EQ(r.say("end_timeout").clips, Clips{"play_on"});
+}
+
+TEST(CommandRouter, WhoServesSetsTimeAndRepeat) {
+  Rig r(make_config({"A1", "A2"}, {"B1", "B2"}, 21, 3));
+  r.say("point_right");  // side-out: B (right) serves, player 1
+  EXPECT_EQ(r.say("who_serves").clips, (Clips{"right", "serves", "player", "n1"}));
+  EXPECT_EQ(r.say("set_score").clips, (Clips{"sets", "left", "n0", "right", "n0"}));
+  // The engine's clock started at 0; the rig's clock is at a few seconds.
+  EXPECT_EQ(r.say("match_time").clips, (Clips{"n0", "minutes"}));
+  r.now = 61000;
+  EXPECT_EQ(r.say("match_time").clips, (Clips{"n1", "minute"}));
+  EXPECT_EQ(r.say("repeat").clips, (Clips{"n1", "minute"}));
+  EXPECT_EQ(r.calls.size(), 5u);  // repeat runs no tool
+}
+
+TEST(CommandRouter, RepeatWithNothingSaidGivesTheScore) {
+  Rig r;
+  EXPECT_EQ(r.say("repeat").clips, (Clips{"n0", "all"}));
+}
+
+TEST(CommandRouter, CommentaryLevels) {
+  Rig r;
+  EXPECT_EQ(r.say("quiet").clips, Clips{"quiet_mode"});
+  EXPECT_EQ(r.policy.level(), CommentaryLevel::Silent);
+  EXPECT_EQ(r.say("trash_talk").clips, Clips{"trash_talk_on"});
+  EXPECT_EQ(r.say("talk_more").clips, Clips{"talk_more"});
+  EXPECT_EQ(r.policy.level(), CommentaryLevel::Helpful);
+  EXPECT_EQ(r.say("show_address").clips, Clips{"address_shown"});
+}
+
+TEST(LocalCommands, SayAndRepeatValidation) {
+  EXPECT_NE(parse_error(R"([{"id":"x","phrases":["X"],"tool":"query_status","say":"weather"}])").find("say"),
+            std::string::npos);
+  EXPECT_NE(parse_error(R"([{"id":"x","phrases":["X"],"tool":"undo_last_point","say":"time"}])").find("only for"),
+            std::string::npos);
 }

@@ -379,3 +379,51 @@ TEST(SimSession, NoStoreOrUnreadableSavedMatchStartsFresh) {
   Session bad(&store);
   EXPECT_EQ(bad.engine().config().win_points, 21);
 }
+
+// ---- Timeouts, settings, address ---------------------------------------------------------
+
+TEST(SimSession, TimeoutCountdownInFramesThenWhistleCounter) {
+  Session s;
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"start_timeout","team":"B"})", 1000)));
+  std::string f = call(s, R"({"cmd":"frame"})", 6500);
+  EXPECT_TRUE(contains(f, R"("timeout":{"team":"B","seconds_left":25})")) << f.substr(0, 200);
+  EXPECT_TRUE(contains(f, R"("timeouts_over":0)"));
+  EXPECT_TRUE(contains(f, R"("banner":"TIMEOUT")"));
+  f = call(s, R"({"cmd":"frame"})", 31500);
+  EXPECT_TRUE(contains(f, R"("timeout":null)"));
+  EXPECT_TRUE(contains(f, R"("timeouts_over":1)"));
+  EXPECT_TRUE(contains(f, R"("banner":"TIME")"));
+  EXPECT_TRUE(contains(f, R"("timeouts":{"A":0,"B":1})"));  // status: counted
+  // A point ends a running countdown without a whistle.
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"start_timeout"})", 40000)));
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"A"})", 41000)));
+  f = call(s, R"({"cmd":"frame"})", 80000);
+  EXPECT_TRUE(contains(f, R"("timeout":null)"));
+  EXPECT_TRUE(contains(f, R"("timeouts_over":1)"));
+}
+
+TEST(SimSession, ShowAddressShowsTheBootText) {
+  Session s;
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"boot","text":"beachref.local 10.0.0.7","seconds":0})", 0)));
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"show_address"})", 1000)));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})", 2000), R"("screen":"boot")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})", 17000), R"("screen":"scoreboard")"));
+}
+
+TEST(SimSession, SettingsAndTimeoutsSurviveRestart) {
+  sim::MemoryStore store;
+  {
+    Session s(&store);
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"change_settings","players_per_team":2,"first_server_team":"B"})")));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"A"})")));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"change_settings","win_points":15,"side_switch_interval":5})")));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"start_timeout","team":"A"})")));
+  }
+  Session s(&store);
+  EXPECT_EQ(s.engine().config().win_points, 15);
+  EXPECT_EQ(s.engine().config().side_switch_interval, 5);
+  EXPECT_EQ(s.engine().team_size(Team::B), 2);
+  EXPECT_EQ(s.engine().score(Team::A), 1);
+  EXPECT_EQ(s.engine().timeouts_taken(Team::A), 1);
+  EXPECT_FALSE(s.banners().timeout_running(0));  // the countdown itself is not restored
+}

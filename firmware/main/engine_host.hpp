@@ -98,6 +98,7 @@ class EngineHost : public admin::MatchBackend {
   display::BannerDirector banners_;
   PlayerRegistry players_;
   display::DeviceStatus device_;
+  static constexpr uint64_t kAddressScreenMs = 15000;  // show_address tool
   std::string boot_text_;
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;

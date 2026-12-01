@@ -32,6 +32,17 @@ class MatchEngine {
   /// (a reset itself is not undoable). Keeps the display side orientation.
   void reset_match(uint64_t now_ms = 0);
 
+  /// Changes the settings of the running match ("play to 15", "switch every
+  /// 5"). Before the first point any setting may change (the match restarts
+  /// at 0-0 with the same sides and clock). After it only win_points,
+  /// deciding_set_points, the caps, side_switch_interval, auto_swap_sides,
+  /// the technical timeout and timeouts_per_set may change, plus best_of_sets
+  /// while no set is finished; the current set must not already be won under
+  /// the new rules. Side switches keep counting the set total (the next one
+  /// is at the next multiple of the new interval). Not undoable: undo only
+  /// reverts points. InvalidConfig / InvalidState with `error` otherwise.
+  Status update_config(const MatchConfig& config, std::string* error = nullptr);
+
   /// Moves from Phase::SetOver into the next set. Called implicitly by
   /// add_point(), so explicit use is only needed to change the first server
   /// before the first rally of the new set.
@@ -46,6 +57,17 @@ class MatchEngine {
   /// streaks, milestones and set boundaries.
   Status undo_last_point();
   bool can_undo() const { return !history_.empty(); }
+
+  // ---- Team timeouts ---------------------------------------------------------
+
+  /// Counts a team timeout in the current set (the countdown itself is the
+  /// caller's: the engine never reads a clock). InvalidState between sets or
+  /// after the match; CapacityExceeded when the team has none left. Undo
+  /// keeps timeouts taken after the undone point.
+  Status take_timeout(Team team);
+  int timeouts_taken(Team t) const;
+  /// Timeouts the team may still take this set; -1 = no limit.
+  int timeouts_left(Team t) const;
 
   // ---- Serve configuration (only at 0-0 of an in-progress set) ------------
 

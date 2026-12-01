@@ -19,6 +19,7 @@ const prefs = {
 };
 let lastFrame = null;
 let lastStatusKey = "";
+let lastTimeoutsOver = null;  // whistle when a timeout countdown runs out
 
 // ---- Preferences (per viewer, optional) ---------------------------------------
 function loadPrefs() {
@@ -57,6 +58,7 @@ function connect() {
     lastFrame = frame;
     drawFrame();
     showStatus(frame);
+    whistleIfTimeUp(frame);
   };
 }
 function setConn(cls, text) {
@@ -193,6 +195,13 @@ async function refreshTeams() {
   }
 }
 
+function whistleIfTimeUp(frame) {
+  const n = frame.timeouts_over ?? 0;
+  if (lastTimeoutsOver !== null && n > lastTimeoutsOver && $("voiceSpeak").checked)
+    new Audio("/clips/whistle.wav").play().catch(() => {});  // no clips: silent
+  lastTimeoutsOver = n;
+}
+
 function showStatus(frame) {
   const s = frame.status;
   const key = `${s.teams.A}|${s.teams.B}`;
@@ -206,9 +215,11 @@ function showStatus(frame) {
     s.winner ? `winner: ${s.teams[s.winner]}`
       : s.points_until_side_switch == null ? "no side switches" : `switch in ${s.points_until_side_switch}`,
     `left: ${s.teams[s.left_team]}`,
+    `to ${s.set_target}, timeouts ${s.timeouts.A}–${s.timeouts.B}`,
+    frame.timeout ? `TIMEOUT ${frame.timeout.seconds_left}s` : "",
     `screen: ${frame.screen}${frame.banner ? " " + frame.banner : ""}`,
   ];
-  $("readout").textContent = parts.join("  ·  ");
+  $("readout").textContent = parts.filter(Boolean).join("  ·  ");
 }
 
 // ---- Voice (server.py --voice): hold to talk, 16 kHz WAV to /api/voice -------------------
@@ -401,6 +412,14 @@ function wire() {
   $("pointA").onclick = () => point("A");
   $("pointB").onclick = () => point("B");
   $("undo").onclick = () => cmd({ cmd: "undo_last_point" });
+  // Timeouts by board side, like the voice commands.
+  const sideTeam = (side) => {
+    const left = lastFrame ? lastFrame.status.left_team : "A";
+    return side === "left" ? left : left === "A" ? "B" : "A";
+  };
+  $("timeoutL").onclick = () => cmd({ cmd: "start_timeout", team: sideTeam("left") });
+  $("timeoutR").onclick = () => cmd({ cmd: "start_timeout", team: sideTeam("right") });
+  $("timeoutEnd").onclick = () => cmd({ cmd: "end_timeout" });
   $("swap").onclick = () => cmd({ cmd: "swap_sides" });
   $("reset").onclick = doReset;
   $("boot").onclick = () => cmd({ cmd: "boot", text: $("bootText").value, seconds: 8 });

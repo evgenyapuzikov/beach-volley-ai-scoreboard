@@ -18,6 +18,31 @@ questions, banter) goes to the LLM when online.
 | `switch sides` / `swap sides` | Swap the teams' sides on the board without changing the score. | Sides switched. |
 | `score` / `what is the score` | Say the score, serving team first. | twenty eighteen, Match point. |
 | `temperature` / `how hot is it` | Show the box temperature and humidity on the board for 8 s and say them (inside the box: hotter than the air). | Inside the box, forty one degrees, thirty percent humidity. |
+| `who serves` / `who is serving` | Say which side serves and, with 2+ players, which player. | Left serves. player two |
+| `set score` / `how many sets` | Say the sets won, left side first. | Sets: left one right zero |
+| `match time` / `how long` | Say how long the match has been running. | twenty four minutes. |
+| `repeat` / `repeat that` | Say the last reply again (the score if there is none). | twelve ten |
+| `time out left` / `left time out` | Team timeout for the left team: 30 s countdown on the board, whistle at the end. One per team per set. | Timeout left thirty seconds. |
+| `time out right` / `right time out` | Team timeout for the right team (as above). | Timeout right thirty seconds. |
+| `time out` | A 30 s countdown that is not counted for a team. | Timeout thirty seconds. |
+| `end time out` / `time in` / `play on` | End the countdown early (the timeout still counts). A new point ends it too. | Play on. |
+| `play to twenty one` / `game to twenty one` | Sets to 21 points. Works mid-set unless the set would already be over. | Playing to twenty one |
+| `play to fifteen` / `game to fifteen` | Sets to 15 points (as above). | Playing to fifteen |
+| `play to eleven` / `game to eleven` | Sets to 11 points (as above). | Playing to eleven |
+| `switch every five` / `change every five` | Switch sides every 5 points of the set total (next at the next multiple of 5). | Switching sides every five points. |
+| `switch every seven` / `change every seven` | Switch sides every 7 points (as above). | Switching sides every seven points. |
+| `no side switches` / `no switching` | No side switches for the rest of the match. | No side switches. |
+| `best of three` | Best of three sets (until the first set is finished). | Best of three |
+| `one set` / `single set` | A single set (until the first set is finished). | One set. |
+| `two on two` | Two players per team: the board numbers the servers (before the first point). | two on two |
+| `three on three` | Three players per team (as above). | three on three |
+| `four on four` | Four players per team (as above). | four on four |
+| `left serves` / `left serves first` | The left team serves first (before the first point of a set). | Left serves. |
+| `right serves` / `right serves first` | The right team serves first (as above). | right serves. |
+| `show address` / `what is the address` | Show the board's IP address and beachref.local on the panel, to open the admin page. | The address is on the board. |
+| `quiet` / `be quiet` | Commentary level Silent: the referee speaks only at key moments. | Quiet mode. |
+| `talk more` | Commentary level Helpful: score after every point. | I will talk more. |
+| `trash talk` | Commentary level Trash-Talk: more jokes and playful roasts. | Trash talk on. |
 | `new match` / `start a new match` | Start again with the same teams and settings. Asks for CONFIRM first. | Say confirm to start a new match. |
 | `confirm` | Confirm the command that asked for it (within 8 s). | New match. zero all |
 | `cancel` | Drop a command that is waiting for CONFIRM. | Cancelled. |
@@ -38,7 +63,7 @@ questions, banter) goes to the LLM when online.
 
 ## Limits and where it runs
 
-- 11 commands, 19 phrases (MultiNet on the ESP32-S3 allows 200).
+- 36 commands, 63 phrases (MultiNet on the ESP32-S3 allows 200).
 - Phrases are upper-case letters and single spaces in `commands.json` (MultiNet accepts
   no digits or symbols); they are shown lower-case here.
 - **Board (Phase 4C):** ESP-SR wake word + MultiNet. The wake word "Hey Ref" needs

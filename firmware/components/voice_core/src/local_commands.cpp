@@ -50,6 +50,31 @@ std::string object_text(const JsonValue& v) {
   return std::move(w).str();
 }
 
+bool is_side(const std::string& s) { return s == "left" || s == "right"; }
+
+/// Clip id of a side word in a command's args ("left" / "right"), or "".
+std::string side_word(const std::string& args_json, const char* key) {
+  JsonValue a;
+  std::string why;
+  if (!json::parse_json(args_json, &a, &why)) return {};
+  const JsonValue* v = a.get(key);
+  return v && v->is(JsonValue::Type::String) && is_side(v->text) ? v->text : std::string();
+}
+
+bool arg_int(const std::string& args_json, const char* key, long* out) {
+  JsonValue a;
+  std::string why;
+  if (!json::parse_json(args_json, &a, &why)) return false;
+  const JsonValue* v = a.get(key);
+  if (!v || !v->is(JsonValue::Type::Number)) return false;
+  *out = std::strtol(v->text.c_str(), nullptr, 10);
+  return true;
+}
+
+void append(std::vector<std::string>* out, const std::vector<std::string>& v) {
+  out->insert(out->end(), v.begin(), v.end());
+}
+
 }  // namespace
 
 // ---- CommandSet ----------------------------------------------------------------------
@@ -95,11 +120,13 @@ bool CommandSet::parse(const std::string& text, CommandSet* out, std::string* er
     const JsonValue* tool = item.get("tool");
     const JsonValue* control = item.get("control");
     if (control) {
-      if (!control->is(JsonValue::Type::String) || (control->text != "confirm" && control->text != "cancel"))
-        return fail(error, c.id + ": \"control\" must be \"confirm\" or \"cancel\"");
+      if (!control->is(JsonValue::Type::String) ||
+          (control->text != "confirm" && control->text != "cancel" && control->text != "repeat"))
+        return fail(error, c.id + ": \"control\" must be \"confirm\", \"cancel\" or \"repeat\"");
       if (tool) return fail(error, c.id + ": a control command has no tool");
       c.control = control->text;
-      (c.control == "confirm" ? has_confirm : has_cancel) = true;
+      if (c.control == "confirm") has_confirm = true;
+      if (c.control == "cancel") has_cancel = true;
     } else {
       if (!tool || !tool->is(JsonValue::Type::String)) return fail(error, c.id + ": \"tool\" missing");
       const auto& names = ToolDispatcher::tool_names();
@@ -114,6 +141,13 @@ bool CommandSet::parse(const std::string& text, CommandSet* out, std::string* er
             return fail(error, c.id + ": \"team\" must be left, right, A or B");
         }
         c.args_json = object_text(*args);
+      }
+      if (const JsonValue* say = item.get("say")) {
+        if (!say->is(JsonValue::Type::String) ||
+            (say->text != "score" && say->text != "server" && say->text != "sets" && say->text != "time"))
+          return fail(error, c.id + ": \"say\" must be score, server, sets or time");
+        if (c.tool != "query_status") return fail(error, c.id + ": \"say\" is only for query_status");
+        c.say = say->text;
       }
       if (const JsonValue* conf = item.get("confirm")) {
         if (!conf->is(JsonValue::Type::Bool)) return fail(error, c.id + ": \"confirm\" must be true or false");
@@ -209,11 +243,45 @@ std::vector<std::string> SpokenReply::climate(const ClimateReading& r) {
   return out;
 }
 
+std::vector<std::string> SpokenReply::server(const MatchEngine& e) {
+  if (e.is_match_over()) return score(e);
+  const Team s = e.serving_team();
+  std::vector<std::string> out{s == e.left_team() ? "left" : "right", "serves"};
+  if (e.team_size(s) >= 2 && e.current_server_index() >= 0) {
+    out.push_back("player");
+    append(&out, number(e.current_server_index() + 1));
+  }
+  return out;
+}
+
+std::vector<std::string> SpokenReply::sets(const MatchEngine& e) {
+  std::vector<std::string> out{"sets", "left"};
+  append(&out, number(e.sets_won(e.left_team())));
+  out.push_back("right");
+  append(&out, number(e.sets_won(e.right_team())));
+  return out;
+}
+
+std::vector<std::string> SpokenReply::match_time(const MatchEngine& e, uint64_t now_ms) {
+  const uint64_t elapsed = e.is_match_over() ? e.duration_ms()
+                           : now_ms > e.start_ms() ? now_ms - e.start_ms() : 0;
+  const long minutes = static_cast<long>(elapsed / 60000);
+  std::vector<std::string> out = number(minutes);
+  out.push_back(minutes == 1 ? "minute" : "minutes");
+  return out;
+}
+
 std::vector<std::string> SpokenReply::vocabulary(long max_number) {
   std::set<std::string> ids{"all",       "ace",        "set_point",  "match_point", "switch_sides",
                             "timeout",   "set_over",   "match_over", "undo",        "sides_switched",
                             "new_match", "say_confirm", "cancelled", "say_again",   "not_possible",
-                            "inside_box", "degrees",   "percent",    "no_sensor"};
+                            "inside_box", "degrees",   "percent",    "no_sensor",
+                            // settings, timeouts, queries (CommandRouter::reply)
+                            "playing_to", "switch_every", "points",  "no_switches", "best_of",
+                            "one_set",   "on",         "serves",     "player",      "left",
+                            "right",     "sets",       "minute",     "minutes",     "team_timeout",
+                            "seconds",   "no_timeouts", "play_on",   "time_up",     "whistle",
+                            "address_shown", "quiet_mode", "talk_more", "trash_talk_on"};
   for (long n = -max_number; n <= max_number; ++n)
     for (const std::string& id : number(n)) ids.insert(id);
   return {ids.begin(), ids.end()};
@@ -251,7 +319,13 @@ CommandRouter::Result CommandRouter::handle(const std::string& id, double confid
     }
     const LocalCommand* target = set_.find(pending_);
     pending_.clear();
-    return target ? run(*target, exec) : r;
+    return target ? run(*target, now_ms, exec) : r;
+  }
+  if (c->control == "repeat") {
+    pending_.clear();
+    r.kind = Result::Kind::Executed;
+    r.clips = last_clips_.empty() ? SpokenReply::score(engine_) : last_clips_;
+    return r;
   }
   if (c->control == "cancel") {
     pending_.clear();
@@ -267,52 +341,118 @@ CommandRouter::Result CommandRouter::handle(const std::string& id, double confid
     r.clips = {"say_confirm"};
     return r;
   }
-  return run(*c, exec);
+  return run(*c, now_ms, exec);
 }
 
-CommandRouter::Result CommandRouter::run(const LocalCommand& c, const Exec& exec) {
+CommandRouter::Result CommandRouter::run(const LocalCommand& c, uint64_t now_ms, const Exec& exec) {
   Result r;
   r.command = c.id;
   r.tool = c.tool;
 
-  // Sides are where the teams are on the board now (after any swap).
-  r.args_json = c.args_json;
-  const std::string left = std::string("\"team\":\"") + beachref::to_string(engine_.left_team()) + "\"";
-  const std::string right = std::string("\"team\":\"") + beachref::to_string(other(engine_.left_team())) + "\"";
-  for (const auto& [from, to] : {std::pair<std::string, std::string>{"\"team\":\"left\"", left},
-                                 std::pair<std::string, std::string>{"\"team\":\"right\"", right}}) {
-    const std::size_t at = r.args_json.find(from);
-    if (at != std::string::npos) r.args_json.replace(at, from.size(), to);
+  // Sides are where the teams are on the board now (after any swap): every
+  // "left" / "right" value becomes the team there.
+  JsonValue args;
+  std::string why;
+  if (json::parse_json(c.args_json, &args, &why) && args.is(JsonValue::Type::Object)) {
+    for (JsonValue& v : args.items)
+      if (v.is(JsonValue::Type::String) && is_side(v.text))
+        v.text = beachref::to_string(v.text == "left" ? engine_.left_team() : engine_.right_team());
+    r.args_json = object_text(args);
+  } else {
+    r.args_json = c.args_json;
   }
 
   const ToolResult t = exec(c.tool, r.args_json);
   r.tool_json = t.json;
   if (!t.ok) {
     r.kind = Result::Kind::Failed;
-    r.clips = {"not_possible"};
+    r.clips = {t.json.find("no timeouts left") != std::string::npos ? "no_timeouts" : "not_possible"};
     return r;
   }
   r.kind = Result::Kind::Executed;
-  if (c.tool == "add_point") {
-    if (engine_.milestones().ace) r.clips.push_back("ace");
-    const auto s = SpokenReply::score(engine_);
-    r.clips.insert(r.clips.end(), s.begin(), s.end());
-  } else if (c.tool == "undo_last_point") {
-    r.clips.push_back("undo");
-    const auto s = SpokenReply::score(engine_);
-    r.clips.insert(r.clips.end(), s.begin(), s.end());
-  } else if (c.tool == "reset_match" || c.tool == "start_match") {
-    r.clips.push_back("new_match");
-    const auto s = SpokenReply::score(engine_);
-    r.clips.insert(r.clips.end(), s.begin(), s.end());
-  } else if (c.tool == "swap_sides" || c.tool == "set_sides") {
-    r.clips = {"sides_switched"};
-  } else if (c.tool == "show_climate") {
-    r.clips = SpokenReply::climate(dispatcher_.climate());
-  } else {
-    r.clips = SpokenReply::score(engine_);  // query_status and anything else
-  }
+  r.clips = reply(c, now_ms);
+  last_clips_ = r.clips;
   return r;
+}
+
+std::vector<std::string> CommandRouter::reply(const LocalCommand& c, uint64_t now_ms) const {
+  std::vector<std::string> out;
+  if (c.tool == "change_settings") {
+    long n = 0;
+    if (arg_int(c.args_json, "win_points", &n)) {
+      out.push_back("playing_to");
+      append(&out, SpokenReply::number(n));
+    }
+    if (arg_int(c.args_json, "side_switch_interval", &n)) {
+      if (n > 0) {
+        out.push_back("switch_every");
+        append(&out, SpokenReply::number(n));
+        out.push_back("points");
+      } else {
+        out.push_back("no_switches");
+      }
+    }
+    if (arg_int(c.args_json, "best_of_sets", &n)) {
+      if (n > 1) {
+        out.push_back("best_of");
+        append(&out, SpokenReply::number(n));
+      } else {
+        out.push_back("one_set");
+      }
+    }
+    if (arg_int(c.args_json, "players_per_team", &n)) {
+      append(&out, SpokenReply::number(n));
+      out.push_back("on");
+      append(&out, SpokenReply::number(n));
+    }
+    const std::string first = side_word(c.args_json, "first_server_team");
+    if (!first.empty()) {
+      out.push_back(first);
+      out.push_back("serves");
+    }
+    return out;
+  }
+  if (c.tool == "start_timeout") {
+    out.push_back("team_timeout");
+    const std::string side = side_word(c.args_json, "team");
+    if (!side.empty()) out.push_back(side);
+    long seconds = ToolDispatcher::kTimeoutSeconds;
+    arg_int(c.args_json, "seconds", &seconds);
+    append(&out, SpokenReply::number(seconds));
+    out.push_back("seconds");
+    return out;
+  }
+  if (c.tool == "end_timeout") return {"play_on"};
+  if (c.tool == "show_address") return {"address_shown"};
+  if (c.tool == "set_commentary") {
+    const std::string level = c.args_json.find("silent") != std::string::npos      ? "quiet_mode"
+                              : c.args_json.find("trash_talk") != std::string::npos ? "trash_talk_on"
+                                                                                    : "talk_more";
+    return {level};
+  }
+  if (c.tool == "query_status") {
+    if (c.say == "server") return SpokenReply::server(engine_);
+    if (c.say == "sets") return SpokenReply::sets(engine_);
+    if (c.say == "time") return SpokenReply::match_time(engine_, now_ms);
+    return SpokenReply::score(engine_);
+  }
+  if (c.tool == "add_point") {
+    if (engine_.milestones().ace) out.push_back("ace");
+    append(&out, SpokenReply::score(engine_));
+  } else if (c.tool == "undo_last_point") {
+    out.push_back("undo");
+    append(&out, SpokenReply::score(engine_));
+  } else if (c.tool == "reset_match" || c.tool == "start_match") {
+    out.push_back("new_match");
+    append(&out, SpokenReply::score(engine_));
+  } else if (c.tool == "swap_sides" || c.tool == "set_sides") {
+    out = {"sides_switched"};
+  } else if (c.tool == "show_climate") {
+    out = SpokenReply::climate(dispatcher_.climate());
+  } else {
+    out = SpokenReply::score(engine_);
+  }
+  return out;
 }
 
 }  // namespace beachref::voice

@@ -31,6 +31,54 @@
       "parameters": {"type": "object", "properties": {}, "required": []}
     },
     {
+      "name": "change_settings",
+      "description": "Change settings of the match in progress without restarting it, e.g. 'play to 15', 'switch every 5', 'best of three', '3 on 3', 'right serves first'. Before the first point anything can change; later only points to win, side switches and (until a set is finished) best of. Fails if the current set would already be over with the new target.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "win_points": {"type": "integer", "minimum": 1, "maximum": 255, "description": "Points to win a set."},
+          "side_switch_interval": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Switch sides every N points of the set total; 0 = no side switches."},
+          "best_of_sets": {"type": "integer", "enum": [1, 3, 5], "description": "Number of sets, best of (only until a set is finished)."},
+          "players_per_team": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Players per team, e.g. 2 for 2v2 (only before the first point)."},
+          "first_server_team": {"type": "string", "enum": ["A", "B"], "description": "Team serving first in this set (only before its first point)."}
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "start_timeout",
+      "description": "Start a team timeout: the board counts down (30 s by default) and whistles at the end. With a team it counts against that team's timeouts (1 per set); fails when none are left. Without a team it is just a countdown.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "team": {"type": "string", "enum": ["A", "B"], "description": "Team that called the timeout (optional)."},
+          "seconds": {"type": "integer", "minimum": 10, "maximum": 120, "description": "Length in seconds (default 30)."}
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "end_timeout",
+      "description": "End the running timeout countdown early (play resumes). The timeout still counts. A new point also ends it.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "show_address",
+      "description": "Show the board's network address (IP and beachref.local) on the panel for a few seconds, so someone can open the admin page.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "set_commentary",
+      "description": "Change how much the referee talks: silent (only key moments), helpful (score after every point) or trash_talk (more jokes and playful roasts).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "level": {"type": "string", "enum": ["silent", "helpful", "trash_talk"], "description": "Commentary level."}
+        },
+        "required": ["level"]
+      }
+    },
+    {
       "name": "add_point",
       "description": "Award one point to a team after a rally.",
       "parameters": {

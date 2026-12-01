@@ -27,6 +27,7 @@ add_executable(match_engine_tests
   match_engine/test_point_cap.cpp
   match_engine/test_player_registry.cpp
   match_engine/test_json_reader.cpp
+  match_engine/test_settings_timeouts.cpp
 )
 target_link_libraries(match_engine_tests PRIVATE beachref::match_engine GTest::gtest_main)
 target_include_directories(match_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

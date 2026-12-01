@@ -254,3 +254,60 @@ TEST(ClimateBanner, ReplacesARunningMessageAndViceVersa) {
   d.show_message("BYE", 5, 300);
   EXPECT_EQ(d.current(400)->kind, BannerKind::Message);
 }
+
+// ---- Team timeout countdown ----------------------------------------------------------
+
+TEST(Timeout, CountdownCoversBannersThenTimeAndCounter) {
+  Rig r;
+  r.points(Team::A, 7);  // SWITCH banner queued
+  r.director.start_timeout(true, Team::B, 30, r.now);
+  ASSERT_NE(r.at(0), nullptr);
+  EXPECT_EQ(r.at(0)->kind, BannerKind::Countdown);
+  EXPECT_EQ(r.director.timeout_seconds_left(r.now), 30u);
+  EXPECT_EQ(r.director.timeout_seconds_left(r.now + 29001), 1u);
+  EXPECT_EQ(r.director.timeouts_over(), 0u);
+
+  r.now += 30000;  // ran out
+  r.sync();
+  EXPECT_EQ(r.director.timeouts_over(), 1u);
+  EXPECT_FALSE(r.director.timeout_running(r.now));
+  ASSERT_NE(r.at(0), nullptr);
+  EXPECT_EQ(r.at(0)->kind, BannerKind::TimeUp);
+  EXPECT_EQ(r.at(BannerDirector::kTimeUpMs), nullptr);  // back to the scoreboard
+  r.sync();
+  EXPECT_EQ(r.director.timeouts_over(), 1u);  // counted once
+}
+
+TEST(Timeout, PointOrEndStopsItWithoutWhistle) {
+  Rig r;
+  r.director.start_timeout(false, Team::A, 30, r.now);
+  r.now += 5000;
+  r.point(Team::A);
+  EXPECT_FALSE(r.director.timeout_running(r.now));
+  r.director.start_timeout(true, Team::A, 30, r.now);
+  r.director.end_timeout();
+  r.now += 40000;
+  r.sync();
+  EXPECT_EQ(r.director.timeouts_over(), 0u);
+  EXPECT_EQ(r.at(0), nullptr);
+}
+
+TEST(Timeout, CountdownScreenShowsSecondsInTeamColourAndScore) {
+  using beachref::display::test::count_color;
+  using beachref::display::test::kColorA;
+  using beachref::display::test::kColorB;
+  using beachref::display::test::Rect;
+  Rig r;
+  r.points(Team::A, 3);
+  r.director.start_timeout(true, Team::B, 30, r.now);
+  MemoryCanvas c;
+  const DisplayModel m = make_display_model(r.engine);
+  render_frame(c, m, r.director, r.now + 5500);  // 25 s left
+  EXPECT_GT(count_color(c, kColorB, Rect{19, 2, 26, 24}), 40);  // big "25"
+  EXPECT_GT(count_color(c, colors::kClock, Rect{0, 27, 64, 5}), 5);  // "3-0"
+  EXPECT_EQ(count_color(c, kColorA, Rect{0, 0, 64, 32}), 0);
+  // Without a team: neutral colour.
+  r.director.start_timeout(false, Team::A, 30, r.now);
+  render_frame(c, m, r.director, r.now);
+  EXPECT_GT(count_color(c, colors::kNeutral, Rect{19, 2, 26, 24}), 40);
+}
