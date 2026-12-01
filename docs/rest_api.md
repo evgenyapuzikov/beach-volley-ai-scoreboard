@@ -23,7 +23,7 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 | `GET /status`, `GET /options`, `GET /auth`, `/auth/login`, `/auth/logout` | `GET/PUT /settings` |
 | everything under `/match` | `GET/PUT /llm` |
 | `GET /history`, `GET /players`, `POST /players` | `/wifi…` |
-| `GET/POST /garmin-score`, `POST /watch` (token if set) | `GET/PUT /garmin`, `GET/PUT /watch` |
+| `POST /watch` (token if set) | `GET/PUT /watch` |
 | `GET /events` | `DELETE /history`, `PUT/DELETE /players/{id}` |
 
 - **No default PIN** (CLAUDE.md invariant #3). Until one is set, protected
@@ -127,21 +127,15 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
   8–63 chars; priority 0–9; replaces a network with the same SSID.
 - `DELETE /wifi/networks/{ssid}`.
 
-## Garmin
-
-`GET/PUT /garmin` (PIN) is the field mapping
-`{team_field, home_field, away_field, home_team}`. The webhook itself is
-`/garmin-score` (open): see [garmin_payload.md](garmin_payload.md).
-
 ## Watch
 
-`POST /watch` (top level, like `/garmin-score`) is the watch protocol: intents
+`POST /watch` (top level, outside `/api/v1`) is the watch protocol: intents
 in (`point`, `undo`, `timeout`, `end_timeout`, `timer`, `stop_timer`, `new_match`, `settings`, `sync`, with a per-watch
 `seq` so retries are not applied twice), compact board state out. See
 [watch_protocol.md](watch_protocol.md).
 
 `GET /api/v1/watch` (PIN) → `{token_set, protocol}`. `PUT /api/v1/watch
-{"token": "..."}` (PIN) sets the webhook token (≤ 64 printable ASCII
+{"token": "..."}` (PIN) sets the watch token (≤ 64 printable ASCII
 characters, no spaces; `""` removes it; write-only, kept as a secret). With a
-token, `/watch` and `/garmin-score` need it as header `X-BeachRef-Token` or
+token, `/watch` needs it as header `X-BeachRef-Token` or
 query `?token=`.

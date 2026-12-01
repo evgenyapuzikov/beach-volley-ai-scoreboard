@@ -18,7 +18,7 @@ http://{$SITE_HOST} {
 
 	# Watch endpoints: open, like on the board (they only change the score; set a
 	# watch token on the admin page to protect them).
-	@watch path /garmin-score /watch
+	@watch path /watch
 	handle @watch {
 		reverse_proxy app:8064
 	}

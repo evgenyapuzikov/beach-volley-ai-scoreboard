@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // MatchEngine — the deterministic single source of truth for a beach
-// volleyball match. Voice/LLM, Garmin webhook, web admin and display all go
+// volleyball match. Voice/LLM, the watch app, web admin and display all go
 // through this class; none of them keep their own copy of the score.
 //
 // Determinism: the engine never reads a clock. Callers pass a monotonic

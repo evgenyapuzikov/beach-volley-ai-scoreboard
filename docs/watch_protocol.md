@@ -86,10 +86,10 @@ first server only before the first point (else `"ok": false` with the reason).
 
 ## Token
 
-The endpoint is open, like `/garmin-score`, because a watch cannot log in.
+The endpoint is open because a watch cannot log in.
 On a public URL (cloud demo, future relay) set a **token** on the admin page
 (`PUT /api/v1/watch {"token": "..."}`, PIN; write-only, kept as a secret).
-Then `/watch` **and** `/garmin-score` need it, as header
+Then `/watch` needs it, as header
 `X-BeachRef-Token: <token>` or query `?token=<token>` (for apps that can only
 set a URL). `"token": ""` removes it. On the board the token is kept in its
 secret storage; the simulator / cloud demo keeps secrets in memory only, so
