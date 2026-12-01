@@ -81,6 +81,9 @@ Simulator tips:
   a new default in `properties.xml` does not replace a stored value. Edit it in
   the simulator (File → Edit Application Settings) or delete those files.
 
+Store listing text, privacy statement, icon and screenshots:
+[`store/`](store/LISTING.md).
+
 Install on the watch: copy `bin/beachref.prg` to `GARMIN/APPS/` over USB
 (no phone settings for sideloaded apps), or upload the `.iq` to the Connect IQ
 Store (a private beta first) to get the phone settings.
