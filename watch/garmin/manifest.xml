@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- BeachRef watch app (docs/watch_protocol.md). Instinct 2 first; add products as tested. -->
+<iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
+  <iq:application id="6a6bb54d-f124-4f4a-949c-75c306f73723" type="watch-app" name="@Strings.AppName"
+                  entry="BeachRefApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.2.0">
+    <iq:products>
+      <iq:product id="instinct2"/>
+    </iq:products>
+    <iq:permissions>
+      <iq:uses-permission id="Communications"/>
+    </iq:permissions>
+    <iq:languages>
+      <iq:language>eng</iq:language>
+    </iq:languages>
+    <iq:barrels/>
+  </iq:application>
+</iq:manifest>

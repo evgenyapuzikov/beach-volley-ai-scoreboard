@@ -186,6 +186,11 @@ class AdminCore {
   /// Saved Wi-Fi networks, highest priority first (passwords are secrets).
   const std::vector<SavedNetwork>& saved_networks() const { return networks_; }
   void set_options(Options options) { options_ = std::move(options); }
+  /// Sets the watch / webhook token (as PUT /api/v1/watch does), e.g. from the
+  /// cloud demo's environment at every start. "" removes it. False (and no
+  /// change) if it is longer than 64 characters or not printable ASCII
+  /// without spaces.
+  bool set_watch_token(const std::string& token);
 
  private:
   // state persistence

@@ -153,7 +153,7 @@ class AdminBridge:
     """Serves the admin SPA and the status event stream; every other admin
     request goes to admin_core inside beachref_sim (the "http" command)."""
 
-    def __init__(self, sim: Sim, pin: str | None = None):
+    def __init__(self, sim: Sim, pin: str | None = None, watch_token: str | None = None):
         self.sim = sim
         # Local voice commands (prompts/commands.json): the C++ router in beachref_sim.
         commands = ROOT.parent / "prompts" / "commands.json"
@@ -162,7 +162,12 @@ class AdminBridge:
             if not r.get("ok"):
                 raise SystemExit(f"prompts/commands.json: {r.get('error')}")
         names = sorted(p.stem for p in PERSONAS_DIR.glob("*.json")) if PERSONAS_DIR.is_dir() else []
-        sim.call({"cmd": "admin_config", "personas": names or ["classic"]})
+        config = {"cmd": "admin_config", "personas": names or ["classic"]}
+        if watch_token:  # memory-only secret in the simulator: set at every start
+            config["watch_token"] = watch_token
+        r = sim.call(config)
+        if not r.get("ok"):
+            raise SystemExit(f"--watch-token: {r.get('error')}")
         if pin and not self._call("GET", "/api/v1/auth")[2].get("pin_set"):
             status, _, body = self._call("PUT", "/api/v1/auth/pin", {"pin": pin})
             if status != 200:
@@ -392,11 +397,12 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
 
 def serve(sim_exe: str | list[str], host: str, port: int, state_path: str | None = None,
           pin: str | None = None, voice_factory=None,
-          log=lambda line: print(line, flush=True)) -> tuple[ThreadingHTTPServer, Sim]:
+          log=lambda line: print(line, flush=True),
+          watch_token: str | None = None) -> tuple[ThreadingHTTPServer, Sim]:
     """voice_factory(sim) -> web_voice.VoiceService turns on /api/voice.
     log(line) receives one line per /garmin-score request."""
     sim = Sim(sim_exe, ["--state", sim_path(state_path, sim_exe)] if state_path else None)
-    admin = AdminBridge(sim, pin)
+    admin = AdminBridge(sim, pin, watch_token)
     voice = voice_factory(sim) if voice_factory else None
     httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin, voice, log))
     httpd.daemon_threads = True
@@ -413,6 +419,8 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8064)
     ap.add_argument("--state", default=str(ROOT / ".sim_state.json"),
                     help="admin settings/history/players file (git-ignored; never holds secrets)")
+    ap.add_argument("--watch-token", default=os.environ.get("BEACHREF_WATCH_TOKEN") or None,
+                    help="token /watch and /garmin-score require ($BEACHREF_WATCH_TOKEN)")
     ap.add_argument("--pin", default=os.environ.get("BEACHREF_ADMIN_PIN") or None,
                     help="set this admin PIN at startup if none is set yet ($BEACHREF_ADMIN_PIN)")
     v = ap.add_argument_group("voice control on the page (needs: pip install -r simulator/voice/requirements.txt)")
@@ -448,7 +456,8 @@ def main() -> None:
             max_seconds=args.max_seconds, api_key=key)
 
     sim = shlex.split(args.sim_cmd, posix=os.name != "nt") if args.sim_cmd else find_sim(args.sim)
-    httpd, sim = serve(sim, args.host, args.port, args.state, args.pin, voice_factory)
+    httpd, sim = serve(sim, args.host, args.port, args.state, args.pin, voice_factory,
+                       watch_token=args.watch_token)
     port = httpd.server_address[1]
     print(f"BeachRef simulator on http://127.0.0.1:{port}/  - admin UI http://127.0.0.1:{port}/admin/")
     if args.host == "0.0.0.0":

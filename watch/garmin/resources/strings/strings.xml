@@ -1,0 +1,10 @@
+<strings>
+  <string id="AppName">BeachRef</string>
+  <string id="UrlTitle">Scoreboard URL (…/watch)</string>
+  <string id="TokenTitle">Watch token</string>
+  <string id="TeamTitle">My team</string>
+  <string id="TeamA">Team A (first team)</string>
+  <string id="TeamB">Team B (second team)</string>
+  <string id="VibrateTitle">Vibrate on point</string>
+  <string id="ErrorSoundTitle">Sound on errors</string>
+</strings>

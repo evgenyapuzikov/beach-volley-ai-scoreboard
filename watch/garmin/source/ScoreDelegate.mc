@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+//
+// Buttons (Instinct 2, no touch):
+//   UP    +1 them        DOWN  +1 us
+//   START sync           BACK  undo (asks first)
+//   hold UP: menu (timeouts, new match, my team, exit)
+
+import Toybox.Graphics;
+import Toybox.Lang;
+import Toybox.System;
+import Toybox.WatchUi;
+
+class ScoreDelegate extends WatchUi.BehaviorDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        BehaviorDelegate.initialize();
+        _client = client;
+    }
+
+    function onPreviousPage() as Boolean {  // UP: them
+        _client.point(other(_client.myTeam()));
+        return true;
+    }
+
+    function onNextPage() as Boolean {  // DOWN: us
+        _client.point(_client.myTeam());
+        return true;
+    }
+
+    function onSelect() as Boolean {  // START
+        _client.sync();
+        return true;
+    }
+
+    function onBack() as Boolean {  // BACK: undo, not exit (exit is in the menu)
+        WatchUi.pushView(new WatchUi.Confirmation("Undo?"), new UndoConfirmDelegate(_client),
+                         WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+
+    function onMenu() as Boolean {  // hold UP
+        var menu = new WatchUi.Menu2({:title => "BeachRef"});
+        menu.addItem(new WatchUi.MenuItem("Timeout us", null, :timeoutUs, null));
+        menu.addItem(new WatchUi.MenuItem("Timeout them", null, :timeoutThem, null));
+        menu.addItem(new WatchUi.MenuItem("End timeout", null, :endTimeout, null));
+        menu.addItem(new WatchUi.MenuItem("New match", "same teams, 0-0", :newMatch, null));
+        menu.addItem(new WatchUi.MenuItem("My team", teamLabel(), :myTeam, null));
+        menu.addItem(new WatchUi.MenuItem("Exit", null, :exit, null));
+        WatchUi.pushView(menu, new MainMenuDelegate(_client), WatchUi.SLIDE_UP);
+        return true;
+    }
+
+    private function teamLabel() as String {
+        return teamName(_client, _client.myTeam());
+    }
+}
+
+function other(team as String) as String {
+    return team.equals("A") ? "B" : "A";
+}
+
+//! The board's name for team "A" / "B", or "Team A" / "Team B" before the first reply.
+function teamName(client as BoardClient, team as String) as String {
+    var s = client.state;
+    var n = s != null ? s[team.equals("A") ? "na" : "nb"] : null;
+    return n instanceof String ? n : "Team " + team;
+}
+
+class UndoConfirmDelegate extends WatchUi.ConfirmationDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        ConfirmationDelegate.initialize();
+        _client = client;
+    }
+
+    function onResponse(response as WatchUi.Confirm) as Boolean {
+        if (response == WatchUi.CONFIRM_YES) {
+            _client.undo();
+        }
+        return true;
+    }
+}
+
+//! "New match?" drawn below the round subscreen (the system Confirmation puts
+//! its text under the circle on the Instinct 2).
+class NewMatchView extends WatchUi.View {
+    function initialize() {
+        View.initialize();
+    }
+
+    function onUpdate(dc as Graphics.Dc) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();
+        var x = dc.getWidth() / 2;
+        var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+        dc.drawText(x, 84, Graphics.FONT_SMALL, "NEW MATCH?", c);
+        dc.drawText(x, 110, Graphics.FONT_XTINY, "same teams, 0-0", c);
+        dc.drawText(x, 140, Graphics.FONT_XTINY, "START: yes", c);
+        dc.drawText(x, 160, Graphics.FONT_XTINY, "BACK: no", c);
+    }
+}
+
+class NewMatchDelegate extends WatchUi.BehaviorDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        BehaviorDelegate.initialize();
+        _client = client;
+    }
+
+    function onSelect() as Boolean {
+        _client.newMatch();
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+
+    function onBack() as Boolean {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+}
+
+class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        Menu2InputDelegate.initialize();
+        _client = client;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var id = item.getId();
+        var us = _client.myTeam();
+        if (id == :timeoutUs) {
+            _client.timeout(us);
+        } else if (id == :timeoutThem) {
+            _client.timeout(other(us));
+        } else if (id == :endTimeout) {
+            _client.endTimeout();
+        } else if (id == :newMatch) {
+            // Replace the menu by the question, so "no" goes back to the score.
+            WatchUi.switchToView(new NewMatchView(), new NewMatchDelegate(_client), WatchUi.SLIDE_IMMEDIATE);
+            return;
+        } else if (id == :myTeam) {
+            _client.setMyTeam(other(us));
+            item.setSubLabel(teamName(_client, other(us)));
+            WatchUi.requestUpdate();
+            return;  // stay in the menu to see the change
+        } else if (id == :exit) {
+            System.exit();
+        }
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+}

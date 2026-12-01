@@ -134,7 +134,7 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
 ## Watch
 
 `POST /watch` (top level, like `/garmin-score`) is the watch protocol: intents
-in (`point`, `undo`, `timeout`, `end_timeout`, `sync`, with a per-watch
+in (`point`, `undo`, `timeout`, `end_timeout`, `new_match`, `sync`, with a per-watch
 `seq` so retries are not applied twice), compact board state out. See
 [watch_protocol.md](watch_protocol.md).
 
