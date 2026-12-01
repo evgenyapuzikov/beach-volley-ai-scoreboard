@@ -110,12 +110,7 @@ class NewMatchView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        var x = dc.getWidth() / 2;
-        var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-        dc.drawText(x, 84, Graphics.FONT_SMALL, "NEW MATCH?", c);
-        dc.drawText(x, 110, Graphics.FONT_XTINY, "same teams, 0-0", c);
-        dc.drawText(x, 140, Graphics.FONT_XTINY, "START: yes", c);
-        dc.drawText(x, 160, Graphics.FONT_XTINY, "BACK: no", c);
+        drawQuestion(dc, "NEW MATCH?", "same teams, 0-0");
     }
 }
 
@@ -148,12 +143,7 @@ class DiscardView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        var x = dc.getWidth() / 2;
-        var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-        dc.drawText(x, 84, Graphics.FONT_SMALL, "DISCARD?", c);
-        dc.drawText(x, 110, Graphics.FONT_XTINY, "activity is lost", c);
-        dc.drawText(x, 140, Graphics.FONT_XTINY, "START: yes", c);
-        dc.drawText(x, 160, Graphics.FONT_XTINY, "BACK: no", c);
+        drawQuestion(dc, "DISCARD?", "activity is lost");
     }
 }
 
@@ -254,4 +244,16 @@ class BreakChoiceDelegate extends WatchUi.Menu2InputDelegate {
         _client.startBreak(item.getId() as Number);
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
     }
+}
+
+//! A yes/no question below the subscreen (positions designed on 176x176,
+//! scaled to the screen).
+function drawQuestion(dc as Graphics.Dc, title as String, line as String) as Void {
+    var x = dc.getWidth() / 2;
+    var h = dc.getHeight();
+    var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+    dc.drawText(x, h * 84 / 176, Graphics.FONT_SMALL, title, c);
+    dc.drawText(x, h * 110 / 176, Graphics.FONT_XTINY, line, c);
+    dc.drawText(x, h * 140 / 176, Graphics.FONT_XTINY, "START: yes", c);
+    dc.drawText(x, h * 158 / 176, Graphics.FONT_XTINY, "BACK: no", c);
 }

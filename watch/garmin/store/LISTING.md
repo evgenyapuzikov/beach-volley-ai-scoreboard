@@ -2,14 +2,15 @@
 
 Files next to this one: `icon_512.png`, `screenshot_main.png`,
 `screenshot_matchpoint.png`, `screenshot_timeout.png`,
-`screenshot_newmatch.png`. Package: `../bin/beachref.iq` (built with
+`screenshot_newmatch.png`, hero image `hero_1440x720.png` (1440×720, made
+by a Pillow script from the icon and a screenshot). Package: `../bin/beachref.iq` (built with
 `monkeyc -e`, see `../README.md`; not in git).
 
 **App name:** BeachRef
 
 **App type:** Watch App · **Category:** Sports (or the closest category the form offers)
 
-**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition
+**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition; Instinct 3 (Solar 45 mm, AMOLED 45 / 50 mm); fēnix 6 / 6S / 6 Pro / 6S Pro / 6X Pro; fēnix 7 / 7S / 7X / Pro (the store reads the list from the .iq)
 
 **Short description:**
 Beach volleyball scoring from your wrist: with a BeachRef scoreboard or on its own, recorded with heart rate.
@@ -37,7 +38,7 @@ With a BeachRef scoreboard: it must be reachable over HTTPS, and the Garmin
 Connect app runs on your phone. Set the scoreboard address, its token and your
 team in the app settings (Connect IQ app → BeachRef → Settings).
 
-**What's new (first version):** first release for Instinct 2.
+**What's new:** Instinct 3 and fēnix 6 / 7 support (colour layout for round screens); break timer (menu, BREAK m:ss, buzz at the end).
 
 **Privacy policy URL:**
 https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/blob/main/watch/garmin/store/PRIVACY.md

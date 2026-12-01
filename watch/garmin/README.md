@@ -1,8 +1,19 @@
 # BeachRef for Garmin watches
 
 Score the BeachRef board from the wrist, and record the match as a Garmin
-activity. A Connect IQ **watch app**, first for the **Instinct 2** (176×176
-black/white, no touch, round subscreen top right).
+activity. A Connect IQ **watch app** for button watches:
+
+- **Instinct 2, Instinct 3 Solar** (176×176 black/white, round subscreen top
+  right): the original layout, designed on 176×176.
+- **Instinct 3 AMOLED, fēnix 6 / 7** (all sizes, Pro, no-Wi-Fi): round colour
+  screens without a subscreen. Same information, centred; "SERVE #2" in green
+  under the serving team's score, alerts in yellow, errors in red.
+
+`ScoreView` picks the layout by `WatchUi.getSubscreen()` and computes every
+position from the screen size. The colour launcher icons for these models
+(40 / 60 px, from `store/icon_512.png`) are mapped in `monkey.jungle`. A new
+model: add it to `manifest.xml` (and its icon size to `monkey.jungle`), then
+check it in the simulator (layout, two-digit scores, memory).
 
 - **With a board** (URL set): a thin client of the
   [watch protocol](../../docs/watch_protocol.md). It sends intents and shows
@@ -118,7 +129,7 @@ does not yet (BLE comes in phase 4C).
 
 ## Build and run
 
-Needs the Connect IQ SDK (SDK Manager: SDK + Instinct 2 device files), Java,
+Needs the Connect IQ SDK (SDK Manager: SDK + the device files of the models in `manifest.xml`), Java,
 and a developer key (VS Code: "Monkey C: Generate a Developer Key"; keep it
 out of git and backed up: store updates are signed with it).
 

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
-// Score screen for a 176x176 black/white Instinct-style display with the
-// round subscreen at the top right:
+// Score screen. Two layouts, both computed from the screen size:
+//
+// Instinct style (a round subscreen at the top right: Instinct 2 / 3, also
+// the Instinct 3 AMOLED), designed on 176x176 and scaled:
 //
 //   SET 2  1-0     ( SERVE )     circle: who serves (US / THEM) and the
 //   ONLINE         (  US   )     player number, "WON"/"LOST" at the end
@@ -11,6 +13,18 @@
 //      SET PT US                 status: error > timeout > break > match > milestones
 //
 // Instinct 2 font heights (line boxes): XTINY 23, SMALL 24, NUMBER_THAI_HOT 56.
+//
+// Round (no subscreen: fenix 6 / 7):
+//
+//          SET 2  1-0
+//            14:05
+//       12    :    10
+//    SERVE #2              under the serving team's score
+//     -----------------
+//        SET PT US         alerts in yellow on colour screens
+//
+// Colour is used on screens wider than 176 px (all the black/white models
+// are 176 px or less).
 //
 // Everything comes from the board's state (BoardClient.state).
 
@@ -36,16 +50,24 @@ class ScoreView extends WatchUi.View {
         var s = _client.state;
         var us = _client.myTeam();
         var them = us.equals("A") ? "B" : "A";
+        var round = subscreen() == null;
 
-        drawCircle(dc, s, us);
-        drawHeader(dc, s, us, them);
+        if (round) {
+            drawRoundHeader(dc, s, us, them);
+        } else {
+            drawCircle(dc, s, us);
+            drawHeader(dc, s, us, them);
+        }
         if (s == null) {
-            drawCentered(dc, 100, Graphics.FONT_SMALL, _client.status == BoardClient.NO_URL ? "SET URL" : "CONNECTING");
-            drawCentered(dc, 128, Graphics.FONT_XTINY, _client.status == BoardClient.NO_URL ? "in Connect IQ app" : "");
+            drawCentered(dc, sy(dc, 100), Graphics.FONT_SMALL, _client.status == BoardClient.NO_URL ? "SET URL" : "CONNECTING");
+            drawCentered(dc, sy(dc, 128), Graphics.FONT_XTINY, _client.status == BoardClient.NO_URL ? "in Connect IQ app" : "");
             return;
         }
-        drawScores(dc, s, us, them);
-        drawStatus(dc, s, us);
+        drawScores(dc, s, us, them, round);
+        if (round) {
+            drawServeRound(dc, s, us);
+        }
+        drawStatus(dc, s, us, round);
     }
 
     // ---- Parts ---------------------------------------------------------------------
@@ -53,7 +75,7 @@ class ScoreView extends WatchUi.View {
     //! The round window: who serves next. Falls back to the top-right corner
     //! on devices without a subscreen.
     private function drawCircle(dc as Graphics.Dc, s as Dictionary?, us as String) as Void {
-        var box = WatchUi.getSubscreen();
+        var box = subscreen();
         var cx = dc.getWidth() - 32;
         var cy = 32;
         if (box != null) {
@@ -69,44 +91,86 @@ class ScoreView extends WatchUi.View {
             return;
         }
         var srv = s["srv"];
-        drawAt(dc, cx, cy - 18, Graphics.FONT_XTINY, "SERVE");
+        var step = sy(dc, 18);
+        drawAt(dc, cx, cy - step, Graphics.FONT_XTINY, "SERVE");
         drawAt(dc, cx, cy, Graphics.FONT_SMALL, (srv instanceof String && srv.equals(us)) ? "US" : "THEM");
         var p = s["p"];
         if (p instanceof Number && p > 0) {
-            drawAt(dc, cx, cy + 18, Graphics.FONT_XTINY, "#" + p.toString());
+            drawAt(dc, cx, cy + step, Graphics.FONT_XTINY, "#" + p.toString());
         }
+    }
+
+    //! Round screens: set and sets won, then the clock or the problem, centred.
+    private function drawRoundHeader(dc as Graphics.Dc, s as Dictionary?, us as String, them as String) as Void {
+        var h = dc.getHeight();
+        if (s != null) {
+            drawCentered(dc, h * 16 / 100, Graphics.FONT_XTINY, setLine(s, us, them));
+        }
+        drawCentered(dc, h * 26 / 100, Graphics.FONT_XTINY, isFine() ? clock() : statusText());
+    }
+
+    //! Round screens: "SERVE #2" under the serving team's score (WON / LOST at the end).
+    private function drawServeRound(dc as Graphics.Dc, s as Dictionary, us as String) as Void {
+        var w = dc.getWidth();
+        var y = dc.getHeight() * 71 / 100;
+        var win = s["win"];
+        if (win instanceof String) {
+            setColor(dc, win.equals(us) ? Graphics.COLOR_GREEN : Graphics.COLOR_RED);
+            drawCentered(dc, y, Graphics.FONT_SMALL, win.equals(us) ? "WON" : "LOST");
+            setColor(dc, Graphics.COLOR_WHITE);
+            return;
+        }
+        var srv = s["srv"];
+        var ours = srv instanceof String && srv.equals(us);
+        var p = s["p"];
+        var text = (p instanceof Number && p > 0) ? "SERVE #" + p.toString() : "SERVE";
+        setColor(dc, Graphics.COLOR_GREEN);
+        drawAt(dc, ours ? w * 27 / 100 : w * 73 / 100, y, Graphics.FONT_XTINY, text);
+        setColor(dc, Graphics.COLOR_WHITE);
     }
 
     //! Top left: set number, sets won (us first), connection state.
     private function drawHeader(dc as Graphics.Dc, s as Dictionary?, us as String, them as String) as Void {
-        var x = 60;  // centre of the area left of the circle
+        var x = sx(dc, 60);  // centre of the area left of the circle
         if (s != null) {
-            drawAt(dc, x, 18, Graphics.FONT_XTINY, "SET " + num(s, "set").toString() + "  " +
-                   num(s, "s" + us.toLower()).toString() + "-" + num(s, "s" + them.toLower()).toString());
+            drawAt(dc, x, sy(dc, 18), Graphics.FONT_XTINY, setLine(s, us, them));
         }
         // Second line: the time of day when all is well, otherwise the problem.
+        drawAt(dc, x, sy(dc, 42), Graphics.FONT_XTINY, isFine() ? clock() : statusText());
+    }
+
+    private function setLine(s as Dictionary, us as String, them as String) as String {
+        return "SET " + num(s, "set").toString() + "  " +
+               num(s, "s" + us.toLower()).toString() + "-" + num(s, "s" + them.toLower()).toString();
+    }
+
+    private function isFine() as Boolean {
         var st = _client.status;
-        var fine = st == BoardClient.ONLINE || st == BoardClient.LOCAL ||
-                   (st == BoardClient.SYNCING && _client.pending() == 0);
-        drawAt(dc, x, 42, Graphics.FONT_XTINY, fine ? clock() : statusText());
+        return st == BoardClient.ONLINE || st == BoardClient.LOCAL ||
+               (st == BoardClient.SYNCING && _client.pending() == 0);
     }
 
     //! Big scores, the wearer's team on the left.
-    private function drawScores(dc as Graphics.Dc, s as Dictionary, us as String, them as String) as Void {
+    private function drawScores(dc as Graphics.Dc, s as Dictionary, us as String, them as String,
+                                round as Boolean) as Void {
         var w = dc.getWidth();
-        var left = w / 4 + 2;
-        var right = w * 3 / 4 - 2;
-        var y = 102;  // below the circle (it ends at y 63)
+        var left = round ? w * 27 / 100 : w / 4 + 2;
+        var right = round ? w * 73 / 100 : w * 3 / 4 - 2;
+        var y = round ? dc.getHeight() * 52 / 100 : sy(dc, 102);  // below the circle (it ends at y 63 of 176)
         drawAt(dc, left, y, Graphics.FONT_NUMBER_THAI_HOT, num(s, us.toLower()).toString());
         drawAt(dc, w / 2, y, Graphics.FONT_MEDIUM, ":");
         drawAt(dc, right, y, Graphics.FONT_NUMBER_THAI_HOT, num(s, them.toLower()).toString());
     }
 
     //! Bottom line: the most important thing right now.
-    private function drawStatus(dc as Graphics.Dc, s as Dictionary, us as String) as Void {
+    private function drawStatus(dc as Graphics.Dc, s as Dictionary, us as String, round as Boolean) as Void {
         var w = dc.getWidth();
-        dc.drawLine(24, 145, w - 24, 145);
+        var h = dc.getHeight();
+        var lineY = round ? h * 79 / 100 : sy(dc, 145);
+        var margin = round ? w * 20 / 100 : sx(dc, 24);
+        dc.drawLine(margin, lineY, w - margin, lineY);
         var text = "";
+        var alert = true;  // yellow on colour screens, unless it is just HR / time
         var err = _client.error;
         var tl = _client.timeoutLeft();
         var bt = _client.breakLeft();
@@ -138,11 +202,36 @@ class ScoreView extends WatchUi.View {
                 parts.add(duration(el));
             }
             text = parts.size() == 2 ? parts[0] + "  " + parts[1] : (parts.size() == 1 ? parts[0] : "");
+            alert = false;
         }
-        drawCentered(dc, 159, Graphics.FONT_XTINY, text);
+        if (alert) {
+            setColor(dc, err != null ? Graphics.COLOR_RED : Graphics.COLOR_YELLOW);
+        }
+        drawCentered(dc, round ? h * 87 / 100 : sy(dc, 159), Graphics.FONT_XTINY, text);
+        setColor(dc, Graphics.COLOR_WHITE);
     }
 
     // ---- Helpers ------------------------------------------------------------------
+
+    //! The round window of Instinct models; null elsewhere (fenix has no
+    //! getSubscreen at all).
+    private function subscreen() as Graphics.BoundingBox? {
+        return (WatchUi has :getSubscreen) ? WatchUi.getSubscreen() : null;
+    }
+
+    //! Positions of the Instinct layout, designed on 176x176, for this screen.
+    private function sx(dc as Graphics.Dc, v as Number) as Number {
+        return v * dc.getWidth() / 176;
+    }
+
+    private function sy(dc as Graphics.Dc, v as Number) as Number {
+        return v * dc.getHeight() / 176;
+    }
+
+    //! Colour on colour screens; white on the black/white ones.
+    private function setColor(dc as Graphics.Dc, color as Graphics.ColorType) as Void {
+        dc.setColor(dc.getWidth() > 176 ? color : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+    }
 
     private function statusText() as String {
         var n = _client.pending();

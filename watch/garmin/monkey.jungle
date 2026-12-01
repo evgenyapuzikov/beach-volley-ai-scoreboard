@@ -1,1 +1,18 @@
 project.manifest = manifest.xml
+
+# Colour launcher icons (the base one is the 62 px black/white Instinct icon).
+fenix6.resourcePath = $(fenix6.resourcePath);resources-icon40
+fenix6s.resourcePath = $(fenix6s.resourcePath);resources-icon40
+fenix6pro.resourcePath = $(fenix6pro.resourcePath);resources-icon40
+fenix6spro.resourcePath = $(fenix6spro.resourcePath);resources-icon40
+fenix6xpro.resourcePath = $(fenix6xpro.resourcePath);resources-icon40
+fenix7.resourcePath = $(fenix7.resourcePath);resources-icon40
+fenix7s.resourcePath = $(fenix7s.resourcePath);resources-icon40
+fenix7x.resourcePath = $(fenix7x.resourcePath);resources-icon40
+fenix7pro.resourcePath = $(fenix7pro.resourcePath);resources-icon40
+fenix7spro.resourcePath = $(fenix7spro.resourcePath);resources-icon40
+fenix7xpro.resourcePath = $(fenix7xpro.resourcePath);resources-icon40
+fenix7pronowifi.resourcePath = $(fenix7pronowifi.resourcePath);resources-icon40
+fenix7xpronowifi.resourcePath = $(fenix7xpronowifi.resourcePath);resources-icon40
+instinct3amoled45mm.resourcePath = $(instinct3amoled45mm.resourcePath);resources-icon60
+instinct3amoled50mm.resourcePath = $(instinct3amoled50mm.resourcePath);resources-icon60
