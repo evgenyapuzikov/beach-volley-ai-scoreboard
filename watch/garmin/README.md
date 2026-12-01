@@ -7,7 +7,7 @@ black/white, no touch, round subscreen top right).
 - **With a board** (URL set): a thin client of the
   [watch protocol](../../docs/watch_protocol.md). It sends intents and shows
   the board's state from every reply; it never runs the scoring rules itself.
-- **Without a board** (no URL): standalone scoring on the watch
+- **Without a board** (no URL, or **Mode: Watch only**): standalone scoring on the watch
   (`source/LocalBoard.mc`): points to win and win by two, best of 1 or 3
   (third set to 15), side switches every 7 (5 in a set to 15), side-outs and
   the serving order, one timeout per team and set, undo. It produces the same
@@ -41,7 +41,12 @@ stops at the match end), the watch's own in standalone mode.
 | DOWN | +1 us |
 | START | sync now |
 | BACK | undo (asks "Undo?") |
-| hold UP (MENU) | timeout us / them, end timeout, new match (asks first; same teams and settings, 0-0), **match settings**, my team, pause / resume recording, save & exit, discard & exit (asks first) |
+| hold UP (MENU) | timeout us / them, end timeout, new match (asks first; same teams and settings, 0-0), **mode** (scoreboard / watch only), **match settings**, my team, pause / resume recording, save & exit, discard & exit (asks first) |
+
+**Mode** (menu, or "Use scoreboard" in the phone app): *Scoreboard* uses the
+board; *Watch only* scores on the watch and never contacts the board, while the
+URL and token stay saved. Switching back syncs with the board at once; the
+watch-only match is kept for next time.
 
 **Match settings** (menu): points to win (21 / 15 / 11 / 25), sets (one / best
 of 3), switch sides (standard 7 / 5, every 3 to 10, never), players per team
@@ -66,6 +71,7 @@ board's state at once. A running timeout is counted down between syncs.
 | Setting | Example |
 |---|---|
 | Scoreboard URL | `https://<host>:8080/watch` (cloud demo) or the board's address |
+| Use scoreboard | on (default); off = **watch only**: the board is never contacted, even with a URL saved |
 | Watch token | the token set on the board's admin page (Garmin watch card); empty if none |
 | My team | Team A (first team) / Team B |
 | Vibrate on point | off (default) / on |

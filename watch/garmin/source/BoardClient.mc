@@ -82,6 +82,19 @@ class BoardClient {
         return _local != null;
     }
 
+    //! Board URL set but "Watch only" chosen.
+    function watchOnly() as Boolean {
+        return !setting("UseBoard", true);
+    }
+
+    //! Menu "Mode": scoreboard <-> watch only (URL and token stay saved).
+    function setUseBoard(on as Boolean) as Void {
+        Application.Properties.setValue("UseBoard", on);
+        loadSettings();
+        sync();
+        WatchUi.requestUpdate();
+    }
+
     function stop() as Void {
         _timer.stop();
         Application.Storage.setValue("seq", _seq);
@@ -97,6 +110,7 @@ class BoardClient {
         var url = Application.Properties.getValue("ServerUrl");
         var token = Application.Properties.getValue("Token");
         var newUrl = url instanceof String ? url : "";
+        var useBoard = setting("UseBoard", true);
         if (newUrl.length() == 0 || (!newUrl.equals(_url) && _url.length() > 0)) {
             state = null;  // no board, or another one: the old state means nothing here
             Application.Storage.deleteValue("state");
@@ -109,9 +123,10 @@ class BoardClient {
             _syncEveryS = _syncEveryS < SYNC_MIN_S ? SYNC_MIN_S : (_syncEveryS > SYNC_MAX_S ? SYNC_MAX_S : _syncEveryS);
         }
         _nextSyncS = nowS() + (_syncEveryS > 0 ? _syncEveryS : 0);
-        if (_url.length() == 0) {
-            // No board: standalone scoring with the "Standalone" settings
-            // (they take effect with the next new match).
+        if (_url.length() == 0 || !useBoard) {
+            // No board, or "Watch only" mode: standalone scoring with the
+            // "Without board" settings; the board is never contacted.
+            _queue = [] as Array<Dictionary>;  // nothing waits to be sent to the board later
             var pts = intSetting("LocalPoints", 21);
             var bestOf = intSetting("LocalBestOf", 1);
             var players = intSetting("LocalPlayers", 2);

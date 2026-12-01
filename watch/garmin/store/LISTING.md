@@ -29,8 +29,9 @@ serves, and keep playing.
 - Alerts for side switches, sets won and the match end (vibration and tone).
 - Records the match as a volleyball activity: heart rate and calories, plus
   the score of every set and the sets won, synced to Garmin Connect.
-- No scoreboard? Leave the address empty and the watch keeps the score by
-  itself (points to win, best of 1 or 3, side switches, serving order, undo).
+- No scoreboard? Leave the address empty, or switch to "Watch only", and the
+  watch keeps the score by itself (points to win, best of 1 or 3, side
+  switches, first serve, serving order, undo).
 
 With a BeachRef scoreboard: it must be reachable over HTTPS, and the Garmin
 Connect app runs on your phone. Set the scoreboard address, its token and your

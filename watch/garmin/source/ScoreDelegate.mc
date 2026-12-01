@@ -3,7 +3,7 @@
 // Buttons (Instinct 2, no touch):
 //   UP    +1 them        DOWN  +1 us
 //   START sync           BACK  undo (asks first)
-//   hold UP: menu (timeouts, new match, match settings, my team, pause /
+//   hold UP: menu (timeouts, new match, mode, match settings, my team, pause /
 //            resume recording, save & exit, discard & exit)
 
 import Toybox.Graphics;
@@ -48,6 +48,7 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         menu.addItem(new WatchUi.MenuItem("Timeout them", null, :timeoutThem, null));
         menu.addItem(new WatchUi.MenuItem("End timeout", null, :endTimeout, null));
         menu.addItem(new WatchUi.MenuItem("New match", "same teams, 0-0", :newMatch, null));
+        menu.addItem(new WatchUi.MenuItem("Mode", _client.watchOnly() ? "Watch only" : "Scoreboard", :mode, null));
         menu.addItem(new WatchUi.MenuItem("Match settings", _client.isLocal() ? "this watch" : "the board", :settings, null));
         menu.addItem(new WatchUi.MenuItem("My team", teamLabel(), :myTeam, null));
         if (_recorder.isActive()) {
@@ -196,6 +197,12 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :myTeam) {
             _client.setMyTeam(other(us));
             item.setSubLabel(teamName(_client, other(us)));
+            WatchUi.requestUpdate();
+            return;  // stay in the menu to see the change
+        } else if (id == :mode) {
+            var toBoard = _client.watchOnly();
+            _client.setUseBoard(toBoard);
+            item.setSubLabel(toBoard ? "Scoreboard" : "Watch only");
             WatchUi.requestUpdate();
             return;  // stay in the menu to see the change
         } else if (id == :settings) {
