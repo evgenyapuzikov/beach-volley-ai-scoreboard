@@ -170,11 +170,72 @@ class BoardClient {
 
     // ---- Intents ---------------------------------------------------------------
 
-    function point(team as String) as Void { act("point", team); }
-    function undo() as Void { act("undo", null); }
-    function timeout(team as String) as Void { act("timeout", team); }
-    function endTimeout() as Void { act("end_timeout", null); }
-    function newMatch() as Void { act("new_match", null); }
+    function point(team as String) as Void { act("point", team, null); }
+    function undo() as Void { act("undo", null, null); }
+    function timeout(team as String) as Void { act("timeout", team, null); }
+    function endTimeout() as Void { act("end_timeout", null, null); }
+    function newMatch() as Void { act("new_match", null, null); }
+
+    // ---- Match settings (watch menu) ---------------------------------------------
+
+    //! Property behind each setting in standalone mode.
+    private function localKey(key as Symbol) as String {
+        switch (key) {
+            case :points: return "LocalPoints";
+            case :sets: return "LocalBestOf";
+            case :switch: return "LocalSwitch";
+            case :players: return "LocalPlayers";
+            default: return "LocalFirstServe";
+        }
+    }
+
+    //! Current value as MatchSettings shows it (null = unknown).
+    function currentSetting(key as Symbol) as Number? {
+        if (_local != null) {
+            var fallback = {:points => 21, :sets => 1, :switch => -1, :players => 2, :first => 0}[key] as Number;
+            return intSetting(localKey(key), fallback);
+        }
+        var s = state;
+        if (s == null) {
+            return null;
+        }
+        var field = {:points => "to", :sets => "bo", :switch => "si", :players => "pp"}[key];
+        if (field == null) {
+            return null;  // the board does not report its first server setting
+        }
+        var v = (s as Dictionary)[field];
+        if (!(v instanceof Number)) {
+            return null;
+        }
+        return key == :players && v == 0 ? 1 : v;
+    }
+
+    //! Standalone: the watch's settings (at once before the first point,
+    //! otherwise next match). With a board: the board's match ("settings").
+    function changeSetting(key as Symbol, value as Number) as Void {
+        if (_local != null) {
+            Application.Properties.setValue(localKey(key), value);
+            loadSettings();
+            sync();
+            return;
+        }
+        var team = null;
+        var extra = {};
+        if (key == :points) {
+            extra["win_points"] = value;
+        } else if (key == :sets) {
+            extra["best_of_sets"] = value;
+        } else if (key == :switch) {
+            var to = state != null ? (state as Dictionary)["to"] : null;
+            // "Standard" is 7 in sets to 21 or more, else 5 (the board's own rule).
+            extra["side_switch_interval"] = value >= 0 ? value : ((to instanceof Number && to < 21) ? 5 : 7);
+        } else if (key == :players) {
+            extra["players_per_team"] = value <= 1 ? 0 : value;
+        } else {
+            team = value == 1 ? other(myTeam()) : myTeam();
+        }
+        act("settings", team, extra);
+    }
 
     function sync() as Void {
         if (_local != null) {
@@ -186,7 +247,7 @@ class BoardClient {
         }
     }
 
-    private function act(what as String, team as String?) as Void {
+    private function act(what as String, team as String?, extra as Dictionary?) as Void {
         if (_local != null) {
             var board = _local as LocalBoard;
             var r = board.apply(what, team);
@@ -212,6 +273,12 @@ class BoardClient {
         var msg = {"v" => PROTOCOL, "id" => _id, "seq" => _seq, "do" => what};
         if (team != null) {
             msg["team"] = team;
+        }
+        if (extra != null) {
+            var keys = (extra as Dictionary).keys();
+            for (var i = 0; i < keys.size(); i++) {
+                msg[keys[i]] = (extra as Dictionary)[keys[i]];
+            }
         }
         _queue.add(msg);
         pump();

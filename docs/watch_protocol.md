@@ -29,7 +29,7 @@ so the board, the simulator and the cloud demo all speak it.
 | `v` | required | protocol version, `1` |
 | `id` | optional | the watch, 1–32 characters (default `"watch"`); each watch has its own `seq` counter |
 | `seq` | required except `sync` | positive integer, +1 per new action. A request whose `seq` is not higher than the last one the board applied for this `id` is **not applied again** (`"dup": true`): retries after a lost reply are safe |
-| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `new_match` (0-0 with the same teams and settings; the watch asks first), `sync` (state only) |
+| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `new_match` (0-0 with the same teams and settings; the watch asks first), `settings` (see below), `sync` (state only) |
 | `team` | | `"A"` or `"B"`: the board's team ids. The watch maps "us / them" to these itself (setting "my team") |
 
 The board remembers the last `seq` of up to 8 watches, in memory (a board
@@ -66,12 +66,22 @@ Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
 | `tl` | seconds left of the timeout countdown on the board, or `null` |
 | `el` | match time in seconds, as the board's clock shows it (stops at the match end), or `null` |
 | `win` | match winner `"A"` / `"B"`, or `null` |
+| `bo`, `si`, `pp` | match settings: best of (1/3/5), side switch interval (`-1` standard 7/5, `0` never, `N`), players per team (`0` = no numbers) |
 
 Short keys keep replies small for watch memory (an Instinct 2 watch app has
 96 KB).
 
 Errors that mean "fix the request" are `4xx` with `{"ok": false, "error"}`:
 `400` (bad JSON, version, `seq`, `do`, `team`), `401` (token), `405` (not POST).
+
+## Match settings
+
+`{"v": 1, "seq": 9, "do": "settings", "win_points": 15, "side_switch_interval": 5}`
+changes the board's match like the voice "play to fifteen" (the
+`change_settings` tool and its rules): any of `win_points`, `best_of_sets`,
+`side_switch_interval` (`0` = never), `players_per_team`, and `team` for the
+first serving team. Points and side switches apply mid-match; players and the
+first server only before the first point (else `"ok": false` with the reason).
 
 ## Token
 

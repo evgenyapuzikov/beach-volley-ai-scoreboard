@@ -956,6 +956,16 @@ std::string AdminCore::watch_state() {
   const JsonValue* winner = st.get("winner");
   w.key("win");
   if (winner && winner->is(JsonValue::Type::String)) w.value(winner->text); else w.null();
+  // Match settings for the watch's menu (engine config: -1 = standard switches).
+  JsonValue full;
+  const JsonValue* cfg = nullptr;
+  if (json::parse_json(p_.match->state_json(), &full, &why)) cfg = full.get("config");
+  w.key("bo");
+  if (const JsonValue* v = cfg ? cfg->get("best_of_sets") : nullptr) w.value(int_at(v, 1)); else w.null();
+  w.key("si");
+  if (const JsonValue* v = cfg ? cfg->get("side_switch_interval") : nullptr) w.value(int_at(v, -1)); else w.null();
+  w.key("pp");
+  if (const JsonValue* v = cfg ? cfg->get("players_per_team") : nullptr) w.value(int_at(v, 0)); else w.null();
   w.end_object();
   return std::move(w).str();
 }
@@ -978,7 +988,7 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
   }
   const JsonValue* d = data.get("do");
   if (!d || !d->is(JsonValue::Type::String))
-    return error(400, "\"do\" missing (point, undo, timeout, end_timeout, new_match, sync)");
+    return error(400, "\"do\" missing (point, undo, timeout, end_timeout, new_match, settings, sync)");
   action = d->text;
   if (const JsonValue* t = data.get("team")) {
     if (!t->is(JsonValue::Type::String) || (t->text != "A" && t->text != "B"))
@@ -1004,8 +1014,24 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
     tool = "end_timeout";
   } else if (action == "new_match") {
     tool = "reset_match";  // same teams and settings, 0-0 (like the voice "new match")
+  } else if (action == "settings") {
+    // Like the voice "play to fifteen": the change_settings tool and its rules.
+    tool = "change_settings";
+    JsonWriter a;
+    a.begin_object();
+    for (const char* k : {"win_points", "best_of_sets", "side_switch_interval", "players_per_team"}) {
+      if (const JsonValue* v = data.get(k)) {
+        long n = 0;
+        if (!json_int(*v, &n) || n < 0 || n > 255) return error(400, std::string("\"") + k + "\" must be 0..255");
+        a.kv(k, static_cast<int>(n));
+      }
+    }
+    if (!team.empty()) a.kv("first_server_team", team);
+    a.end_object();
+    args = std::move(a).str();
+    if (args == "{}") return error(400, "\"settings\" needs at least one setting");
   } else if (action != "sync") {
-    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, new_match, sync)");
+    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, new_match, settings, sync)");
   }
 
   // A retried request (same or older seq from this watch) is not applied again.
