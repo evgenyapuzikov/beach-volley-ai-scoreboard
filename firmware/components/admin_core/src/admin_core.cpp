@@ -560,7 +560,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
       static const std::map<std::string, std::string> kActions{
           {"start", "start_match"}, {"point", "add_point"},   {"undo", "undo_last_point"},
           {"swap", "swap_sides"},   {"sides", "set_sides"},   {"reset", "reset_match"},
-          {"text", "show_text"}};
+          {"text", "show_text"},     {"timer", "start_timer"}, {"stop_timer", "stop_timer"}};
       auto it = kActions.find(parts[1]);
       if (it != kActions.end()) return run_tool(it->second, req.body);
     }
@@ -950,6 +950,9 @@ std::string AdminCore::watch_state() {
   const int left = p_.match->timeout_seconds_left();
   w.key("tl");
   if (left >= 0) w.value(left); else w.null();
+  const int break_left = p_.match->break_seconds_left();
+  w.key("bt");
+  if (break_left >= 0) w.value(break_left); else w.null();
   const int elapsed = p_.match->match_elapsed_s();
   w.key("el");
   if (elapsed >= 0) w.value(elapsed); else w.null();
@@ -988,7 +991,7 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
   }
   const JsonValue* d = data.get("do");
   if (!d || !d->is(JsonValue::Type::String))
-    return error(400, "\"do\" missing (point, undo, timeout, end_timeout, new_match, settings, sync)");
+    return error(400, "\"do\" missing (point, undo, timeout, end_timeout, timer, stop_timer, new_match, settings, sync)");
   action = d->text;
   if (const JsonValue* t = data.get("team")) {
     if (!t->is(JsonValue::Type::String) || (t->text != "A" && t->text != "B"))
@@ -1012,6 +1015,15 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
     if (!team.empty()) args = R"({"team":")" + team + "\"}";
   } else if (action == "end_timeout") {
     tool = "end_timeout";
+  } else if (action == "timer") {  // break timer, e.g. between sets
+    long seconds = 0;
+    const JsonValue* s = data.get("seconds");
+    if (!s || !json_int(*s, &seconds) || seconds < 10 || seconds > 600)
+      return error(400, "\"timer\" needs \"seconds\" 10..600");
+    tool = "start_timer";
+    args = R"({"seconds":)" + std::to_string(seconds) + "}";
+  } else if (action == "stop_timer") {
+    tool = "stop_timer";
   } else if (action == "new_match") {
     tool = "reset_match";  // same teams and settings, 0-0 (like the voice "new match")
   } else if (action == "settings") {
@@ -1031,7 +1043,7 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
     args = std::move(a).str();
     if (args == "{}") return error(400, "\"settings\" needs at least one setting");
   } else if (action != "sync") {
-    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, new_match, settings, sync)");
+    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, timer, stop_timer, new_match, settings, sync)");
   }
 
   // A retried request (same or older seq from this watch) is not applied again.

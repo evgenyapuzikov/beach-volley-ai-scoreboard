@@ -261,6 +261,11 @@ function wire() {
   $("undo").onclick = () => act("undo");
   $("swap").onclick = () => act("swap");
   $("reset").onclick = () => { if (confirm("Reset the match to 0-0?")) act("reset"); };
+  $("timerForm").onsubmit = (e) => {
+    e.preventDefault();
+    act("timer", { seconds: Number($("timerLen").value) });
+  };
+  $("timerStop").onclick = () => act("stop_timer");
   $("textForm").onsubmit = async (e) => {
     e.preventDefault();
     const text = $("boardText").value.trim();

@@ -3,7 +3,7 @@
 // Buttons (Instinct 2, no touch):
 //   UP    +1 them        DOWN  +1 us
 //   START sync           BACK  undo (asks first)
-//   hold UP: menu (timeouts, new match, mode, match settings, my team, pause /
+//   hold UP: menu (timeouts, break timer, new match, mode, match settings, my team, pause /
 //            resume recording, save & exit, discard & exit)
 
 import Toybox.Graphics;
@@ -47,6 +47,11 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         menu.addItem(new WatchUi.MenuItem("Timeout us", null, :timeoutUs, null));
         menu.addItem(new WatchUi.MenuItem("Timeout them", null, :timeoutThem, null));
         menu.addItem(new WatchUi.MenuItem("End timeout", null, :endTimeout, null));
+        if (_client.breakLeft() != null) {
+            menu.addItem(new WatchUi.MenuItem("Stop break", null, :stopBreak, null));
+        } else {
+            menu.addItem(new WatchUi.MenuItem("Break timer", "1-10 min", :startBreak, null));
+        }
         menu.addItem(new WatchUi.MenuItem("New match", "same teams, 0-0", :newMatch, null));
         menu.addItem(new WatchUi.MenuItem("Mode", _client.watchOnly() ? "Watch only" : "Scoreboard", :mode, null));
         menu.addItem(new WatchUi.MenuItem("Match settings", _client.isLocal() ? "this watch" : "the board", :settings, null));
@@ -190,6 +195,15 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             _client.timeout(other(us));
         } else if (id == :endTimeout) {
             _client.endTimeout();
+        } else if (id == :stopBreak) {
+            _client.stopBreak();
+        } else if (id == :startBreak) {
+            var list = new WatchUi.Menu2({:title => "Break"});
+            for (var m = 1; m <= 10; m++) {
+                list.addItem(new WatchUi.MenuItem(m.toString() + " min", null, m * 60, null));
+            }
+            WatchUi.switchToView(list, new BreakChoiceDelegate(_client), WatchUi.SLIDE_LEFT);
+            return;
         } else if (id == :newMatch) {
             // Replace the menu by the question, so "no" goes back to the score.
             WatchUi.switchToView(new NewMatchView(), new NewMatchDelegate(_client), WatchUi.SLIDE_IMMEDIATE);
@@ -224,5 +238,20 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             System.exit();
         }
         WatchUi.popView(WatchUi.SLIDE_DOWN);
+    }
+}
+
+//! "Break timer" minutes list: starts the break and goes back to the score.
+class BreakChoiceDelegate extends WatchUi.Menu2InputDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        Menu2InputDelegate.initialize();
+        _client = client;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        _client.startBreak(item.getId() as Number);
+        WatchUi.popView(WatchUi.SLIDE_RIGHT);
     }
 }

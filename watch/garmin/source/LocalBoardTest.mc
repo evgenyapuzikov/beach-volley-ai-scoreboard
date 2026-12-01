@@ -173,3 +173,26 @@ function localSettingsApplyBeforeTheFirstPoint(logger as Logger) as Boolean {
     T.expect(T.at(b.snapshot(), "el") != null, true);  // the match clock runs
     return true;
 }
+
+(:test)
+function localBreakTimer(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 2);
+    T.expect(T.at(b.snapshot(), "bt"), null);
+    T.expect(T.at(b.startBreak(5), "ok"), false);   // 10 s .. 10 min
+    T.expect(T.at(b.startBreak(601), "ok"), false);
+    T.expect(T.at(b.startBreak(180), "ok"), true);
+    var bt = T.at(b.snapshot(), "bt") as Number;
+    T.expect(bt >= 179 && bt <= 180, true);
+    b.apply("stop_timer", null);
+    T.expect(T.at(b.snapshot(), "bt"), null);
+    b.startBreak(120);
+    b.apply("point", "A");                           // a point ends it
+    T.expect(T.at(b.snapshot(), "bt"), null);
+    b.startBreak(120);
+    b.apply("timeout", null);                        // a timeout replaces it
+    T.expect(T.at(b.snapshot(), "bt"), null);
+    T.expect(T.at(b.snapshot(), "tl") != null, true);
+    b.startBreak(120);                               // and a break replaces a timeout
+    T.expect(T.at(b.snapshot(), "tl"), null);
+    return true;
+}

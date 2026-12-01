@@ -8,7 +8,7 @@
 //                  (  #2   )
 //     12   :   10                big scores (56 px digits): the wearer's team on the left
 //   ---------------------
-//      SET PT US                 status: error > timeout > match > milestones
+//      SET PT US                 status: error > timeout > break > match > milestones
 //
 // Instinct 2 font heights (line boxes): XTINY 23, SMALL 24, NUMBER_THAI_HOT 56.
 //
@@ -109,10 +109,13 @@ class ScoreView extends WatchUi.View {
         var text = "";
         var err = _client.error;
         var tl = _client.timeoutLeft();
+        var bt = _client.breakLeft();
         if (err != null) {
             text = err;
         } else if (tl != null) {
             text = "TIMEOUT " + tl.toString();
+        } else if (bt != null) {
+            text = "BREAK " + duration(bt);
         } else if (s["win"] instanceof String) {
             text = "MATCH OVER";
         } else if (s["mp"] instanceof String) {

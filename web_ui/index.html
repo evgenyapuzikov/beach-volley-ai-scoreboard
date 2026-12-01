@@ -46,6 +46,12 @@
       <button id="reset" class="danger">Reset</button>
     </div>
 
+    <form id="timerForm" class="row">
+      <select id="timerLen" aria-label="Break length"><option value="60">1 min</option><option value="120">2 min</option><option value="180" selected>3 min</option><option value="240">4 min</option><option value="300">5 min</option><option value="360">6 min</option><option value="420">7 min</option><option value="480">8 min</option><option value="540">9 min</option><option value="600">10 min</option></select>
+      <button>Start break</button>
+      <button type="button" id="timerStop">Stop timer</button>
+    </form>
+
     <form id="textForm" class="row">
       <input id="boardText" maxlength="50" placeholder="Message on the board" aria-label="Message on the board">
       <button>Show</button>

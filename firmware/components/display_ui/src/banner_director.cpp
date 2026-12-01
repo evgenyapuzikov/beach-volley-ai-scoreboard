@@ -21,6 +21,7 @@ const char* banner_text(BannerKind kind) {
     case BannerKind::Message: return "";
     case BannerKind::Climate: return "";
     case BannerKind::Countdown: return "TIMEOUT";
+    case BannerKind::Break: return "BREAK";
     case BannerKind::TimeUp: return "TIME";
   }
   return "";
@@ -135,6 +136,11 @@ void BannerDirector::start_timeout(bool has_team, Team team, uint32_t seconds, u
   countdown_.duration_ms = std::max<uint32_t>(seconds, 1u) * 1000u;
   has_countdown_ = true;
   has_time_up_ = false;
+}
+
+void BannerDirector::start_break(uint32_t seconds, uint64_t now_ms) {
+  start_timeout(false, Team::A, seconds, now_ms);
+  countdown_.kind = BannerKind::Break;
 }
 
 void BannerDirector::end_timeout() {

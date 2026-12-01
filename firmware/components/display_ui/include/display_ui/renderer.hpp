@@ -81,6 +81,10 @@ void draw_status_pixel(ICanvas& canvas, const DeviceStatus& device, uint64_t now
 /// digits; 100+ fall back to the banner font.
 void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color);
 
+/// Break timer time in the 12x24 score digits, centred: "m:ss" (up to
+/// "10:00", 58 px wide).
+void draw_big_time(ICanvas& canvas, int seconds, Rgb color);
+
 /// Match clock text: "m:ss" (minutes capped at 99:59).
 std::string format_clock(uint64_t elapsed_ms);
 /// Elapsed match time at `now_ms`; frozen once the match is over.

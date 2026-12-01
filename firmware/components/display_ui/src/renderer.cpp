@@ -55,6 +55,35 @@ void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color) {
   draw_text(canvas, s, area_x + (kTeamAreaWidth - w) / 2, y, color, TextStyle::Banner);
 }
 
+void draw_big_time(ICanvas& canvas, int seconds, Rgb color) {
+  if (seconds < 0) seconds = 0;
+  const int minutes = seconds / 60;
+  const int secs = seconds % 60;
+  const std::string m = std::to_string(minutes);
+  const char ss[3] = {static_cast<char>('0' + secs / 10), static_cast<char>('0' + secs % 10), 0};
+  const std::string s = ss;
+  // Width: digits 12 px with 2 px gaps, colon 2 px with 2 px on each side.
+  const auto digits_w = [](const std::string& d) {
+    return static_cast<int>(d.size()) * kScoreDigitWidth + (static_cast<int>(d.size()) - 1) * kDigitGap;
+  };
+  const int colon_w = 2;
+  const int w = digits_w(m) + kDigitGap + colon_w + kDigitGap + digits_w(s);
+  int x = (kWidth - w) / 2;
+  for (char c : m) {
+    draw_glyph(canvas, *score_digit_glyph(c - '0'), x, kDigitY, color);
+    x += kScoreDigitWidth + kDigitGap;
+  }
+  // Colon: two 2x3 dots at a third and two thirds of the digit height.
+  for (int dy : {kScoreDigitHeight / 3 - 1, 2 * kScoreDigitHeight / 3 - 1})
+    for (int yy = 0; yy < 3; ++yy)
+      for (int xx = 0; xx < colon_w; ++xx) canvas.set_pixel(x + xx, kDigitY + dy + yy, color);
+  x += colon_w + kDigitGap;
+  for (char c : s) {
+    draw_glyph(canvas, *score_digit_glyph(c - '0'), x, kDigitY, color);
+    x += kScoreDigitWidth + kDigitGap;
+  }
+}
+
 void draw_marquee(ICanvas& canvas, const std::string& text, int y, Rgb color, TextStyle style,
                   uint64_t elapsed_ms) {
   const int w = text_width(text, style);
@@ -108,6 +137,7 @@ Rgb banner_color(const DisplayModel& model, const Banner& b) {
     case BannerKind::TimeUp: return colors::kTimeout;
     case BannerKind::Message:
     case BannerKind::Climate: return colors::kMessage;
+    case BannerKind::Break: return colors::kNeutral;
     case BannerKind::Countdown:
     case BannerKind::SetWon:
     case BannerKind::MatchPoint:
@@ -182,11 +212,16 @@ void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& ban
     const uint64_t elapsed = now_ms - banner.start_ms;
     if ((elapsed / 250) % 2 == 1) return;  // flash: 250 ms on / 250 ms off
   }
-  if (banner.kind == BannerKind::Countdown) {
-    // Seconds left in big digits (team colour), the score small below it.
+  if (banner.kind == BannerKind::Countdown || banner.kind == BannerKind::Break) {
+    // Seconds left in big digits (team colour), or m:ss for a break; the
+    // score small below it.
     const uint64_t end = banner.start_ms + banner.duration_ms;
     const int left = now_ms >= end ? 0 : static_cast<int>((end - now_ms + 999) / 1000);
-    draw_team_score(canvas, left, (kWidth - kTeamAreaWidth) / 2, banner_color(model, banner));
+    if (banner.kind == BannerKind::Break) {
+      draw_big_time(canvas, left, banner_color(model, banner));
+    } else {
+      draw_team_score(canvas, left, (kWidth - kTeamAreaWidth) / 2, banner_color(model, banner));
+    }
     const std::string score = std::to_string(model.team(model.left_team).score) + "-" +
                               std::to_string(model.team(model.right_team()).score);
     draw_text(canvas, score, (kWidth - text_width(score, TextStyle::Tiny)) / 2, kBottomY, colors::kClock,

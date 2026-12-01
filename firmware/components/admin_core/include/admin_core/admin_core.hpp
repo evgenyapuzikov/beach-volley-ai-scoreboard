@@ -94,6 +94,9 @@ class MatchBackend {
   /// Seconds left of the team timeout countdown on the panel, or -1 when none
   /// runs (watch protocol state).
   virtual int timeout_seconds_left() { return -1; }
+  /// Seconds left of the break timer (start_timer) on the panel, or -1 when
+  /// none runs (watch protocol state "bt").
+  virtual int break_seconds_left() { return -1; }
   /// Match time in seconds, as the board's clock shows it (frozen once the
   /// match is over), or -1 if unknown (watch protocol state).
   virtual int match_elapsed_s() { return -1; }

@@ -81,6 +81,8 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
 | `POST /match/sides` | `set_sides` | `{left_team}` |
 | `POST /match/reset` | `reset_match` | — |
 | `POST /match/text` | `show_text` | `{text, seconds?}` |
+| `POST /match/timer` | `start_timer` | `{seconds}` (10..600): break timer, m:ss on the board |
+| `POST /match/stop_timer` | `stop_timer` | — |
 | `GET /match` | — | `{match}`: full engine state incl. config and team colours |
 | `GET /match/summary` | — | `{summary}` |
 
@@ -134,7 +136,7 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
 ## Watch
 
 `POST /watch` (top level, like `/garmin-score`) is the watch protocol: intents
-in (`point`, `undo`, `timeout`, `end_timeout`, `new_match`, `sync`, with a per-watch
+in (`point`, `undo`, `timeout`, `end_timeout`, `timer`, `stop_timer`, `new_match`, `settings`, `sync`, with a per-watch
 `seq` so retries are not applied twice), compact board state out. See
 [watch_protocol.md](watch_protocol.md).
 

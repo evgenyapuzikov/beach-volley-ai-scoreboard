@@ -26,6 +26,20 @@ questions, banter) goes to the LLM when online.
 | `time out right` / `right time out` | Team timeout for the right team (as above). | Timeout right thirty seconds. |
 | `time out` | A 30 s countdown that is not counted for a team. | Timeout thirty seconds. |
 | `end time out` / `time in` / `play on` | End the countdown early (the timeout still counts). A new point ends it too. | Play on. |
+| `timer thirty seconds` | Break timer: the board counts down m:ss full screen and whistles at the end. A new point or STOP TIMER ends it. | Break, thirty seconds. |
+| `timer ninety seconds` | Break timer, 1:30 (as above). | Break, one minute. thirty seconds. |
+| `timer one minute` / `one minute break` | Break timer, 1:00 (as above). | Break, one minute. |
+| `timer two minutes` / `two minutes break` | Break timer, 2:00 (as above). | Break, two minutes. |
+| `timer three minutes` / `three minutes break` | Break timer, 3:00 (as above). | Break, three minutes. |
+| `timer four minutes` / `four minutes break` | Break timer, 4:00 (as above). | Break, four minutes. |
+| `timer five minutes` / `five minutes break` | Break timer, 5:00 (as above). | Break, five minutes. |
+| `timer six minutes` / `six minutes break` | Break timer, 6:00 (as above). | Break, six minutes. |
+| `timer seven minutes` / `seven minutes break` | Break timer, 7:00 (as above). | Break, seven minutes. |
+| `timer eight minutes` / `eight minutes break` | Break timer, 8:00 (as above). | Break, eight minutes. |
+| `timer nine minutes` / `nine minutes break` | Break timer, 9:00 (as above). | Break, nine minutes. |
+| `timer ten minutes` / `ten minutes break` | Break timer, 10:00 (as above). | Break, ten minutes. |
+| `stop timer` / `cancel timer` | Stop the break timer early, without the whistle. | Timer stopped. |
+| `how much time` / `how much time left` | Say how much of the break is left. | Break, two minutes. thirty seconds. |
 | `play to twenty one` / `game to twenty one` | Sets to 21 points. Works mid-set unless the set would already be over. | Playing to twenty one |
 | `play to fifteen` / `game to fifteen` | Sets to 15 points (as above). | Playing to fifteen |
 | `play to eleven` / `game to eleven` | Sets to 11 points (as above). | Playing to eleven |
@@ -65,7 +79,7 @@ questions, banter) goes to the LLM when online.
 
 ## Limits and where it runs
 
-- 38 commands, 70 phrases (MultiNet on the ESP32-S3 allows 200).
+- 52 commands, 96 phrases (MultiNet on the ESP32-S3 allows 200).
 - Phrases are upper-case letters and single spaces in `commands.json` (MultiNet accepts
   no digits or symbols); they are shown lower-case here.
 - **Board (Phase 4C):** ESP-SR wake word + MultiNet. The wake word "Hey Ref" needs

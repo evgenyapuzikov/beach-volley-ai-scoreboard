@@ -29,7 +29,8 @@ black/white, no touch, round subscreen top right).
 Top left: set number and sets won (us first), then the time of day (12 or 24
 hours, as the watch is set) while all is well, or the problem: `SENDING n`,
 `OFFLINE +n` (n actions queued, retried every 3 s), `BAD TOKEN`. When nothing
-more important is there, the bottom line shows the heart rate while recording
+more important is there (a timeout `TIMEOUT 25`, a break `BREAK 2:59`, match
+or set point, a side switch), the bottom line shows the heart rate while recording
 (`HR 128`, or `PAUSED`) and the match time: the board's clock with a board (it
 stops at the match end), the watch's own in standalone mode.
 
@@ -41,7 +42,7 @@ stops at the match end), the watch's own in standalone mode.
 | DOWN | +1 us |
 | START | sync now |
 | BACK | undo (asks "Undo?") |
-| hold UP (MENU) | timeout us / them, end timeout, new match (asks first; same teams and settings, 0-0), **mode** (scoreboard / watch only), **match settings**, my team, pause / resume recording, save & exit, discard & exit (asks first) |
+| hold UP (MENU) | timeout us / them, end timeout, **break timer** (1-10 min; "stop break" while one runs), new match (asks first; same teams and settings, 0-0), **mode** (scoreboard / watch only), **match settings**, my team, pause / resume recording, save & exit, discard & exit (asks first) |
 
 **Mode** (menu, or "Use scoreboard" in the phone app): *Scoreboard* uses the
 board; *Watch only* scores on the watch and never contacts the board, while the
@@ -58,7 +59,7 @@ the watch's own "Without board" settings, as in the phone app.
 
 **Alerts** (on by default): a distinct vibration and tone when a point makes a
 side switch due (three short buzzes), wins a set (one long) or ends the match
-(three long), whoever scored it. A short vibration also confirms each own point
+(three long), whoever scored it, and when a break timer runs out (two long). A short vibration also confirms each own point
 if "Vibrate on point" is on (off by default: it costs battery). An error tone sounds when an action fails, when the
 board stops answering (once, not on every retry) and on a wrong token ("Sound
 on errors", on by default). The app syncs every 20 s

@@ -64,7 +64,7 @@ ALLOWED_COMMANDS = {
     "reset_match", "set_device", "boot", "status", "state", "summary", "frame",
     "query_status", "show_text", "tool", "set_commentary", "set_climate", "show_climate",
     "local_command", "change_settings", "start_timeout", "end_timeout", "show_address",
-    "change_brightness",
+    "change_brightness", "start_timer", "stop_timer",
 }
 MAX_BODY = 16 * 1024
 DISCARD_MAX = 4 * 1024 * 1024  # rejected bodies up to this size are read and dropped

@@ -156,6 +156,7 @@ bool changes_match(const std::string& tool) {
   return tool == "start_match" || tool == "add_point" || tool == "undo_last_point" ||
          tool == "swap_sides" || tool == "set_sides" || tool == "reset_match" ||
          tool == "change_settings" || tool == "start_timeout";  // a team timeout is counted
+  // (start_timer is not saved: a break does not survive a restart, like a timeout)
 }
 
 }  // namespace
@@ -308,7 +309,8 @@ voice::ToolResult Session::run_tool(const std::string& name, const JsonValue& ar
   if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms_);
   if (r.show_climate)
     banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms_);
-  if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms_);
+  if (r.timeout.start && r.timeout.is_break) banners_.start_break(r.timeout.seconds, now_ms_);
+  else if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms_);
   if (r.timeout.end) banners_.end_timeout();
   if (r.show_address) {  // the boot text: the simulator's address (server.py sets it)
     boot_start_ms_ = now_ms_;
@@ -677,13 +679,15 @@ std::string Session::frame_response(uint64_t now_ms) {
   w.kv("rgb", base64_encode(rgb));
   w.kv("brightness", scale);
   w.key("climate").raw_json(climate_json());
-  // Team timeout countdown, and how many have run out (the page whistles
+  // Team timeout or break countdown ("break":true), and how many have run out (the page whistles
   // when this grows).
   w.key("timeout");
   if (const display::Banner* t = banners_.countdown(); t && banners_.timeout_running(now_ms)) {
     w.begin_object().key("team");
     if (t->both_teams) w.null(); else w.value(to_string(t->team));
-    w.kv("seconds_left", static_cast<int>(banners_.timeout_seconds_left(now_ms))).end_object();
+    w.kv("seconds_left", static_cast<int>(banners_.timeout_seconds_left(now_ms)));
+    if (t->kind == display::BannerKind::Break) w.kv("break", true);  // break timer, not a team timeout
+    w.end_object();
   } else {
     w.null();
   }

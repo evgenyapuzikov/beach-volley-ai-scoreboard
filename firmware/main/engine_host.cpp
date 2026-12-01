@@ -36,9 +36,10 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
     if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms);
     if (r.show_climate)
       banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms);
-    // Team timeout countdown; the whistle when it runs out follows
+    // Team timeout or break countdown; the whistle when it runs out follows
     // BannerDirector::timeouts_over() (audio: phase 4C).
-    if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms);
+    if (r.timeout.start && r.timeout.is_break) banners_.start_break(r.timeout.seconds, now_ms);
+    else if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms);
     if (r.timeout.end) banners_.end_timeout();
     if (r.show_address) {  // the boot / connection text: IP and beachref.local once online
       boot_start_ms_ = now_ms;
@@ -101,7 +102,14 @@ int EngineHost::match_elapsed_s() {
 int EngineHost::timeout_seconds_left() {
   const uint64_t t = now_ms();
   std::lock_guard<std::mutex> lock(mu_);
-  return banners_.timeout_running(t) ? static_cast<int>(banners_.timeout_seconds_left(t)) : -1;
+  return banners_.timeout_running(t) && !banners_.break_running(t) ? static_cast<int>(banners_.timeout_seconds_left(t))
+                                                                   : -1;
+}
+
+int EngineHost::break_seconds_left() {
+  const uint64_t t = now_ms();
+  std::lock_guard<std::mutex> lock(mu_);
+  return banners_.break_running(t) ? static_cast<int>(banners_.timeout_seconds_left(t)) : -1;
 }
 
 void EngineHost::set_brightness(int percent) {

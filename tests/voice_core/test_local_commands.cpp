@@ -293,6 +293,31 @@ TEST(CommandRouter, WhoServesSetsTimeAndRepeat) {
   EXPECT_EQ(r.calls.size(), 5u);  // repeat runs no tool
 }
 
+TEST(CommandRouter, BreakTimer) {
+  Rig r;
+  EXPECT_EQ(r.say("timer_left").clips, Clips{"no_timer"});
+  auto res = r.say("timer_3m");
+  ASSERT_EQ(res.kind, Kind::Executed) << res.tool_json;
+  EXPECT_EQ(res.tool, "start_timer");
+  EXPECT_EQ(res.args_json, R"({"seconds":180})");
+  EXPECT_EQ(res.clips, (Clips{"break_timer", "n3", "minutes"}));
+  EXPECT_EQ(r.say("timer_1m").clips, (Clips{"break_timer", "n1", "minute"}));
+  EXPECT_EQ(r.say("timer_30s").clips, (Clips{"break_timer", "n30", "seconds"}));
+  EXPECT_EQ(r.say("timer_90s").clips, (Clips{"break_timer", "n1", "minute", "n30", "seconds"}));
+  r.now += 28000;  // +1 s per command: 61 s of the 90 s break left
+  EXPECT_EQ(r.say("timer_left").clips, (Clips{"break_timer", "n1", "minute", "n1", "second"}));
+  EXPECT_EQ(r.say("stop_timer").clips, Clips{"timer_stopped"});
+  EXPECT_EQ(r.say("timer_left").clips, Clips{"no_timer"});
+  EXPECT_EQ(r.say("timer_10m").args_json, R"({"seconds":600})");
+}
+
+TEST(SpokenReply, Duration) {
+  EXPECT_EQ(SpokenReply::duration(0), (Clips{"n0", "seconds"}));
+  EXPECT_EQ(SpokenReply::duration(1), (Clips{"n1", "second"}));
+  EXPECT_EQ(SpokenReply::duration(150), (Clips{"n2", "minutes", "n30", "seconds"}));
+  EXPECT_EQ(SpokenReply::duration(600), (Clips{"n10", "minutes"}));
+}
+
 TEST(CommandRouter, RepeatWithNothingSaidGivesTheScore) {
   Rig r;
   EXPECT_EQ(r.say("repeat").clips, (Clips{"n0", "all"}));
