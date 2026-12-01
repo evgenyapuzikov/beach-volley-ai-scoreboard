@@ -950,6 +950,9 @@ std::string AdminCore::watch_state() {
   const int left = p_.match->timeout_seconds_left();
   w.key("tl");
   if (left >= 0) w.value(left); else w.null();
+  const int elapsed = p_.match->match_elapsed_s();
+  w.key("el");
+  if (elapsed >= 0) w.value(elapsed); else w.null();
   const JsonValue* winner = st.get("winner");
   w.key("win");
   if (winner && winner->is(JsonValue::Type::String)) w.value(winner->text); else w.null();

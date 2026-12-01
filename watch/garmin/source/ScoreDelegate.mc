@@ -3,7 +3,8 @@
 // Buttons (Instinct 2, no touch):
 //   UP    +1 them        DOWN  +1 us
 //   START sync           BACK  undo (asks first)
-//   hold UP: menu (timeouts, new match, my team, exit)
+//   hold UP: menu (timeouts, new match, my team, pause / resume recording,
+//            save & exit, discard & exit)
 
 import Toybox.Graphics;
 import Toybox.Lang;
@@ -12,10 +13,12 @@ import Toybox.WatchUi;
 
 class ScoreDelegate extends WatchUi.BehaviorDelegate {
     private var _client as BoardClient;
+    private var _recorder as Recorder;
 
-    function initialize(client as BoardClient) {
+    function initialize(client as BoardClient, recorder as Recorder) {
         BehaviorDelegate.initialize();
         _client = client;
+        _recorder = recorder;
     }
 
     function onPreviousPage() as Boolean {  // UP: them
@@ -46,8 +49,15 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         menu.addItem(new WatchUi.MenuItem("End timeout", null, :endTimeout, null));
         menu.addItem(new WatchUi.MenuItem("New match", "same teams, 0-0", :newMatch, null));
         menu.addItem(new WatchUi.MenuItem("My team", teamLabel(), :myTeam, null));
-        menu.addItem(new WatchUi.MenuItem("Exit", null, :exit, null));
-        WatchUi.pushView(menu, new MainMenuDelegate(_client), WatchUi.SLIDE_UP);
+        if (_recorder.isActive()) {
+            menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? "Pause recording" : "Resume recording",
+                                              null, :pause, null));
+            menu.addItem(new WatchUi.MenuItem("Save & exit", "activity to Garmin Connect", :save, null));
+            menu.addItem(new WatchUi.MenuItem("Discard & exit", null, :discard, null));
+        } else {
+            menu.addItem(new WatchUi.MenuItem("Exit", null, :exit, null));
+        }
+        WatchUi.pushView(menu, new MainMenuDelegate(_client, _recorder), WatchUi.SLIDE_UP);
         return true;
     }
 
@@ -122,12 +132,51 @@ class NewMatchDelegate extends WatchUi.BehaviorDelegate {
     }
 }
 
+//! "Discard activity?" (START: yes, BACK: no), drawn below the subscreen.
+class DiscardView extends WatchUi.View {
+    function initialize() {
+        View.initialize();
+    }
+
+    function onUpdate(dc as Graphics.Dc) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();
+        var x = dc.getWidth() / 2;
+        var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+        dc.drawText(x, 84, Graphics.FONT_SMALL, "DISCARD?", c);
+        dc.drawText(x, 110, Graphics.FONT_XTINY, "activity is lost", c);
+        dc.drawText(x, 140, Graphics.FONT_XTINY, "START: yes", c);
+        dc.drawText(x, 160, Graphics.FONT_XTINY, "BACK: no", c);
+    }
+}
+
+class DiscardDelegate extends WatchUi.BehaviorDelegate {
+    private var _recorder as Recorder;
+
+    function initialize(recorder as Recorder) {
+        BehaviorDelegate.initialize();
+        _recorder = recorder;
+    }
+
+    function onSelect() as Boolean {
+        _recorder.discard();
+        System.exit();
+    }
+
+    function onBack() as Boolean {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        return true;
+    }
+}
+
 class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
+    private var _recorder as Recorder;
 
-    function initialize(client as BoardClient) {
+    function initialize(client as BoardClient, recorder as Recorder) {
         Menu2InputDelegate.initialize();
         _client = client;
+        _recorder = recorder;
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -148,6 +197,18 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             item.setSubLabel(teamName(_client, other(us)));
             WatchUi.requestUpdate();
             return;  // stay in the menu to see the change
+        } else if (id == :pause) {
+            if (_recorder.isRecording()) {
+                _recorder.pause();
+            } else {
+                _recorder.resume();
+            }
+        } else if (id == :save) {
+            _recorder.save();
+            System.exit();
+        } else if (id == :discard) {
+            WatchUi.switchToView(new DiscardView(), new DiscardDelegate(_recorder), WatchUi.SLIDE_IMMEDIATE);
+            return;
         } else if (id == :exit) {
             System.exit();
         }

@@ -9,13 +9,18 @@ import Toybox.WatchUi;
 
 class BeachRefApp extends Application.AppBase {
     private var _client as BoardClient?;
+    private var _recorder as Recorder = new Recorder();
 
     function initialize() {
         AppBase.initialize();
     }
 
     function onStart(state as Dictionary?) as Void {
-        _client = new BoardClient();
+        var record = Application.Properties.getValue("Record");
+        if (!(record instanceof Boolean) || record) {
+            _recorder.start();  // heart rate etc. from now; saved via the menu
+        }
+        _client = new BoardClient(_recorder);
         (_client as BoardClient).start();
     }
 
@@ -23,11 +28,12 @@ class BeachRefApp extends Application.AppBase {
         if (_client != null) {
             (_client as BoardClient).stop();
         }
+        _recorder.save();  // closed without "Save" / "Discard": keep the activity
     }
 
     function getInitialView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         var client = _client as BoardClient;
-        return [new ScoreView(client), new ScoreDelegate(client)];
+        return [new ScoreView(client, _recorder), new ScoreDelegate(client, _recorder)];
     }
 
     //! New URL / token / team from the Connect IQ phone app.

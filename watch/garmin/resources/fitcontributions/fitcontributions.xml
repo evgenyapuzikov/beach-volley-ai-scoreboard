@@ -1,0 +1,15 @@
+<!-- Labels for the custom activity data written by source/Recorder.mc (field ids). -->
+<fitContributions>
+  <fitField id="0" displayInChart="true" sortOrder="0" precision="0" chartTitle="@Strings.FitUs"
+            dataLabel="@Strings.FitUs" unitLabel="@Strings.FitPoints" fillColor="#1E90FF"/>
+  <fitField id="1" displayInChart="true" sortOrder="1" precision="0" chartTitle="@Strings.FitThem"
+            dataLabel="@Strings.FitThem" unitLabel="@Strings.FitPoints" fillColor="#FF4500"/>
+  <fitField id="2" displayInActivityLaps="true" sortOrder="2" precision="0"
+            dataLabel="@Strings.FitSetUs" unitLabel="@Strings.FitPoints"/>
+  <fitField id="3" displayInActivityLaps="true" sortOrder="3" precision="0"
+            dataLabel="@Strings.FitSetThem" unitLabel="@Strings.FitPoints"/>
+  <fitField id="4" displayInActivitySummary="true" sortOrder="4" precision="0"
+            dataLabel="@Strings.FitSetsUs" unitLabel="@Strings.FitSets"/>
+  <fitField id="5" displayInActivitySummary="true" sortOrder="5" precision="0"
+            dataLabel="@Strings.FitSetsThem" unitLabel="@Strings.FitSets"/>
+</fitContributions>

@@ -45,7 +45,7 @@ the watch can resync from `s`:
 {"ok": true, "v": 1, "seq": 17, "dup": false,
  "s": {"a": 12, "b": 10, "sa": 1, "sb": 0, "set": 2, "to": 21,
        "srv": "A", "p": 2, "left": "B", "na": "Sharks", "nb": "Gulls",
-       "sp": "A", "mp": null, "sw": false, "ta": 0, "tb": 1, "tl": 25, "win": null}}
+       "sp": "A", "mp": null, "sw": false, "ta": 0, "tb": 1, "tl": 25, "el": 1312, "win": null}}
 ```
 
 Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
@@ -64,6 +64,7 @@ Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
 | `sw` | the last point made a side switch due |
 | `ta`, `tb` | team timeouts taken in this set |
 | `tl` | seconds left of the timeout countdown on the board, or `null` |
+| `el` | match time in seconds, as the board's clock shows it (stops at the match end), or `null` |
 | `win` | match winner `"A"` / `"B"`, or `null` |
 
 Short keys keep replies small for watch memory (an Instinct 2 watch app has
@@ -90,5 +91,6 @@ start, [deploy.md](deploy.md)).
 - One request in flight at a time; queue presses while waiting. On no reply,
   retry the same `seq`; the board will not apply it twice.
 - Show `s` as received; after a failed action show `error` briefly.
-- Without a board (no connection), the app may keep a local count; when it
-  reconnects, `sync` and the board's state wins.
+- With no board URL set, the Garmin app scores standalone (same state
+  format, `watch/garmin/source/LocalBoard.mc`); it does not mix the two: with a
+  URL, only the board's state counts.

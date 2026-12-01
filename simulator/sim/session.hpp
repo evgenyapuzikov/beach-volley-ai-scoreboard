@@ -62,6 +62,7 @@
 #include "admin_core/admin_core.hpp"
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
+#include "display_ui/renderer.hpp"
 #include "display_ui/thermal.hpp"
 #include "match_engine/match_engine.hpp"
 #include "match_engine/player_registry.hpp"
@@ -142,6 +143,9 @@ class Session : private admin::MatchBackend,
   std::string climate_json() override;
   int timeout_seconds_left() override {
     return banners_.timeout_running(now_ms_) ? static_cast<int>(banners_.timeout_seconds_left(now_ms_)) : -1;
+  }
+  int match_elapsed_s() override {
+    return static_cast<int>(display::match_clock_ms(display::make_display_model(engine_, device_), now_ms_) / 1000);
   }
   // admin::SecretStore (memory only in the simulator)
   bool get(const std::string& key, std::string* value) override;

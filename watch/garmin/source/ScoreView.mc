@@ -14,16 +14,20 @@
 //
 // Everything comes from the board's state (BoardClient.state).
 
+import Toybox.Activity;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.System;
 import Toybox.WatchUi;
 
 class ScoreView extends WatchUi.View {
     private var _client as BoardClient;
+    private var _recorder as Recorder;
 
-    function initialize(client as BoardClient) {
+    function initialize(client as BoardClient, recorder as Recorder) {
         View.initialize();
         _client = client;
+        _recorder = recorder;
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {
@@ -80,7 +84,11 @@ class ScoreView extends WatchUi.View {
             drawAt(dc, x, 18, Graphics.FONT_XTINY, "SET " + num(s, "set").toString() + "  " +
                    num(s, "s" + us.toLower()).toString() + "-" + num(s, "s" + them.toLower()).toString());
         }
-        drawAt(dc, x, 42, Graphics.FONT_XTINY, statusText());
+        // Second line: the time of day when all is well, otherwise the problem.
+        var st = _client.status;
+        var fine = st == BoardClient.ONLINE || st == BoardClient.LOCAL ||
+                   (st == BoardClient.SYNCING && _client.pending() == 0);
+        drawAt(dc, x, 42, Graphics.FONT_XTINY, fine ? clock() : statusText());
     }
 
     //! Big scores, the wearer's team on the left.
@@ -113,6 +121,20 @@ class ScoreView extends WatchUi.View {
             text = "SET PT " + who(s["sp"] as String, us);
         } else if (s["sw"] == true) {
             text = "SWITCH SIDES";
+        } else {
+            // Nothing urgent: heart rate (while recording) and the match time.
+            var parts = [] as Array<String>;
+            if (_recorder.isActive()) {
+                var hr = _recorder.isRecording() ? heartRate() : "PAUSED";
+                if (hr.length() > 0) {
+                    parts.add(hr);
+                }
+            }
+            var el = _client.elapsed();
+            if (el != null) {
+                parts.add(duration(el));
+            }
+            text = parts.size() == 2 ? parts[0] + "  " + parts[1] : (parts.size() == 1 ? parts[0] : "");
         }
         drawCentered(dc, 159, Graphics.FONT_XTINY, text);
     }
@@ -124,10 +146,36 @@ class ScoreView extends WatchUi.View {
         switch (_client.status) {
             case BoardClient.NO_URL: return "NO URL";
             case BoardClient.TOKEN: return "BAD TOKEN";
+            case BoardClient.LOCAL: return "LOCAL";
             case BoardClient.OFFLINE: return n > 0 ? "OFFLINE +" + n.toString() : "OFFLINE";
             case BoardClient.SYNCING: return n > 0 ? "SENDING " + n.toString() : "SYNC";
             default: return "ONLINE";
         }
+    }
+
+    //! Time of day, "14:05" (or "2:05" in 12-hour mode).
+    private function clock() as String {
+        var t = System.getClockTime();
+        var h = t.hour;
+        if (!System.getDeviceSettings().is24Hour) {
+            h = h % 12 == 0 ? 12 : h % 12;
+        }
+        return h.toString() + ":" + t.min.format("%02d");
+    }
+
+    //! Match time: "25:13", or "1:02:45" from an hour on.
+    private function duration(seconds as Number) as String {
+        var h = seconds / 3600;
+        var m = (seconds % 3600) / 60;
+        var s = (seconds % 60).format("%02d");
+        return h > 0 ? h.toString() + ":" + m.format("%02d") + ":" + s : m.toString() + ":" + s;
+    }
+
+    //! "HR 128" while recording (empty until the sensor has a reading).
+    private function heartRate() as String {
+        var info = Activity.getActivityInfo();
+        var hr = info != null ? info.currentHeartRate : null;
+        return hr != null ? "HR " + hr.toString() : "";
     }
 
     private function who(teams as String, us as String) as String {

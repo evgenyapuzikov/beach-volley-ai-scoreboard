@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+//
+// Unit tests for the standalone rules (LocalBoard). Compiled only into test
+// builds: monkeyc --unit-test ... and monkeydo <prg> <device> -t (README).
+
+import Toybox.Lang;
+import Toybox.Test;
+
+//! Helpers, only in test builds.
+(:test)
+class T {
+    static function fresh(points as Number, bestOf as Number, players as Number) as LocalBoard {
+        return freshWith(points, bestOf, players, -1, "A");
+    }
+
+    static function freshWith(points as Number, bestOf as Number, players as Number, switchEvery as Number,
+                              first as String) as LocalBoard {
+        var b = new LocalBoard(points, bestOf, players, switchEvery, first);
+        b.apply("new_match", null);
+        return b;
+    }
+
+    //! Equality by value (== compares string references in Monkey C).
+    static function expect(actual as Object?, expected as Object?) as Void {
+        var same = (actual == null || expected == null) ? actual == expected : (actual as Object).equals(expected);
+        Test.assertMessage(same, "expected " + str(expected) + ", got " + str(actual));
+    }
+
+    static function scoreTimes(b as LocalBoard, team as String, n as Number) as Void {
+        for (var i = 0; i < n; i++) {
+            b.apply("point", team);
+        }
+    }
+
+    static function at(d as Dictionary, key as String) as Object? {
+        return d[key] as Object?;
+    }
+
+    static function str(v as Object?) as String {
+        return v == null ? "null" : (v as Object).toString();
+    }
+}
+
+(:test)
+function localSideOutRotatesServers(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 2);
+    var s = b.state;
+    T.expect(T.at(s, "srv"), "A");
+    T.expect(T.at(s, "p"), 1);
+    b.apply("point", "A");                 // A keeps serving
+    T.expect(T.at(b.state, "p"), 1);
+    b.apply("point", "B");                 // side-out: B player 1
+    T.expect(T.at(b.state, "srv"), "B");
+    T.expect(T.at(b.state, "p"), 1);
+    b.apply("point", "A");                 // A player 2
+    T.expect(T.at(b.state, "p"), 2);
+    b.apply("point", "B");                 // B player 2
+    T.expect(T.at(b.state, "p"), 2);
+    b.apply("point", "A");                 // A player 1 again
+    T.expect(T.at(b.state, "p"), 1);
+    return true;
+}
+
+(:test)
+function localSideSwitchEverySeven(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 2);
+    T.scoreTimes(b, "A", 6);
+    T.expect(T.at(b.state, "sw"), false);
+    b.apply("point", "B");                 // total 7
+    T.expect(T.at(b.state, "sw"), true);
+    T.expect(T.at(b.state, "left"), "B");
+    b.apply("point", "B");
+    T.expect(T.at(b.state, "sw"), false);
+    return true;
+}
+
+(:test)
+function localWinByTwoAndMatchOver(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 1);
+    T.scoreTimes(b, "A", 20);
+    T.scoreTimes(b, "B", 20);
+    T.expect(T.at(b.state, "sp"), null);   // 20-20: nobody can win next rally
+    b.apply("point", "A");                    // 21-20
+    T.expect(T.at(b.state, "mp"), "A");
+    T.expect(T.at(b.state, "win"), null);
+    b.apply("point", "A");                    // 22-20
+    T.expect(T.at(b.state, "win"), "A");
+    T.expect(T.at(b.state, "sa"), 1);
+    var r = b.apply("point", "B");
+    T.expect(T.at(r, "ok"), false);
+    T.expect(T.at(r, "error"), "match_over");
+    T.expect(T.at(b.state, "p"), 0);       // 1 player: no numbers
+    return true;
+}
+
+(:test)
+function localBestOfThreeDecidingSetTo15(logger as Logger) as Boolean {
+    var b = T.fresh(21, 3, 2);
+    T.scoreTimes(b, "A", 21);                  // set 1 to A; A served first
+    T.expect(T.at(b.state, "sa"), 1);
+    T.expect(T.at(b.state, "win"), null);
+    T.expect(T.at(b.state, "srv"), "B");   // B received first: serves set 2
+    b.apply("point", "B");                   // starts set 2
+    T.expect(T.at(b.state, "set"), 2);
+    T.expect(T.at(b.state, "a"), 0);
+    T.expect(T.at(b.state, "b"), 1);
+    T.scoreTimes(b, "B", 20);                  // set 2 to B
+    T.expect(T.at(b.state, "sb"), 1);
+    b.apply("point", "A");                   // set 3
+    T.expect(T.at(b.state, "set"), 3);
+    T.expect(T.at(b.state, "to"), 15);
+    T.scoreTimes(b, "A", 4);                   // 5-0: switch every 5 in a set to 15
+    T.expect(T.at(b.state, "sw"), true);
+    T.scoreTimes(b, "A", 9);                   // 14-0: match point
+    T.expect(T.at(b.state, "mp"), "A");
+    b.apply("point", "A");
+    T.expect(T.at(b.state, "win"), "A");
+    return true;
+}
+
+(:test)
+function localUndoAndTimeouts(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 2);
+    b.apply("point", "B");
+    b.apply("point", "B");
+    b.apply("undo", null);
+    T.expect(T.at(b.state, "b"), 1);
+    T.expect(T.at(b.state, "srv"), "B");
+    b.apply("undo", null);
+    T.expect(T.at(b.state, "b"), 0);
+    T.expect(T.at(b.state, "srv"), "A");
+    T.expect(T.at(b.apply("undo", null), "error"), "nothing_to_undo");
+
+    T.expect(T.at(b.apply("timeout", "A"), "ok"), true);
+    T.expect(T.at(b.state, "ta"), 1);
+    T.expect(T.at(b.snapshot(), "tl") != null, true);  // countdown runs
+    T.expect(T.at(b.apply("timeout", "A"), "error"), "no timeouts left");
+    b.apply("point", "A");                           // a point ends it
+    T.expect(T.at(b.snapshot(), "tl"), null);
+    b.apply("new_match", null);
+    T.expect(T.at(b.state, "ta"), 0);
+    T.expect(T.at(b.state, "a"), 0);
+    return true;
+}
+
+(:test)
+function localSwitchIntervalAndFirstServer(logger as Logger) as Boolean {
+    var b = T.freshWith(21, 1, 2, 4, "B");
+    T.expect(T.at(b.state, "srv"), "B");      // B serves first
+    T.expect(T.at(b.state, "pb"), 1);
+    T.scoreTimes(b, "A", 3);
+    T.expect(T.at(b.state, "sw"), false);
+    b.apply("point", "A");                    // total 4: switch every 4
+    T.expect(T.at(b.state, "sw"), true);
+    var never = T.freshWith(21, 1, 2, 0, "A");
+    T.scoreTimes(never, "A", 14);
+    T.expect(T.at(never.state, "sw"), false);  // 0 = no side switches
+    return true;
+}
+
+(:test)
+function localSettingsApplyBeforeTheFirstPoint(logger as Logger) as Boolean {
+    var b = T.freshWith(21, 1, 2, -1, "A");
+    b.configure(15, 3, 2, -1, "B");            // nothing played yet: at once
+    T.expect(T.at(b.state, "to"), 15);
+    T.expect(T.at(b.state, "srv"), "B");
+    b.apply("point", "A");
+    b.configure(11, 1, 2, -1, "A");            // match running: next match
+    T.expect(T.at(b.state, "to"), 15);
+    T.expect(T.at(b.state, "a"), 1);
+    b.apply("new_match", null);
+    T.expect(T.at(b.state, "to"), 11);
+    T.expect(T.at(b.snapshot(), "el") != null, true);  // the match clock runs
+    return true;
+}

@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: MIT
+//
+// Standalone scoring on the watch, used ONLY when no board URL is set (no
+// scoreboard, no phone). With a board, the board's MatchEngine is the single
+// source of truth (CLAUDE.md invariant #1) and this class is not used.
+//
+// A small subset of the beach rules: points to win (win by two), best of 1 or
+// 3 (deciding set to 15), side switches (standard: every 7 points of the set
+// total, 5 in a set to 15; or every N; or never), the first serving team,
+// side-outs and the serving order per team, one timeout per team and set
+// (30 s), undo, and the match clock ("el"). It produces the same compact state as the board's
+// watch protocol ("s", docs/watch_protocol.md), so the screen is the same.
+
+import Toybox.Application;
+import Toybox.Lang;
+import Toybox.Time;
+
+class LocalBoard {
+    const TIMEOUT_S = 30;
+    const MAX_UNDO = 60;
+
+    var state as Dictionary = {};
+    private var _history as Array<Dictionary> = [] as Array<Dictionary>;
+    private var _points as Number = 21;
+    private var _bestOf as Number = 1;
+    private var _players as Number = 2;
+    private var _switchEvery as Number = -1;  // -1 standard (7 / 5), 0 never, N
+    private var _first as String = "A";       // team serving first in set 1
+
+    function initialize(points as Number, bestOf as Number, players as Number, switchEvery as Number,
+                        first as String) {
+        var saved = Application.Storage.getValue("local");
+        if (saved instanceof Dictionary && saved["to"] instanceof Number && saved["t0"] instanceof Number) {
+            state = saved;
+            var h = Application.Storage.getValue("localHist");
+            if (h instanceof Array) {
+                _history = h as Array<Dictionary>;
+            }
+        }
+        configure(points, bestOf, players, switchEvery, first);
+    }
+
+    //! Match settings: at once if no point has been played yet (or there is
+    //! no match), otherwise with the next new match.
+    function configure(points as Number, bestOf as Number, players as Number, switchEvery as Number,
+                       first as String) as Void {
+        _points = points < 5 ? 5 : (points > 99 ? 99 : points);
+        _bestOf = bestOf == 3 ? 3 : 1;
+        _players = players < 1 ? 1 : (players > 4 ? 4 : players);
+        _switchEvery = switchEvery < 0 ? -1 : (switchEvery > 99 ? 99 : switchEvery);
+        _first = first.equals("B") ? "B" : "A";
+        if (!(state["to"] instanceof Number) || notStarted()) {
+            reset();
+        }
+    }
+
+    function notStarted() as Boolean {
+        if (state["a"] != 0 || state["b"] != 0 || state["sa"] != 0 || state["sb"] != 0 ||
+            state["set"] != 1 || _history.size() > 0) {
+            return false;
+        }
+        return true;
+    }
+
+    function save() as Void {
+        Application.Storage.setValue("local", state as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+        Application.Storage.setValue("localHist", _history as Array<Application.Storage.ValueType>);
+    }
+
+    //! Applies one watch-protocol intent: {"do": ..., "team": ...}.
+    //! Returns {"ok": true} or {"ok": false, "error": "..."}.
+    function apply(what as String, team as String?) as Dictionary {
+        if (what.equals("point")) {
+            return point(team != null ? team : "A");
+        } else if (what.equals("undo")) {
+            if (_history.size() == 0) {
+                return {"ok" => false, "error" => "nothing_to_undo"};
+            }
+            state = _history[_history.size() - 1];
+            _history = _history.slice(0, _history.size() - 1) as Array<Dictionary>;
+        } else if (what.equals("timeout")) {
+            return timeout(team);
+        } else if (what.equals("end_timeout")) {
+            state["toAt"] = null;
+        } else if (what.equals("new_match")) {
+            reset();
+        }
+        return {"ok" => true};
+    }
+
+    //! The compact state with the timeout's seconds left filled in.
+    function snapshot() as Dictionary {
+        var s = copy(state);
+        var now = Time.now().value();
+        var at = state["toAt"];
+        var left = at instanceof Number ? TIMEOUT_S - (now - at) : 0;
+        s["tl"] = left > 0 ? left : null;
+        var t0 = state["t0"];
+        var t1 = state["t1"];
+        s["el"] = t0 instanceof Number ? (t1 instanceof Number ? t1 : now) - t0 : null;
+        return s;
+    }
+
+    // ---- Rules ---------------------------------------------------------------------
+
+    private function reset() as Void {
+        _history = [] as Array<Dictionary>;
+        state = {
+            "a" => 0, "b" => 0, "sa" => 0, "sb" => 0, "set" => 1, "to" => _points,
+            "srv" => _first, "first" => _first, "pa" => _first.equals("A") ? 1 : 0,
+            "pb" => _first.equals("B") ? 1 : 0, "p" => _players >= 2 ? 1 : 0,
+            "switch" => _switchEvery, "t0" => Time.now().value(), "t1" => null,
+            "left" => "A", "na" => "Team A", "nb" => "Team B", "sp" => null, "mp" => null,
+            "sw" => false, "ta" => 0, "tb" => 0, "toAt" => null, "win" => null,
+            "over" => false, "bestOf" => _bestOf, "players" => _players, "points" => _points
+        };
+    }
+
+    private function point(team as String) as Dictionary {
+        if (state["win"] != null) {
+            return {"ok" => false, "error" => "match_over"};
+        }
+        _history.add(copy(state));
+        if (_history.size() > MAX_UNDO) {
+            _history = _history.slice(1, null) as Array<Dictionary>;
+        }
+        var s = state;
+        if (s["over"] == true) {
+            nextSet();
+        }
+        s["toAt"] = null;  // a point ends a running timeout
+        var mine = team.equals("A") ? "a" : "b";
+        var theirs = team.equals("A") ? "b" : "a";
+        if (!team.equals(s["srv"] as String)) {  // side-out: the next server of that team
+            s["srv"] = team;
+            var key = team.equals("A") ? "pa" : "pb";
+            var n = s["players"] as Number;
+            var cur = s[key] as Number;
+            s[key] = cur == 0 ? 1 : (cur % n) + 1;
+        }
+        s[mine] = (s[mine] as Number) + 1;
+        var a = s["a"] as Number;
+        var b = s["b"] as Number;
+        var to = s["to"] as Number;
+        var hi = s[mine] as Number;
+        var lo = s[theirs] as Number;
+        s["sw"] = false;
+        if (hi >= to && hi - lo >= 2) {  // set won
+            var setsKey = team.equals("A") ? "sa" : "sb";
+            s[setsKey] = (s[setsKey] as Number) + 1;
+            if ((s[setsKey] as Number) * 2 > (s["bestOf"] as Number)) {
+                s["win"] = team;
+                s["t1"] = Time.now().value();  // the match clock stops
+            } else {
+                s["over"] = true;  // the next point starts the next set
+                s["srv"] = other(s["first"] as String);  // the team that received first serves first
+            }
+        } else {
+            var every = s["switch"];
+            var interval = every instanceof Number && every >= 0 ? every : (to >= 21 ? 7 : 5);
+            if (interval > 0 && (a + b) % interval == 0) {
+                s["sw"] = true;
+                s["left"] = other(s["left"] as String);
+            }
+        }
+        updateServer();
+        updatePoints();
+        return {"ok" => true};
+    }
+
+    private function nextSet() as Void {
+        var s = state;
+        s["set"] = (s["set"] as Number) + 1;
+        s["a"] = 0;
+        s["b"] = 0;
+        s["over"] = false;
+        s["ta"] = 0;
+        s["tb"] = 0;
+        var deciding = (s["bestOf"] as Number) == 3 && (s["set"] as Number) == 3;
+        s["to"] = deciding ? 15 : (s["points"] as Number);
+        s["first"] = s["srv"];  // chosen when the last set ended
+        var first = s["srv"] as String;
+        s["pa"] = first.equals("A") ? 1 : 0;
+        s["pb"] = first.equals("B") ? 1 : 0;
+    }
+
+    private function timeout(team as String?) as Dictionary {
+        if (state["win"] != null || state["over"] == true) {
+            return {"ok" => false, "error" => "a timeout is only possible during a set"};
+        }
+        if (team != null) {
+            var key = team.equals("A") ? "ta" : "tb";
+            if ((state[key] as Number) >= 1) {
+                return {"ok" => false, "error" => "no timeouts left"};
+            }
+            _history.add(copy(state));
+            state[key] = (state[key] as Number) + 1;
+        }
+        state["toAt"] = Time.now().value();
+        return {"ok" => true};
+    }
+
+    //! "p": the serving player's number (0 = no numbers with 1 player).
+    private function updateServer() as Void {
+        var s = state;
+        if ((s["players"] as Number) < 2) {
+            s["p"] = 0;
+            return;
+        }
+        if (s["over"] == true) {
+            s["p"] = 1;  // the next set starts each team's order again
+            return;
+        }
+        var key = (s["srv"] as String).equals("A") ? "pa" : "pb";
+        var cur = s[key] as Number;
+        s["p"] = cur == 0 ? 1 : cur;
+    }
+
+    //! Set point / match point ("A", "B", "AB" or null), as on the board.
+    private function updatePoints() as Void {
+        var s = state;
+        s["sp"] = null;
+        s["mp"] = null;
+        if (s["win"] != null || s["over"] == true) {
+            return;
+        }
+        var sp = "";
+        var mp = "";
+        var to = s["to"] as Number;
+        var need = (s["bestOf"] as Number) / 2 + 1;
+        var teams = ["A", "B"];
+        for (var i = 0; i < 2; i++) {
+            var t = teams[i];
+            var mine = (s[t.equals("A") ? "a" : "b"] as Number) + 1;
+            var theirs = s[t.equals("A") ? "b" : "a"] as Number;
+            if (mine >= to && mine - theirs >= 2) {
+                sp += t;
+                if ((s[t.equals("A") ? "sa" : "sb"] as Number) + 1 >= need) {
+                    mp += t;
+                }
+            }
+        }
+        s["sp"] = sp.length() > 0 ? sp : null;
+        s["mp"] = mp.length() > 0 ? mp : null;
+    }
+
+    private function copy(d as Dictionary) as Dictionary {
+        var out = {};
+        var keys = d.keys();
+        for (var i = 0; i < keys.size(); i++) {
+            out[keys[i]] = d[keys[i]];
+        }
+        return out;
+    }
+}
