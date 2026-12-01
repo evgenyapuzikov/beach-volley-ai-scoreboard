@@ -1,6 +1,8 @@
 <properties>
   <!-- The board's watch endpoint, e.g. https://<host>:8080/watch (docs/watch_protocol.md). -->
   <property id="ServerUrl" type="string"></property>
+  <!-- false = "Watch only": score on the watch, never contact the board (URL and token stay saved). -->
+  <property id="UseBoard" type="boolean">true</property>
   <!-- Webhook token set on the board's admin page (empty if none). -->
   <property id="Token" type="string"></property>
   <!-- 0 = team A, 1 = team B: which side "US" is. -->

@@ -2,6 +2,9 @@
   <setting propertyKey="@Properties.ServerUrl" title="@Strings.UrlTitle">
     <settingConfig type="alphaNumeric"/>
   </setting>
+  <setting propertyKey="@Properties.UseBoard" title="@Strings.UseBoardTitle">
+    <settingConfig type="boolean"/>
+  </setting>
   <setting propertyKey="@Properties.Token" title="@Strings.TokenTitle">
     <settingConfig type="alphaNumeric"/>
   </setting>
