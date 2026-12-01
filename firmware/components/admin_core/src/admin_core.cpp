@@ -620,13 +620,8 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
   if (head == "watch" && parts.size() == 1 && (m == "GET" || m == "PUT")) {
     if (m == "PUT") {
       const JsonValue* t = data.get("token");
-      if (!t || !t->is(JsonValue::Type::String) || t->text.size() > kMaxTokenLength)
-        return error(400, "\"token\" must be a string of at most 64 characters (\"\" = no token)");
-      for (char c : t->text)
-        if (c <= ' ' || c > '~') return error(400, "\"token\" must be printable ASCII without spaces");
-      watch_token_ = t->text;
-      if (watch_token_.empty()) p_.secrets->erase("watch_token");
-      else p_.secrets->set("watch_token", watch_token_);
+      if (!t || !t->is(JsonValue::Type::String) || !set_watch_token(t->text))
+        return error(400, "\"token\" must be at most 64 printable ASCII characters without spaces (\"\" = no token)");
     }
     JsonWriter w;
     w.begin_object().kv("ok", true).kv("token_set", !watch_token_.empty());
@@ -816,6 +811,16 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
 
 // ---- Garmin webhook ---------------------------------------------------------------------------------
 
+bool AdminCore::set_watch_token(const std::string& token) {
+  if (token.size() > kMaxTokenLength) return false;
+  for (char c : token)
+    if (c <= ' ' || c > '~') return false;
+  watch_token_ = token;
+  if (watch_token_.empty()) p_.secrets->erase("watch_token");
+  else p_.secrets->set("watch_token", watch_token_);
+  return true;
+}
+
 bool AdminCore::token_ok(const HttpRequest& req, const std::string& query) const {
   if (watch_token_.empty()) return true;
   std::string given = req.header("X-BeachRef-Token");
@@ -969,7 +974,8 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
     id = v->text;
   }
   const JsonValue* d = data.get("do");
-  if (!d || !d->is(JsonValue::Type::String)) return error(400, "\"do\" missing (point, undo, timeout, end_timeout, sync)");
+  if (!d || !d->is(JsonValue::Type::String))
+    return error(400, "\"do\" missing (point, undo, timeout, end_timeout, new_match, sync)");
   action = d->text;
   if (const JsonValue* t = data.get("team")) {
     if (!t->is(JsonValue::Type::String) || (t->text != "A" && t->text != "B"))
@@ -993,8 +999,10 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
     if (!team.empty()) args = R"({"team":")" + team + "\"}";
   } else if (action == "end_timeout") {
     tool = "end_timeout";
+  } else if (action == "new_match") {
+    tool = "reset_match";  // same teams and settings, 0-0 (like the voice "new match")
   } else if (action != "sync") {
-    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, sync)");
+    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, new_match, sync)");
   }
 
   // A retried request (same or older seq from this watch) is not applied again.

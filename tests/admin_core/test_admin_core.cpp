@@ -481,6 +481,8 @@ TEST_F(AdminCoreTest, WatchPointsAreAppliedOncePerSeq) {
   EXPECT_EQ(match.calls.back(), R"(start_timeout {"team":"B"})");
   watch(R"({"v":1,"id":"w1","seq":5,"do":"end_timeout"})");
   EXPECT_EQ(match.calls.back(), "end_timeout {}");
+  watch(R"({"v":1,"id":"w1","seq":6,"do":"new_match"})");
+  EXPECT_EQ(match.calls.back(), "reset_match {}");
   const std::size_t calls = match.calls.size();
   r = watch(R"({"v":1,"do":"sync"})");  // no seq, nothing applied
   EXPECT_TRUE(r.get("ok")->boolean);
@@ -538,4 +540,15 @@ TEST_F(AdminCoreTest, WatchTokenProtectsWatchAndGarmin) {
   EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":"has space"})").status, 400);
   EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":""})").status, 200);  // open again
   EXPECT_EQ(req("GET", "/garmin-score?team=A").status, 200);
+}
+
+TEST_F(AdminCoreTest, SetWatchTokenDirectly) {
+  EXPECT_TRUE(core.set_watch_token("from-env"));
+  EXPECT_EQ(secrets.m["watch_token"], "from-env");
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"do":"sync"})").status, 401);
+  EXPECT_FALSE(core.set_watch_token("has space"));
+  EXPECT_FALSE(core.set_watch_token(std::string(65, 'x')));
+  EXPECT_EQ(secrets.m["watch_token"], "from-env");  // unchanged
+  EXPECT_TRUE(core.set_watch_token(""));
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"do":"sync"})").status, 200);
 }

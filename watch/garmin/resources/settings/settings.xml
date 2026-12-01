@@ -1,0 +1,20 @@
+<settings>
+  <setting propertyKey="@Properties.ServerUrl" title="@Strings.UrlTitle">
+    <settingConfig type="alphaNumeric"/>
+  </setting>
+  <setting propertyKey="@Properties.Token" title="@Strings.TokenTitle">
+    <settingConfig type="alphaNumeric"/>
+  </setting>
+  <setting propertyKey="@Properties.MyTeam" title="@Strings.TeamTitle">
+    <settingConfig type="list">
+      <listEntry value="0">@Strings.TeamA</listEntry>
+      <listEntry value="1">@Strings.TeamB</listEntry>
+    </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.Vibrate" title="@Strings.VibrateTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.ErrorSound" title="@Strings.ErrorSoundTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+</settings>

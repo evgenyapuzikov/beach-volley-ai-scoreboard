@@ -30,7 +30,7 @@ phone / laptop browser ──HTTPS :8080──> Caddy ──> app (server.py --v
 | | |
 |---|---|
 | Password | Browser login (Caddy basic auth) on everything except `/garmin-score` and `/watch` |
-| Watch token | Set one on the admin page (Garmin card, or `PUT /api/v1/watch`): then `/watch` and `/garmin-score` need it |
+| Watch token | `BEACHREF_WATCH_TOKEN` in `.env` (applied at every start): then `/watch` and `/garmin-score` need it. The admin page can change it too, but the demo keeps secrets in memory only, so that lasts until the next restart |
 | Admin PIN | `BEACHREF_ADMIN_PIN`, set at first start: protects `/admin/` settings |
 | Gemini key | `GEMINI_API_KEY` in `deploy/.env` on the VM only: never in git or the image |
 | Voice requests | 20 per minute, everyone together (`BEACHREF_VOICE_PER_MINUTE`) |
@@ -43,7 +43,7 @@ turn is one or a few Flash-Lite requests.
 
 `/garmin-score` and `/watch` stay open (no password), as on the board, so a
 watch can reach them: they can only change the score. Scanners do probe the
-port, so **set a watch token** before sharing the URL with a watch app
+port, so **set a watch token** (`BEACHREF_WATCH_TOKEN` in `.env`) before sharing the URL with a watch app
 ([watch_protocol.md](watch_protocol.md)). The third-party app's payload is
 still being mapped ([garmin_payload.md](garmin_payload.md)).
 
@@ -95,7 +95,7 @@ for f in docker-compose.yml Caddyfile .env.example; do
 done
 cp .env.example .env && chmod 600 .env
 docker run --rm caddy:2 caddy hash-password --plaintext 'the-password-for-friends'
-nano .env        # SITE_HOST, ACME_EMAIL, BASIC_AUTH_HASH (in single quotes), GEMINI_API_KEY, BEACHREF_ADMIN_PIN
+nano .env        # SITE_HOST, ACME_EMAIL, BASIC_AUTH_HASH (in single quotes), GEMINI_API_KEY, BEACHREF_ADMIN_PIN, BEACHREF_WATCH_TOKEN
 docker compose pull && docker compose up -d
 docker compose logs -f                              # Ctrl+C to stop watching
 ```

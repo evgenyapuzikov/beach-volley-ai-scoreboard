@@ -504,6 +504,12 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
       if (opts.personas.empty()) opts.personas.push_back("classic");
     }
     admin_->set_options(std::move(opts));
+    // Watch token from the environment (cloud demo): the simulator keeps
+    // secrets in memory only, so the server passes it at every start.
+    if (const JsonValue* t = req.get("watch_token")) {
+      if (!t->is(JsonValue::Type::String) || !admin_->set_watch_token(t->text))
+        return error("admin_config: \"watch_token\" must be at most 64 printable ASCII characters without spaces");
+    }
     JsonWriter w;
     w.begin_object().kv("ok", true).end_object();
     return std::move(w).str();

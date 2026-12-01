@@ -1,0 +1,12 @@
+<properties>
+  <!-- The board's watch endpoint, e.g. https://<host>:8080/watch (docs/watch_protocol.md). -->
+  <property id="ServerUrl" type="string"></property>
+  <!-- Webhook token set on the board's admin page (empty if none). -->
+  <property id="Token" type="string"></property>
+  <!-- 0 = team A, 1 = team B: which side "US" is. -->
+  <property id="MyTeam" type="number">0</property>
+  <!-- Short vibration when the board confirms a point (off: saves battery). -->
+  <property id="Vibrate" type="boolean">false</property>
+  <!-- Error tone when an action fails or the board cannot be reached. -->
+  <property id="ErrorSound" type="boolean">true</property>
+</properties>

@@ -338,6 +338,17 @@ class AdminApiTest(unittest.TestCase):
         self.assertTrue(r["s"]["sw"])
         self.assertEqual(r["s"]["left"], "B")  # auto swap
 
+    def test_watch_token_from_the_server_option(self):
+        self.stop()
+        self.httpd, self.sim = server.serve(SIM, "127.0.0.1", 0, str(self.state), None,
+                                            log=self.logs.append, watch_token="env-token")
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.c = Client(self.base)
+        self.assertEqual(self.c.post("/watch", {"v": 1, "do": "sync"})[0], 401)
+        self.assertEqual(self.c.get("/garmin-score?team=A&token=env-token")[0], 200)
+        self.assertTrue(self.c.get("/api/v1/watch")[1]["token_set"])
+
     def test_garmin_mapping_is_configurable(self):
         status, r = self.c.put("/api/v1/garmin", {"team_field": "side", "home_team": "B"})
         self.assertEqual(status, 200, r)

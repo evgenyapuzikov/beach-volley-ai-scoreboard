@@ -8,6 +8,8 @@ buttons (banners, side switches, commentary all fire), and every reply carries
 the board's compact state for the watch to show. The watch never computes the
 score from rules.
 
+The Garmin app lives in [`watch/garmin/`](../watch/garmin/README.md).
+
 Transport now: HTTPS (`POST /watch`, through Garmin Connect on the phone).
 Later the same messages go over BLE (phase 4C); only the transport changes.
 
@@ -27,7 +29,7 @@ so the board, the simulator and the cloud demo all speak it.
 | `v` | required | protocol version, `1` |
 | `id` | optional | the watch, 1–32 characters (default `"watch"`); each watch has its own `seq` counter |
 | `seq` | required except `sync` | positive integer, +1 per new action. A request whose `seq` is not higher than the last one the board applied for this `id` is **not applied again** (`"dup": true`): retries after a lost reply are safe |
-| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `sync` (state only) |
+| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `new_match` (0-0 with the same teams and settings; the watch asks first), `sync` (state only) |
 | `team` | | `"A"` or `"B"`: the board's team ids. The watch maps "us / them" to these itself (setting "my team") |
 
 The board remembers the last `seq` of up to 8 watches, in memory (a board
@@ -77,7 +79,10 @@ On a public URL (cloud demo, future relay) set a **token** on the admin page
 (`PUT /api/v1/watch {"token": "..."}`, PIN; write-only, kept as a secret).
 Then `/watch` **and** `/garmin-score` need it, as header
 `X-BeachRef-Token: <token>` or query `?token=<token>` (for apps that can only
-set a URL). `"token": ""` removes it.
+set a URL). `"token": ""` removes it. On the board the token is kept in its
+secret storage; the simulator / cloud demo keeps secrets in memory only, so
+there set it with `--watch-token` / `BEACHREF_WATCH_TOKEN` (applied at every
+start, [deploy.md](deploy.md)).
 
 ## Watch behaviour (guidance for the app)
 

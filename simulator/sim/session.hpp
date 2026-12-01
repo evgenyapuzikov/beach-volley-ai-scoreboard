@@ -33,7 +33,8 @@
 //   Admin REST API (firmware/components/admin_core, the same code as the board):
 //     http {method, target, headers?: [[name, value], ...], body?: "..."}
 //       -> {"ok": true, "status": N, "content_type", "headers": [[..]], "body": "..."}
-//     admin_config {personas: [...]}      persona names offered by /api/v1/options
+//     admin_config {personas: [...], watch_token?}  persona names offered by /api/v1/options;
+//                                   watch/webhook token (secrets are memory-only here)
 //   status | state | summary      engine JSON (query_status / full / post-match)
 //   frame                         {width, height, screen, banner, rgb(base64), status,
 //                                  brightness (0..1, applied to rgb), climate,
