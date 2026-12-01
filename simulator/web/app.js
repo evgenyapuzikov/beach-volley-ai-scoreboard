@@ -216,7 +216,10 @@ function showStatus(frame) {
       : s.points_until_side_switch == null ? "no side switches" : `switch in ${s.points_until_side_switch}`,
     `left: ${s.teams[s.left_team]}`,
     `to ${s.set_target}, timeouts ${s.timeouts.A}–${s.timeouts.B}`,
-    frame.timeout ? `TIMEOUT ${frame.timeout.seconds_left}s` : "",
+    !frame.timeout ? ""
+      : frame.timeout.break
+        ? `BREAK ${Math.floor(frame.timeout.seconds_left / 60)}:${String(frame.timeout.seconds_left % 60).padStart(2, "0")}`
+        : `TIMEOUT ${frame.timeout.seconds_left}s`,
     `screen: ${frame.screen}${frame.banner ? " " + frame.banner : ""}`,
   ];
   $("readout").textContent = parts.filter(Boolean).join("  ·  ");
@@ -420,6 +423,8 @@ function wire() {
   $("timeoutL").onclick = () => cmd({ cmd: "start_timeout", team: sideTeam("left") });
   $("timeoutR").onclick = () => cmd({ cmd: "start_timeout", team: sideTeam("right") });
   $("timeoutEnd").onclick = () => cmd({ cmd: "end_timeout" });
+  $("timerStart").onclick = () => cmd({ cmd: "start_timer", seconds: Number($("timerLen").value) });
+  $("timerStop").onclick = () => cmd({ cmd: "stop_timer" });
   $("swap").onclick = () => cmd({ cmd: "swap_sides" });
   $("reset").onclick = doReset;
   $("boot").onclick = () => cmd({ cmd: "boot", text: $("bootText").value, seconds: 8 });

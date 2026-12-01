@@ -63,6 +63,22 @@
       "parameters": {"type": "object", "properties": {}, "required": []}
     },
     {
+      "name": "start_timer",
+      "description": "Start a break timer, e.g. the pause between sets: the board shows the time left as m:ss full screen and whistles at the end. Use for 'timer three minutes', 'two minute break' and the like (convert to seconds). A new point, stop_timer or a team timeout ends it. query_status reports the time left.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "seconds": {"type": "integer", "minimum": 10, "maximum": 600, "description": "Length in seconds, 10 s up to 10 minutes (e.g. 180 for three minutes)."}
+        },
+        "required": ["seconds"]
+      }
+    },
+    {
+      "name": "stop_timer",
+      "description": "Stop the running break timer (or timeout countdown) early, without the whistle.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
       "name": "show_address",
       "description": "Show the board's network address (IP and beachref.local) on the panel for a few seconds, so someone can open the admin page.",
       "parameters": {"type": "object", "properties": {}, "required": []}

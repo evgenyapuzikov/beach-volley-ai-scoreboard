@@ -402,6 +402,32 @@ TEST(SimSession, TimeoutCountdownInFramesThenWhistleCounter) {
   EXPECT_TRUE(contains(f, R"("timeouts_over":1)"));
 }
 
+TEST(SimSession, BreakTimerInFramesAndWatchState) {
+  Session s;
+  // The watch protocol's state ("bt" break, "tl" team timeout).
+  auto sync = [&s](uint64_t t) {
+    return call(s, R"({"cmd":"http","method":"POST","target":"/watch",)"
+                   R"("headers":[["Content-Type","application/json"]],"body":"{\"v\":1,\"do\":\"sync\"}"})", t);
+  };
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"start_timer","seconds":120})", 1000)));
+  std::string f = call(s, R"({"cmd":"frame"})", 31500);
+  EXPECT_TRUE(contains(f, R"("timeout":{"team":null,"seconds_left":90,"break":true})")) << f.substr(0, 200);
+  EXPECT_TRUE(contains(f, R"("banner":"BREAK")"));
+  std::string w = sync(31500);
+  EXPECT_TRUE(contains(w, R"(\"bt\":90)")) << w;
+  EXPECT_TRUE(contains(w, R"(\"tl\":null)")) << w;  // not a team timeout
+  f = call(s, R"({"cmd":"frame"})", 121500);
+  EXPECT_TRUE(contains(f, R"("timeout":null)"));
+  EXPECT_TRUE(contains(f, R"("timeouts_over":1)"));  // whistle
+  EXPECT_TRUE(contains(sync(121500), R"(\"bt\":null)"));
+  // stop_timer ends it without a whistle.
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"start_timer","seconds":60})", 130000)));
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"stop_timer"})", 131000)));
+  f = call(s, R"({"cmd":"frame"})", 200000);
+  EXPECT_TRUE(contains(f, R"("timeout":null)"));
+  EXPECT_TRUE(contains(f, R"("timeouts_over":1)"));
+}
+
 TEST(SimSession, ShowAddressShowsTheBootText) {
   Session s;
   ASSERT_TRUE(ok(call(s, R"({"cmd":"boot","text":"beachref.local 10.0.0.7","seconds":0})", 0)));

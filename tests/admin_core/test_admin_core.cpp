@@ -481,6 +481,12 @@ TEST_F(AdminCoreTest, WatchPointsAreAppliedOncePerSeq) {
   EXPECT_EQ(match.calls.back(), R"(start_timeout {"team":"B"})");
   watch(R"({"v":1,"id":"w1","seq":5,"do":"end_timeout"})");
   EXPECT_EQ(match.calls.back(), "end_timeout {}");
+  watch(R"({"v":1,"id":"w9","seq":1,"do":"timer","seconds":180})");
+  EXPECT_EQ(match.calls.back(), R"(start_timer {"seconds":180})");
+  watch(R"({"v":1,"id":"w9","seq":2,"do":"stop_timer"})");
+  EXPECT_EQ(match.calls.back(), "stop_timer {}");
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"id":"w9","seq":3,"do":"timer"})").status, 400);  // no seconds
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"id":"w9","seq":3,"do":"timer","seconds":601})").status, 400);
   watch(R"({"v":1,"id":"w1","seq":6,"do":"new_match"})");
   EXPECT_EQ(match.calls.back(), "reset_match {}");
   watch(R"({"v":1,"id":"w1","seq":7,"do":"settings","win_points":15,"side_switch_interval":5,"team":"B"})");
@@ -503,6 +509,7 @@ TEST_F(AdminCoreTest, WatchFailedActionStillReturnsState) {
   // Defaults when the backend's status has fewer fields.
   EXPECT_EQ(r.get("s")->get("na")->text, "Team 1");
   EXPECT_EQ(r.get("s")->get("tl")->type, JsonValue::Type::Null);
+  EXPECT_EQ(r.get("s")->get("bt")->type, JsonValue::Type::Null);  // no break timer
   EXPECT_EQ(r.get("s")->get("el")->type, JsonValue::Type::Null);  // backend without a clock
 }
 

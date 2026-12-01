@@ -144,8 +144,9 @@ bool CommandSet::parse(const std::string& text, CommandSet* out, std::string* er
       }
       if (const JsonValue* say = item.get("say")) {
         if (!say->is(JsonValue::Type::String) ||
-            (say->text != "score" && say->text != "server" && say->text != "sets" && say->text != "time"))
-          return fail(error, c.id + ": \"say\" must be score, server, sets or time");
+            (say->text != "score" && say->text != "server" && say->text != "sets" && say->text != "time" &&
+             say->text != "timer"))
+          return fail(error, c.id + ": \"say\" must be score, server, sets, time or timer");
         if (c.tool != "query_status") return fail(error, c.id + ": \"say\" is only for query_status");
         c.say = say->text;
       }
@@ -271,6 +272,21 @@ std::vector<std::string> SpokenReply::match_time(const MatchEngine& e, uint64_t 
   return out;
 }
 
+std::vector<std::string> SpokenReply::duration(long seconds) {
+  if (seconds < 0) seconds = 0;
+  const long m = seconds / 60, s = seconds % 60;
+  std::vector<std::string> out;
+  if (m > 0) {
+    out = number(m);
+    out.push_back(m == 1 ? "minute" : "minutes");
+  }
+  if (s > 0 || m == 0) {
+    append(&out, number(s));
+    out.push_back(s == 1 ? "second" : "seconds");
+  }
+  return out;
+}
+
 std::vector<std::string> SpokenReply::vocabulary(long max_number) {
   std::set<std::string> ids{"all",       "ace",        "set_point",  "match_point", "switch_sides",
                             "timeout",   "set_over",   "match_over", "undo",        "sides_switched",
@@ -282,7 +298,8 @@ std::vector<std::string> SpokenReply::vocabulary(long max_number) {
                             "right",     "sets",       "minute",     "minutes",     "team_timeout",
                             "seconds",   "no_timeouts", "play_on",   "time_up",     "whistle",
                             "address_shown", "quiet_mode", "talk_more", "trash_talk_on",
-                            "brightness", "percent_plain"};
+                            "brightness", "percent_plain", "second", "break_timer", "no_timer",
+                            "timer_stopped"};
   for (long n = -max_number; n <= max_number; ++n)
     for (const std::string& id : number(n)) ids.insert(id);
   return {ids.begin(), ids.end()};
@@ -431,6 +448,14 @@ std::vector<std::string> CommandRouter::reply(const LocalCommand& c, const ToolR
     return out;
   }
   if (c.tool == "end_timeout") return {"play_on"};
+  if (c.tool == "start_timer") {  // "break, three minutes"
+    long seconds = 0;
+    arg_int(c.args_json, "seconds", &seconds);
+    out.push_back("break_timer");
+    append(&out, SpokenReply::duration(seconds));
+    return out;
+  }
+  if (c.tool == "stop_timer") return {"timer_stopped"};
   if (c.tool == "show_address") return {"address_shown"};
   if (c.tool == "set_commentary") {
     const std::string level = c.args_json.find("silent") != std::string::npos      ? "quiet_mode"
@@ -442,6 +467,13 @@ std::vector<std::string> CommandRouter::reply(const LocalCommand& c, const ToolR
     if (c.say == "server") return SpokenReply::server(engine_);
     if (c.say == "sets") return SpokenReply::sets(engine_);
     if (c.say == "time") return SpokenReply::match_time(engine_, now_ms);
+    if (c.say == "timer") {
+      const uint32_t left = dispatcher_.break_seconds_left(now_ms);
+      if (left == 0) return {"no_timer"};
+      out.push_back("break_timer");
+      append(&out, SpokenReply::duration(static_cast<long>(left)));
+      return out;
+    }
     return SpokenReply::score(engine_);
   }
   if (c.tool == "add_point") {

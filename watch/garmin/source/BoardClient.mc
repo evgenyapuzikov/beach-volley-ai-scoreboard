@@ -55,6 +55,7 @@ class BoardClient {
     private var _syncEveryS as Number = 20;  // 0 = no automatic sync
     private var _nextRetryS as Number = 0;
     private var _local as LocalBoard? = null;
+    private var _breakBuzzedAt as Number = 0;  // end time of the break already buzzed
     private var _recorder as Recorder?;
 
     function initialize(recorder as Recorder?) {
@@ -189,6 +190,9 @@ class BoardClient {
     function undo() as Void { act("undo", null, null); }
     function timeout(team as String) as Void { act("timeout", team, null); }
     function endTimeout() as Void { act("end_timeout", null, null); }
+    //! Break timer (e.g. between sets), 10 s .. 10 min.
+    function startBreak(seconds as Number) as Void { act("timer", null, {"seconds" => seconds}); }
+    function stopBreak() as Void { act("stop_timer", null, null); }
     function newMatch() as Void { act("new_match", null, null); }
 
     // ---- Match settings (watch menu) ---------------------------------------------
@@ -265,7 +269,8 @@ class BoardClient {
     private function act(what as String, team as String?, extra as Dictionary?) as Void {
         if (_local != null) {
             var board = _local as LocalBoard;
-            var r = board.apply(what, team);
+            var r = what.equals("timer") ? board.startBreak((extra as Dictionary)["seconds"] as Number)
+                                         : board.apply(what, team);
             board.save();
             publish(board.snapshot());
             if (r["ok"] == true) {
@@ -367,8 +372,9 @@ class BoardClient {
 
     function onTick() as Void {
         var now = nowS();
+        breakAlert(now);
         if (_local != null) {
-            if (state != null && state["tl"] != null) {
+            if (state != null && (state["tl"] != null || state["bt"] != null)) {
                 publish((_local as LocalBoard).snapshot());  // the countdown runs out on the watch
             }
         } else if (_inFlight == null) {
@@ -418,6 +424,23 @@ class BoardClient {
             alert([600], Attention.TONE_LAP);                          // set won
         } else if (next["sw"] == true && pointsAfter > pointsBefore) {
             alert([150, 150, 150], Attention.TONE_ALERT_HI);           // switch sides
+        }
+    }
+
+    //! Buzz once when the break timer runs out (counted down on the watch
+    //! between syncs). A break ended early (point, stop) never gets here: its
+    //! state has no "bt" any more.
+    private function breakAlert(now as Number) as Void {
+        var bt = state != null ? state["bt"] : null;
+        if (!(bt instanceof Number)) {
+            return;
+        }
+        var end = stateAtS + bt;
+        if (now >= end && (end - _breakBuzzedAt).abs() > 5) {  // once per break, despite sync jitter
+            _breakBuzzedAt = end;
+            if (setting("Alerts", true)) {
+                alert([800, 300, 800], Attention.TONE_TIME_ALERT);
+            }
         }
     }
 
@@ -486,6 +509,17 @@ class BoardClient {
         }
         var left = tl - (nowS() - stateAtS);
         return left > 0 ? left : null;  // ran out: the board's TIME / whistle
+    }
+
+    //! Seconds left of the break timer (board or watch only), counted down
+    //! locally between syncs; null when none runs.
+    function breakLeft() as Number? {
+        var bt = state != null ? state["bt"] : null;
+        if (!(bt instanceof Number)) {
+            return null;
+        }
+        var left = bt - (nowS() - stateAtS);
+        return left > 0 ? left : null;
     }
 
     //! One status line (about 14 characters at this font size).

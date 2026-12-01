@@ -66,7 +66,7 @@ TEST(ToolContract, ToolsJsonMatchesDispatcher) {
         sample = en->items[0].is(json::JsonValue::Type::String) ? "\"" + en->items[0].text + "\""
                                                                  : en->items[0].text;
       else if (type == "integer")
-        sample = key == "seconds"    ? (name->text == "start_timeout" ? "30" : "5")
+        sample = key == "seconds"    ? (name->text == "start_timeout" ? "30" : name->text == "start_timer" ? "180" : "5")
                  : key == "win_points" ? "21"
                  : key == "percent"    ? "50"
                                        : "0";
@@ -354,6 +354,51 @@ TEST(ToolDispatcher, TeamTimeouts) {
   ASSERT_TRUE(res.ok);
   EXPECT_TRUE(res.timeout.end);
   EXPECT_TRUE(contains(res.json, "Play on."));
+}
+
+TEST(ToolDispatcher, BreakTimer) {
+  Rig r;
+  ToolResult res = r.call("start_timer", R"({"seconds":180})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_TRUE(res.timeout.start);
+  EXPECT_TRUE(res.timeout.is_break);
+  EXPECT_EQ(res.timeout.seconds, 180u);
+  EXPECT_TRUE(contains(res.json, "Break, 3 minutes.")) << res.json;
+  EXPECT_TRUE(contains(res.json, R"("timer":{"seconds":180})")) << res.json;
+  EXPECT_EQ(r.engine.timeouts_taken(Team::A) + r.engine.timeouts_taken(Team::B), 0);  // not a team timeout
+  EXPECT_FALSE(r.call("start_timer").ok);                       // seconds required
+  EXPECT_FALSE(r.call("start_timer", R"({"seconds":9})").ok);
+  EXPECT_FALSE(r.call("start_timer", R"({"seconds":601})").ok);
+  EXPECT_TRUE(r.call("start_timer", R"({"seconds":600})").ok);
+  res = r.call("stop_timer");
+  ASSERT_TRUE(res.ok);
+  EXPECT_TRUE(res.timeout.end);
+  EXPECT_TRUE(contains(res.json, "Play on."));
+  EXPECT_EQ(ToolDispatcher::duration_phrase(90), "1 minute 30 seconds");
+  EXPECT_EQ(ToolDispatcher::duration_phrase(45), "45 seconds");
+  EXPECT_EQ(ToolDispatcher::duration_phrase(60), "1 minute");
+}
+
+TEST(ToolDispatcher, BreakTimeLeftUntilPointOrStop) {
+  MatchEngine e;
+  ToolDispatcher d(e);
+  ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 1000).ok);
+  EXPECT_EQ(d.break_seconds_left(1000), 120u);
+  EXPECT_EQ(d.break_seconds_left(31500), 90u);
+  const ToolResult q = d.call("query_status", "", 31000);
+  EXPECT_TRUE(contains(q.json, "Break: 1 minute 30 seconds left.")) << q.json;
+  EXPECT_TRUE(contains(q.json, R"("timer_seconds_left":90)")) << q.json;
+  EXPECT_EQ(d.break_seconds_left(121000), 0u);  // ran out
+  ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 200000).ok);
+  ASSERT_TRUE(d.call("add_point", R"({"team":"A"})", 201000).ok);  // play resumed
+  EXPECT_EQ(d.break_seconds_left(202000), 0u);
+  ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 300000).ok);
+  ASSERT_TRUE(d.call("start_timeout", "", 301000).ok);  // the timeout replaces it
+  EXPECT_EQ(d.break_seconds_left(302000), 0u);
+  ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 400000).ok);
+  ASSERT_TRUE(d.call("stop_timer", "", 401000).ok);
+  EXPECT_EQ(d.break_seconds_left(402000), 0u);
+  EXPECT_TRUE(contains(d.call("query_status", "", 403000).json, R"("timer_seconds_left":0)"));
 }
 
 TEST(ToolDispatcher, ShowAddressAndCommentary) {

@@ -102,6 +102,13 @@ on/off) for 3 s and `timeouts_over()` counts up once: the owner whistles
 (simulator page: `whistle.wav`; board: audio in phase 4C). A new point or
 `end_timeout()` ends it early, without `TIME` or whistle.
 
+**Break timer** (`start_break(seconds, now)`, from the `start_timer` tool, e.g.
+the pause between sets, 10 s .. 10 min): the same countdown slot, so the same
+`TIME` + whistle at the end and the same early end (a new point,
+`end_timeout()`; a team timeout replaces it). Shown as `m:ss` in the 12×24
+score digits (grey, centred, `10:00` is 58 px wide) with the score small
+below. `break_running(now)` tells it from a team timeout.
+
 A won match shows the match-over screen instead: winner
 name (flashing 700/300 ms, marquee if wider than the panel) and the final
 score (best of 1) or sets won.

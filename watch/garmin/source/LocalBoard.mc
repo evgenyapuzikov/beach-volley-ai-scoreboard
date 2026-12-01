@@ -80,21 +80,35 @@ class LocalBoard {
             _history = _history.slice(0, _history.size() - 1) as Array<Dictionary>;
         } else if (what.equals("timeout")) {
             return timeout(team);
-        } else if (what.equals("end_timeout")) {
-            state["toAt"] = null;
+        } else if (what.equals("end_timeout") || what.equals("stop_timer")) {
+            state["toAt"] = null;  // like the board: either ends the countdown
+            state["btEnd"] = null;
         } else if (what.equals("new_match")) {
             reset();
         }
         return {"ok" => true};
     }
 
-    //! The compact state with the timeout's seconds left filled in.
+    //! Break timer (watch protocol "timer"), 10 s .. 10 min. Not undoable.
+    function startBreak(seconds as Number) as Dictionary {
+        if (seconds < 10 || seconds > 600) {
+            return {"ok" => false, "error" => "timer: 10 s .. 10 min"};
+        }
+        state["toAt"] = null;  // replaces a running timeout
+        state["btEnd"] = Time.now().value() + seconds;
+        return {"ok" => true};
+    }
+
+    //! The compact state with the timeout's and break's seconds left filled in.
     function snapshot() as Dictionary {
         var s = copy(state);
         var now = Time.now().value();
         var at = state["toAt"];
         var left = at instanceof Number ? TIMEOUT_S - (now - at) : 0;
         s["tl"] = left > 0 ? left : null;
+        var end = state["btEnd"];
+        var bleft = end instanceof Number ? end - now : 0;
+        s["bt"] = bleft > 0 ? bleft : null;
         var t0 = state["t0"];
         var t1 = state["t1"];
         s["el"] = t0 instanceof Number ? (t1 instanceof Number ? t1 : now) - t0 : null;
@@ -111,7 +125,7 @@ class LocalBoard {
             "pb" => _first.equals("B") ? 1 : 0, "p" => _players >= 2 ? 1 : 0,
             "switch" => _switchEvery, "t0" => Time.now().value(), "t1" => null,
             "left" => "A", "na" => "Team A", "nb" => "Team B", "sp" => null, "mp" => null,
-            "sw" => false, "ta" => 0, "tb" => 0, "toAt" => null, "win" => null,
+            "sw" => false, "ta" => 0, "tb" => 0, "toAt" => null, "btEnd" => null, "win" => null,
             "over" => false, "bestOf" => _bestOf, "players" => _players, "points" => _points
         };
     }
@@ -128,7 +142,8 @@ class LocalBoard {
         if (s["over"] == true) {
             nextSet();
         }
-        s["toAt"] = null;  // a point ends a running timeout
+        s["toAt"] = null;  // a point ends a running timeout or break
+        s["btEnd"] = null;
         var mine = team.equals("A") ? "a" : "b";
         var theirs = team.equals("A") ? "b" : "a";
         if (!team.equals(s["srv"] as String)) {  // side-out: the next server of that team
@@ -197,6 +212,7 @@ class LocalBoard {
             state[key] = (state[key] as Number) + 1;
         }
         state["toAt"] = Time.now().value();
+        state["btEnd"] = null;  // a timeout replaces a running break
         return {"ok" => true};
     }
 

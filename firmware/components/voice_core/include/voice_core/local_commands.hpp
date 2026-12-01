@@ -28,7 +28,7 @@ struct LocalCommand {
   std::string args_json = "{}";      // "left" / "right" values = the side of the board now
   bool confirm = false;              // runs only after a following CONFIRM
   std::string control;               // "confirm" | "cancel" | "repeat" | ""
-  std::string say = "score";         // query_status reply: score | server | sets | time
+  std::string say = "score";         // query_status reply: score | server | sets | time | timer
 };
 
 class CommandSet {
@@ -73,6 +73,8 @@ class SpokenReply {
   static std::vector<std::string> sets(const MatchEngine& engine);
   /// "twelve minutes" since the match started (frozen once it is over).
   static std::vector<std::string> match_time(const MatchEngine& engine, uint64_t now_ms);
+  /// "two minutes thirty seconds", "forty five seconds", "one minute".
+  static std::vector<std::string> duration(long seconds);
   /// Every clip id these functions can produce for scores 0..max_number.
   static std::vector<std::string> vocabulary(long max_number);
 };

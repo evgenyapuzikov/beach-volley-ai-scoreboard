@@ -40,12 +40,16 @@
     "right": "right",
     "sets": "Sets:",
     "minute": "minute.",
+    "second": "second.",
     "minutes": "minutes.",
     "team_timeout": "Timeout",
     "seconds": "seconds.",
     "no_timeouts": "No timeouts left.",
     "play_on": "Play on.",
     "time_up": "Time!",
+    "break_timer": "Break,",
+    "no_timer": "No timer running.",
+    "timer_stopped": "Timer stopped.",
     "whistle": "(whistle)",
     "address_shown": "The address is on the board.",
     "quiet_mode": "Quiet mode.",
@@ -55,7 +59,7 @@
     "percent_plain": "percent."
   },
   "tones": {
-    "whistle": {"description": "Referee whistle at the end of a timeout: synthesized, not spoken.",
+    "whistle": {"description": "Referee whistle at the end of a timeout or break timer: synthesized, not spoken.",
                 "frequency_hz": 2900, "warble_hz": 35, "warble_depth_hz": 180, "ms": 700}
   }
 }

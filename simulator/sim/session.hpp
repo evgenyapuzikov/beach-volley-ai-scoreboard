@@ -142,7 +142,12 @@ class Session : private admin::MatchBackend,
   }
   std::string climate_json() override;
   int timeout_seconds_left() override {
-    return banners_.timeout_running(now_ms_) ? static_cast<int>(banners_.timeout_seconds_left(now_ms_)) : -1;
+    return banners_.timeout_running(now_ms_) && !banners_.break_running(now_ms_)
+               ? static_cast<int>(banners_.timeout_seconds_left(now_ms_))
+               : -1;
+  }
+  int break_seconds_left() override {
+    return banners_.break_running(now_ms_) ? static_cast<int>(banners_.timeout_seconds_left(now_ms_)) : -1;
   }
   int match_elapsed_s() override {
     return static_cast<int>(display::match_clock_ms(display::make_display_model(engine_, device_), now_ms_) / 1000);

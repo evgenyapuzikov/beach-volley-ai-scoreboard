@@ -24,6 +24,7 @@ namespace beachref::display {
 enum class BannerKind : uint8_t {
   SetWon, Switch, Timeout, MatchPoint, SetPoint, Ace, Message, Climate,
   Countdown,  // team timeout: big seconds left in the team's colour, score below
+  Break,      // break timer: big m:ss left (grey-white), score below
   TimeUp,     // "TIME", flashing, after the countdown ran out
 };
 
@@ -65,13 +66,22 @@ class BannerDirector {
   static constexpr double kHotC = 55.0;
 
   /// Team timeout countdown (`has_team` false: neutral colour). Replaces a
-  /// running one.
+  /// running countdown (timeout or break).
   void start_timeout(bool has_team, Team team, uint32_t seconds, uint64_t now_ms);
-  /// Ends the countdown early (no TIME banner, no whistle).
+  /// Break timer (e.g. between sets): full screen m:ss, 1 s .. 10 min.
+  /// Shares the countdown slot with the timeout: same TIME banner, whistle
+  /// counter and early end (a new point or end_timeout()).
+  void start_break(uint32_t seconds, uint64_t now_ms);
+  /// Ends the countdown (timeout or break) early: no TIME banner, no whistle.
   void end_timeout();
+  /// A countdown of either kind is running.
   bool timeout_running(uint64_t now_ms) const;
   /// Seconds left, rounded up (0 when no countdown runs).
   uint32_t timeout_seconds_left(uint64_t now_ms) const;
+  /// The running countdown is a break timer (not a team timeout).
+  bool break_running(uint64_t now_ms) const {
+    return timeout_running(now_ms) && countdown_.kind == BannerKind::Break;
+  }
   const Banner* countdown() const { return has_countdown_ ? &countdown_ : nullptr; }
   /// How many countdowns have run out: the owner whistles when it grows.
   uint32_t timeouts_over() const { return timeouts_over_; }

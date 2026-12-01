@@ -311,3 +311,60 @@ TEST(Timeout, CountdownScreenShowsSecondsInTeamColourAndScore) {
   render_frame(c, m, r.director, r.now);
   EXPECT_GT(count_color(c, colors::kNeutral, Rect{19, 2, 26, 24}), 40);
 }
+
+// ---- Break timer --------------------------------------------------------------------
+
+TEST(BreakTimer, SharesTheCountdownSlotWithTimeUpAndWhistle) {
+  Rig r;
+  r.director.start_break(180, r.now);
+  ASSERT_NE(r.at(0), nullptr);
+  EXPECT_EQ(r.at(0)->kind, BannerKind::Break);
+  EXPECT_TRUE(r.director.break_running(r.now));
+  EXPECT_EQ(r.director.timeout_seconds_left(r.now + 500), 180u);
+  r.now += 180000;
+  r.sync();
+  EXPECT_FALSE(r.director.break_running(r.now));
+  EXPECT_EQ(r.director.timeouts_over(), 1u);  // same whistle counter
+  ASSERT_NE(r.at(0), nullptr);
+  EXPECT_EQ(r.at(0)->kind, BannerKind::TimeUp);
+  // A team timeout replaces a running break; a point ends either.
+  r.director.start_break(60, r.now);
+  r.director.start_timeout(true, Team::A, 30, r.now);
+  EXPECT_FALSE(r.director.break_running(r.now));
+  EXPECT_TRUE(r.director.timeout_running(r.now));
+  r.director.start_break(60, r.now);
+  r.now += 1000;
+  r.point(Team::B);
+  EXPECT_FALSE(r.director.timeout_running(r.now));
+  r.now += 70000;
+  r.sync();
+  EXPECT_EQ(r.director.timeouts_over(), 1u);  // no whistle for the ended break
+}
+
+TEST(BreakTimer, ScreenShowsMinutesAndSecondsAndScore) {
+  using beachref::display::test::count_color;
+  using beachref::display::test::Rect;
+  Rig r;
+  r.points(Team::A, 2);
+  r.director.start_break(600, r.now);
+  MemoryCanvas c;
+  const DisplayModel m = make_display_model(r.engine);
+  render_frame(c, m, r.director, r.now);  // "10:00": 58 px wide, centred
+  EXPECT_GT(count_color(c, colors::kNeutral, Rect{3, 2, 12, 24}), 10);   // the "1"
+  EXPECT_GT(count_color(c, colors::kNeutral, Rect{47, 2, 14, 24}), 40);  // the last "0"
+  EXPECT_GT(count_color(c, colors::kClock, Rect{0, 27, 64, 5}), 5);      // "2-0"
+  render_frame(c, m, r.director, r.now + 600000 - 59000);  // "0:59": narrower
+  EXPECT_EQ(count_color(c, colors::kNeutral, Rect{0, 0, 9, 27}), 0);
+  EXPECT_GT(count_color(c, colors::kNeutral, Rect{9, 2, 46, 24}), 100);
+}
+
+TEST(BreakTimer, BigTimeFormat) {
+  using beachref::display::test::count_color;
+  using beachref::display::test::Rect;
+  MemoryCanvas c;
+  c.clear();
+  draw_big_time(c, 125, colors::kNeutral);  // "2:05": 12+2+2+2+26 = 44 px from x 10
+  EXPECT_EQ(count_color(c, colors::kNeutral, Rect{0, 0, 10, 32}), 0);
+  EXPECT_EQ(count_color(c, colors::kNeutral, Rect{54, 0, 10, 32}), 0);
+  EXPECT_GT(count_color(c, colors::kNeutral, Rect{24, 2, 2, 24}), 8);  // colon dots
+}

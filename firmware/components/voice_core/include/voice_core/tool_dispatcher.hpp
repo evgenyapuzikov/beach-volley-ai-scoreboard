@@ -34,11 +34,13 @@ struct TextMessage {
   uint32_t seconds = 5;
 };
 
-/// Team timeout countdown the caller runs on the panel (start_timeout /
-/// end_timeout). The engine only counts timeouts; the clock is the caller's.
+/// Countdown the caller runs on the panel: a team timeout (start_timeout /
+/// end_timeout) or a break timer (start_timer / stop_timer, `is_break`). The
+/// engine only counts timeouts; the clock is the caller's.
 struct TimeoutRequest {
   bool start = false;
   bool end = false;
+  bool is_break = false;  // start_timer: m:ss break screen instead of a timeout
   bool has_team = false;  // false: plain "timeout", not counted, neutral colour
   Team team = Team::A;
   uint32_t seconds = 30;
@@ -56,7 +58,8 @@ struct ToolResult {
   TextMessage message;
   /// show_climate: the caller shows its latest ClimateReading on the panel.
   bool show_climate = false;
-  /// start_timeout / end_timeout: the caller starts or ends the countdown.
+  /// start_timeout / end_timeout / start_timer / stop_timer: the caller
+  /// starts or ends the countdown.
   TimeoutRequest timeout;
   /// show_address: the caller shows its address screen (IP, beachref.local).
   bool show_address = false;
@@ -75,6 +78,9 @@ class ToolDispatcher {
   static constexpr int kTimeoutSeconds = 30;
   static constexpr int kMinTimeoutSeconds = 10;
   static constexpr int kMaxTimeoutSeconds = 120;
+  /// Break timer (start_timer) range: 10 s .. 10 min.
+  static constexpr int kMinTimerSeconds = 10;
+  static constexpr int kMaxTimerSeconds = 600;
 
   /// `policy` (optional) adds a commentary decision to add_point results.
   explicit ToolDispatcher(MatchEngine& engine, CommentaryPolicy* policy = nullptr)
@@ -94,6 +100,16 @@ class ToolDispatcher {
   /// owner keeps it current so change_brightness can step from it.
   void set_brightness_percent(int percent) { brightness_percent_ = percent; }
   int brightness_percent() const { return brightness_percent_; }
+
+  /// Seconds left on the break timer (rounded up; 0 when none runs). Mirrors
+  /// the panel: start_timer starts it; a point, stop_timer / end_timeout or a
+  /// team timeout ends it.
+  uint32_t break_seconds_left(uint64_t now_ms) const {
+    return now_ms < break_until_ms_ ? static_cast<uint32_t>((break_until_ms_ - now_ms + 999) / 1000) : 0;
+  }
+
+  /// "3 minutes", "45 seconds", "1 minute 30 seconds".
+  static std::string duration_phrase(int seconds);
 
   /// Deterministic sentence for a reading, e.g. "Inside the scoreboard box it
   /// is 41 degrees Celsius and 30 percent humidity. The air on court is
@@ -116,6 +132,7 @@ class ToolDispatcher {
   CommentaryPolicy* policy_;
   ClimateReading climate_;
   int brightness_percent_ = kMaxBrightness;
+  uint64_t break_until_ms_ = 0;  // break timer end (0: none)
 };
 
 }  // namespace beachref::voice

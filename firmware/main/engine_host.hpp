@@ -89,6 +89,7 @@ class EngineHost : public admin::MatchBackend {
   void set_commentary(const std::string& level) override;
   void set_brightness(int percent) override;
   int timeout_seconds_left() override;
+  int break_seconds_left() override;
   int match_elapsed_s() override;
   std::string climate_json() override;
 

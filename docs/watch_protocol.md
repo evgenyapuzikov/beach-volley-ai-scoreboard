@@ -29,7 +29,7 @@ so the board, the simulator and the cloud demo all speak it.
 | `v` | required | protocol version, `1` |
 | `id` | optional | the watch, 1–32 characters (default `"watch"`); each watch has its own `seq` counter |
 | `seq` | required except `sync` | positive integer, +1 per new action. A request whose `seq` is not higher than the last one the board applied for this `id` is **not applied again** (`"dup": true`): retries after a lost reply are safe |
-| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `new_match` (0-0 with the same teams and settings; the watch asks first), `settings` (see below), `sync` (state only) |
+| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `timer` (break timer, needs `seconds` 10..600), `stop_timer`, `new_match` (0-0 with the same teams and settings; the watch asks first), `settings` (see below), `sync` (state only) |
 | `team` | | `"A"` or `"B"`: the board's team ids. The watch maps "us / them" to these itself (setting "my team") |
 
 The board remembers the last `seq` of up to 8 watches, in memory (a board
@@ -45,7 +45,7 @@ the watch can resync from `s`:
 {"ok": true, "v": 1, "seq": 17, "dup": false,
  "s": {"a": 12, "b": 10, "sa": 1, "sb": 0, "set": 2, "to": 21,
        "srv": "A", "p": 2, "left": "B", "na": "Sharks", "nb": "Gulls",
-       "sp": "A", "mp": null, "sw": false, "ta": 0, "tb": 1, "tl": 25, "el": 1312, "win": null}}
+       "sp": "A", "mp": null, "sw": false, "ta": 0, "tb": 1, "tl": 25, "bt": null, "el": 1312, "win": null}}
 ```
 
 Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
@@ -63,7 +63,8 @@ Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
 | `sp`, `mp` | team on set point / match point: `"A"`, `"B"`, `"AB"` (both) or `null` |
 | `sw` | the last point made a side switch due |
 | `ta`, `tb` | team timeouts taken in this set |
-| `tl` | seconds left of the timeout countdown on the board, or `null` |
+| `tl` | seconds left of the team timeout countdown on the board, or `null` |
+| `bt` | seconds left of the break timer on the board (e.g. between sets), or `null` |
 | `el` | match time in seconds, as the board's clock shows it (stops at the match end), or `null` |
 | `win` | match winner `"A"` / `"B"`, or `null` |
 | `bo`, `si`, `pp` | match settings: best of (1/3/5), side switch interval (`-1` standard 7/5, `0` never, `N`), players per team (`0` = no numbers) |

@@ -18,7 +18,7 @@ const std::vector<std::string>& ToolDispatcher::tool_names() {
       "start_match", "add_point",   "undo_last_point", "query_status",
       "swap_sides",  "set_sides",   "reset_match",     "show_text",
       "show_climate", "change_settings", "start_timeout", "end_timeout",
-      "show_address", "set_commentary", "change_brightness"};
+      "show_address", "set_commentary", "change_brightness", "start_timer", "stop_timer"};
   return kNames;
 }
 
@@ -189,6 +189,17 @@ std::string ToolDispatcher::announcement(const MatchEngine& e) {
   return s;
 }
 
+std::string ToolDispatcher::duration_phrase(int seconds) {
+  if (seconds < 0) seconds = 0;
+  const int m = seconds / 60, s = seconds % 60;
+  const auto unit = [](int n, const char* one) {
+    return std::to_string(n) + " " + one + (n == 1 ? "" : "s");
+  };
+  if (m == 0) return unit(s, "second");
+  if (s == 0) return unit(m, "minute");
+  return unit(m, "minute") + " " + unit(s, "second");
+}
+
 std::string ToolDispatcher::sanitize_text(const std::string& text) {
   std::string out;
   for (std::size_t i = 0; i < text.size(); ++i) {
@@ -249,6 +260,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     status = engine_.add_point(team, point_reason_from_string(reason_s), now_ms).status;
     changed = status == Status::Ok;
     with_events = changed;
+    if (changed) break_until_ms_ = 0;  // play resumed: the panel ends the countdown
   } else if (name == "undo_last_point") {
     status = engine_.undo_last_point();
     changed = status == Status::Ok;
@@ -372,6 +384,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
       return failure(name, "\"seconds\" must be 10..120");
     r.timeout.start = true;
     r.timeout.seconds = static_cast<uint32_t>(seconds);
+    break_until_ms_ = 0;  // the timeout replaces a running break on the panel
     if (!team_s.empty()) {
       if (!parse_team(team_s, &r.timeout.team)) return failure(name, "\"team\" must be \"A\" or \"B\"");
       r.timeout.has_team = true;
@@ -381,8 +394,19 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
       if (s != Status::Ok) return failure(name, "a timeout is only possible during a set");
       changed = true;
     }
-  } else if (name == "end_timeout") {
+  } else if (name == "end_timeout" || name == "stop_timer") {
     r.timeout.end = true;
+    break_until_ms_ = 0;
+  } else if (name == "start_timer") {
+    int seconds = 0;
+    if (!args.get("seconds") || !opt_int(args, "seconds", &seconds))
+      return failure(name, "start_timer: \"seconds\" (integer) is required");
+    if (seconds < kMinTimerSeconds || seconds > kMaxTimerSeconds)
+      return failure(name, "\"seconds\" must be 10..600 (up to 10 minutes)");
+    r.timeout.start = true;
+    r.timeout.is_break = true;
+    r.timeout.seconds = static_cast<uint32_t>(seconds);
+    break_until_ms_ = now_ms + static_cast<uint64_t>(seconds) * 1000u;
   } else if (name == "show_address") {
     r.show_address = true;
   } else if (name == "change_brightness") {
@@ -435,8 +459,15 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     w.key("left");
     if (r.timeout.has_team) w.value(engine_.timeouts_left(r.timeout.team)); else w.null();
     w.end_object();
-  } else if (name == "end_timeout") {
+  } else if (name == "end_timeout" || name == "stop_timer") {
     said = "Play on. " + said;
+  } else if (name == "start_timer") {
+    said = "Break, " + duration_phrase(static_cast<int>(r.timeout.seconds)) + ".";
+    w.key("timer").begin_object().kv("seconds", static_cast<int>(r.timeout.seconds)).end_object();
+  } else if (name == "query_status") {
+    const uint32_t left = break_seconds_left(now_ms);
+    w.key("timer_seconds_left").value(static_cast<int>(left));
+    if (left > 0) said += " Break: " + duration_phrase(static_cast<int>(left)) + " left.";
   } else if (name == "show_address") {
     said = "The board's address is on the panel.";
   } else if (name == "change_brightness") {
