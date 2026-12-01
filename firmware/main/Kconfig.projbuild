@@ -77,6 +77,6 @@ menu "BeachRef"
             Scores a point every few seconds so a freshly flashed board shows the
             full scoreboard: digits, server number, banners, side switches.
             Stops for good as soon as anyone scores through the admin page or
-            the Garmin webhook.
+            the watch app.
 
 endmenu

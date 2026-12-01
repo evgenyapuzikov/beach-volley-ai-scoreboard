@@ -29,8 +29,8 @@ phone / laptop browser ──HTTPS :8080──> Caddy ──> app (server.py --v
 
 | | |
 |---|---|
-| Password | Browser login (Caddy basic auth) on everything except `/garmin-score` and `/watch` |
-| Watch token | `BEACHREF_WATCH_TOKEN` in `.env` (applied at every start): then `/watch` and `/garmin-score` need it. The admin page can change it too, but the demo keeps secrets in memory only, so that lasts until the next restart |
+| Password | Browser login (Caddy basic auth) on everything except `/watch` |
+| Watch token | `BEACHREF_WATCH_TOKEN` in `.env` (applied at every start): then `/watch` needs it. The admin page can change it too, but the demo keeps secrets in memory only, so that lasts until the next restart |
 | Admin PIN | `BEACHREF_ADMIN_PIN`, set at first start: protects `/admin/` settings |
 | Gemini key | `GEMINI_API_KEY` in `deploy/.env` on the VM only: never in git or the image |
 | Voice requests | 20 per minute, everyone together (`BEACHREF_VOICE_PER_MINUTE`) |
@@ -41,11 +41,10 @@ Use a **separate Google AI Studio project** for the key, with a budget alert,
 so a leaked password can cost at most that project's budget. Each AI referee
 turn is one or a few Flash-Lite requests.
 
-`/garmin-score` and `/watch` stay open (no password), as on the board, so a
-watch can reach them: they can only change the score. Scanners do probe the
-port, so **set a watch token** (`BEACHREF_WATCH_TOKEN` in `.env`) before sharing the URL with a watch app
-([watch_protocol.md](watch_protocol.md)). The third-party app's payload is
-still being mapped ([garmin_payload.md](garmin_payload.md)).
+`/watch` stays open (no password), as on the board, so a watch can reach it:
+it can only change the score. Scanners do probe the port, so **set a watch
+token** (`BEACHREF_WATCH_TOKEN` in `.env`) before sharing the URL with a watch
+app ([watch_protocol.md](watch_protocol.md)).
 
 ## 1. Prepare the VM (once)
 

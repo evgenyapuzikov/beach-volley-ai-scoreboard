@@ -184,7 +184,7 @@ class AdminApiTest(unittest.TestCase):
     def test_pin_protects_configuration_not_scoring(self):
         self.set_pin()
         other = Client(self.base)  # a second phone without a session
-        for path in ["/api/v1/settings", "/api/v1/llm", "/api/v1/wifi", "/api/v1/garmin"]:
+        for path in ["/api/v1/settings", "/api/v1/llm", "/api/v1/wifi", "/api/v1/watch"]:
             self.assertEqual(other.get(path)[0], 401, path)
         self.assertEqual(other.delete("/api/v1/history")[0], 401)
         self.assertEqual(other.post("/api/v1/match/point", {"team": "A"})[0], 200)  # scoring is open
@@ -281,38 +281,28 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(self.c.delete(f"/api/v1/players/{pid}")[0], 200)
         self.assertEqual(self.c.get("/api/v1/players")[1]["players"], [])
 
-    # ---- Garmin ----------------------------------------------------------------------------------------
+    # ---- Watch ----------------------------------------------------------------------------------------
 
-    def test_garmin_team_and_totals_payloads(self):
-        self.assertEqual(self.c.get("/garmin-score?team=A")[0], 200)
-        self.assertEqual(self.c.post("/garmin-score", {"team": "away"})[0], 200)
-        self.assertEqual(self.c.post("/garmin-score", raw=b"team=home", ctype="application/x-www-form-urlencoded")[0], 200)
-        _, s = self.c.get("/api/v1/status")
-        self.assertEqual(s["status"]["score"], {"A": 2, "B": 1})
-        # Totals mode: one point ahead -> point; same -> no change; behind by one -> undo.
-        self.assertEqual(self.c.post("/garmin-score", {"home": 2, "away": 2})[0], 200)  # B +1
-        self.assertEqual(self.c.post("/garmin-score", {"home": 2, "away": 2}), (200, {"ok": True, "changed": False}))
-        self.assertEqual(self.c.post("/garmin-score", {"home": 2, "away": 1})[0], 200)  # undo
-        self.assertEqual(self.c.get("/api/v1/status")[1]["status"]["score"], {"A": 2, "B": 1})
-        self.assertEqual(self.c.post("/garmin-score", {"home": 9, "away": 1})[0], 409)
-        self.assertEqual(self.c.post("/garmin-score", {"foo": 1})[0], 400)
-        self.assertEqual(self.c.post("/garmin-score", {"team": "C"})[0], 400)
-
-    def test_garmin_requests_are_logged(self):
-        self.assertEqual(self.c.get("/garmin-score?team=A")[0], 200)
-        raw = b'{"foo":\n "bar"}'  # a line break in the payload stays on one log line
-        self.assertEqual(self.c.post("/garmin-score", raw=raw, ctype="application/json")[0], 400)
+    def test_watch_requests_are_logged_and_garmin_score_is_gone(self):
+        self.assertEqual(self.c.post("/watch", {"v": 1, "do": "sync"})[0], 200)
+        raw = b'{"v":1,\n "do":"dance"}'  # a line break in the payload stays on one log line
+        self.assertEqual(self.c.post("/watch", raw=raw, ctype="application/json")[0], 400)
         self.c.get("/api/v1/status")  # not logged
         self.assertEqual(len(self.logs), 2, self.logs)
         for line in self.logs:
-            self.assertTrue(line.startswith("garmin: "))
+            self.assertTrue(line.startswith("watch: "))
             self.assertNotIn("\n", line)
-        get, post = (json.loads(line[len("garmin: "):]) for line in self.logs)
-        self.assertEqual((get["method"], get["path"], get["status"]), ("GET", "/garmin-score?team=A", 200))
-        self.assertIn('"ok":true', get["reply"])
-        self.assertEqual((post["method"], post["status"], post["type"]), ("POST", 400, "application/json"))
-        self.assertEqual(post["body"], raw.decode())
-        self.assertEqual(post["from"], "127.0.0.1")
+        ok, bad = (json.loads(line[len("watch: "):]) for line in self.logs)
+        self.assertEqual((ok["method"], ok["path"], ok["status"]), ("POST", "/watch", 200))
+        self.assertIn('"ok":true', ok["reply"])
+        self.assertEqual((bad["status"], bad["type"]), (400, "application/json"))
+        self.assertEqual(bad["body"], raw.decode())
+        self.assertEqual(bad["from"], "127.0.0.1")
+        # The old Garmin webhook and its mapping were removed.
+        with self.assertRaises(urllib.error.HTTPError) as gone:  # plain 404 page, not JSON
+            urllib.request.urlopen(self.base + "/garmin-score?team=A", timeout=10)
+        self.assertEqual(gone.exception.code, 404)
+        self.assertEqual(self.c.get("/api/v1/garmin")[0], 404)
 
     def test_watch_protocol_with_the_real_engine(self):
         self.assertEqual(self.c.post("/api/v1/match/start", {"players_per_team": 2, "team_a_name": "Sharks"})[0], 200)
@@ -356,15 +346,8 @@ class AdminApiTest(unittest.TestCase):
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.c = Client(self.base)
         self.assertEqual(self.c.post("/watch", {"v": 1, "do": "sync"})[0], 401)
-        self.assertEqual(self.c.get("/garmin-score?team=A&token=env-token")[0], 200)
+        self.assertEqual(self.c.post("/watch?token=env-token", {"v": 1, "do": "sync"})[0], 200)
         self.assertTrue(self.c.get("/api/v1/watch")[1]["token_set"])
-
-    def test_garmin_mapping_is_configurable(self):
-        status, r = self.c.put("/api/v1/garmin", {"team_field": "side", "home_team": "B"})
-        self.assertEqual(status, 200, r)
-        self.assertEqual(self.c.post("/garmin-score", {"side": "home"})[0], 200)
-        self.assertEqual(self.c.get("/api/v1/status")[1]["status"]["score"], {"A": 0, "B": 1})
-        self.assertEqual(self.c.put("/api/v1/garmin", {"home_team": "C"})[0], 400)
 
     # ---- live events --------------------------------------------------------------------------------------
 

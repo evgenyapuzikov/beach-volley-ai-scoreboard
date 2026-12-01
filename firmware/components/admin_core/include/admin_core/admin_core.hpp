@@ -5,7 +5,7 @@
 // simulator (simulator/sim, tested end-to-end by simulator/tests) and on the
 // ESP32 (esp_http_server adapter, Phase 4B-2), so there is exactly one
 // implementation of the PIN, sessions, settings, secrets, players, history
-// and Garmin rules.
+// and the watch protocol.
 //
 // Not handled here (adapter concerns): serving web_ui files, the
 // /api/v1/events Server-Sent Events stream, TLS.
@@ -192,7 +192,7 @@ class AdminCore {
   /// Saved Wi-Fi networks, highest priority first (passwords are secrets).
   const std::vector<SavedNetwork>& saved_networks() const { return networks_; }
   void set_options(Options options) { options_ = std::move(options); }
-  /// Sets the watch / webhook token (as PUT /api/v1/watch does), e.g. from the
+  /// Sets the watch token (as PUT /api/v1/watch does), e.g. from the
   /// cloud demo's environment at every start. "" removes it. False (and no
   /// change) if it is longer than 64 characters or not printable ASCII
   /// without spaces.
@@ -214,11 +214,10 @@ class AdminCore {
   HttpResponse login(const std::string& pin);
 
   HttpResponse route(const HttpRequest& req, const std::string& path, const std::string& query);
-  HttpResponse garmin(const HttpRequest& req, const std::string& query);
   HttpResponse watch(const HttpRequest& req);
   /// Compact match state for watches ("s" in watch replies).
   std::string watch_state();
-  /// True when no webhook token is set, or the request carries it
+  /// True when no watch token is set, or the request carries it
   /// (X-BeachRef-Token header or ?token= query).
   bool token_ok(const HttpRequest& req, const std::string& query) const;
   HttpResponse run_tool(const std::string& name, const std::string& args_json);
@@ -238,8 +237,6 @@ class AdminCore {
   std::string llm_provider_ = "gemini";
   std::string llm_model_ = "gemini-3.5-flash-lite";
   std::vector<SavedNetwork> networks_;
-  std::map<std::string, std::string> garmin_{
-      {"team_field", "team"}, {"home_field", "home"}, {"away_field", "away"}, {"home_team", "A"}};
   std::vector<std::string> history_;  // summary JSON objects, newest first
 
   // memory only

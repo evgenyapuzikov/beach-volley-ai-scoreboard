@@ -80,13 +80,13 @@ python3 tools/qemu.py smoke     # the CI checks, headless
 | Path | Role |
 |---|---|
 | `firmware/components/{match_engine,display_ui,voice_core}` | the same pure C++17 code as the host tests and simulator (dual-mode CMake: IDF component on device) |
-| `firmware/components/admin_core` | the admin REST API (docs/rest_api.md) as pure C++17: PIN/sessions, settings, Wi-Fi list, players, history, Garmin webhook; platform access through ports (store, secrets, network, clock, random). Also the Wi-Fi decisions (`WifiPolicy`) and captive DNS replies. Same code in the simulator and on the board |
+| `firmware/components/admin_core` | the admin REST API (docs/rest_api.md) as pure C++17: PIN/sessions, settings, Wi-Fi list, players, history, watch protocol; platform access through ports (store, secrets, network, clock, random). Also the Wi-Fi decisions (`WifiPolicy`) and captive DNS replies. Same code in the simulator and on the board |
 | `firmware/components/web_admin` | ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, SNTP, HTTP server with the embedded admin page, NVS/LittleFS stores (see Network below) |
 | `firmware/main/board_pins.hpp` | pin map, every pin with its source (docs/pinout.md) |
 | `firmware/main/panel.hpp` | the panel the display task draws on: `hub75_panel.cpp` on the board, `qemu_panel.cpp` in the QEMU build |
 | `firmware/main/hub75_canvas.hpp` | `ICanvas` on the esp-hub75 DMA driver, double-buffered: the only hardware drawing code |
 | `firmware/main/engine_host.*` | the one owner of the match: `MatchEngine` + `ToolDispatcher` + `BannerDirector` + `PlayerRegistry` behind a mutex; every way of scoring calls `call_tool()` with the LLM tool contract; also admin_core's `MatchBackend` |
-| `firmware/main/main.cpp` | NVS init, network start, panel start, display task (core 1, 30 fps), demo match (stops once the admin page or Garmin scores) |
+| `firmware/main/main.cpp` | NVS init, network start, panel start, display task (core 1, 30 fps), demo match (stops once the admin page or a watch scores) |
 | `firmware/main/Kconfig.projbuild` | `idf.py menuconfig` → *BeachRef*: scan wiring, shift driver, brightness, frame rate, demo match |
 | `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), 6 MB app, 4 MB ESP-SR models (4C), 4 MB LittleFS (history, players; prompts and sounds in 4C) |
 
@@ -132,7 +132,7 @@ The decisions in it are pure, host-tested code in `admin_core`
 |---|---|
 | `/`, `/app.js`, `/style.css` | the admin page (`web_ui/`), gzipped at build time and **embedded in the app**, so the setup page can never be missing or out of step with the API |
 | `/api/v1/events` | Server-Sent Events from a separate task (async requests); at most `BEACHREF_EVENT_CLIENTS` (3) open pages |
-| `/api/v1/...`, `/garmin-score` | `AdminCore::handle` (one lock; the HTTP task) |
+| `/api/v1/...`, `/watch` | `AdminCore::handle` (one lock; the HTTP task) |
 | anything else (`GET`) | redirect to the page (captive-portal probes) |
 
 mDNS advertises `beachref.local` (`_http._tcp`) on both interfaces.
@@ -141,7 +141,7 @@ mDNS advertises `beachref.local` (`_http._tcp`) on both interfaces.
 
 | Data | Where |
 |---|---|
-| settings, PIN hash, Wi-Fi list, Garmin mapping | NVS namespace `admin` |
+| settings, PIN hash, Wi-Fi list | NVS namespace `admin` |
 | LLM key, Wi-Fi passwords | NVS namespace `secrets`, **plain until bring-up** (see the known exception below) |
 | match history, player list | LittleFS `storage` partition: `/storage/history.json`, `/storage/players.json` (written to a temp file, then renamed) |
 

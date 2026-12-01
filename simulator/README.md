@@ -45,7 +45,7 @@ The same server also answers the admin REST API (contract in
 mock: `server.py` forwards each request to `beachref_sim`, which runs the
 board's own C++ implementation
 ([`firmware/components/admin_core`](../firmware/components/admin_core)). Points scored
-there, on this LED page, by voice or by the Garmin webhook (`/garmin-score`)
+there, on this LED page, by voice or by the watch app (`/watch`)
 all go through the same engine.
 
 - Settings, history, the player list and the match in progress (score,

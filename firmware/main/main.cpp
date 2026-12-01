@@ -9,7 +9,7 @@
 //     admin page and REST API (admin_core), captive DNS, beachref.local.
 //   * demo task (CONFIG_BEACHREF_DEMO_MATCH): scores points so a freshly
 //     flashed board shows the whole scoreboard; stops for good as soon as
-//     anyone scores through the admin page or the Garmin webhook.
+//     anyone scores through the admin page or the watch app.
 // Audio and voice follow in 4C.
 #include <cstdint>
 #include <cstdio>

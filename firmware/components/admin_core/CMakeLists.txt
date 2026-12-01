@@ -1,5 +1,5 @@
 # admin_core — pure C++17 admin REST API logic (docs/rest_api.md): PIN and
-# sessions, settings, LLM config, Wi-Fi list, players, history, Garmin webhook.
+# sessions, settings, LLM config, Wi-Fi list, players, history, watch protocol.
 # Platform access goes through the ports in admin_core.hpp; the simulator and
 # the firmware (esp_http_server, Phase 4B-2) provide the adapters.
 

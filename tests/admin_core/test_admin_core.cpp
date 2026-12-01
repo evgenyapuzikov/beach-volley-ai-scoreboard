@@ -373,44 +373,6 @@ TEST_F(AdminCoreTest, HistoryRecordedOnMatchWon) {
   EXPECT_EQ(req("GET", "/api/v1/history").body, R"({"ok":true,"history":[]})");
 }
 
-TEST_F(AdminCoreTest, GarminTeamAndUndo) {
-  EXPECT_EQ(err(req("GET", "/garmin-score")), "send a point, e.g. /garmin-score?team=A");
-  EXPECT_EQ(req("PUT", "/garmin-score").status, 405);
-  EXPECT_EQ(req("GET", "/garmin-score?team=home").status, 200);
-  EXPECT_EQ(req("GET", "/garmin-score?team=2").status, 200);
-  EXPECT_EQ(match.a, 1);
-  EXPECT_EQ(match.b, 1);
-  EXPECT_EQ(err(req("GET", "/garmin-score?team=c")), "unknown team \"c\"");
-
-  HttpRequest form;  // form-encoded, no JSON content type needed
-  form.method = "POST";
-  form.target = "/garmin-score";
-  form.body = "team=b";
-  EXPECT_EQ(core.handle(form).status, 200);
-  EXPECT_EQ(match.b, 2);
-  form.body = R"({"undo":true})";
-  EXPECT_EQ(core.handle(form).status, 200);
-  EXPECT_EQ(match.b, 1);
-
-  EXPECT_EQ(req("PUT", "/api/v1/garmin", R"({"home_team":"B"})").status, 200);
-  EXPECT_EQ(req("GET", "/garmin-score?team=home").status, 200);
-  EXPECT_EQ(match.b, 2);
-  EXPECT_EQ(err(req("PUT", "/api/v1/garmin", R"({"home_team":"C"})")), "\"home_team\" must be one of A, B");
-  EXPECT_EQ(err(req("PUT", "/api/v1/garmin", R"({"x":"C"})")), "unknown field \"x\"");
-}
-
-TEST_F(AdminCoreTest, GarminTotals) {
-  EXPECT_EQ(req("GET", "/garmin-score?home=0&away=0").body, R"({"ok":true,"changed":false})");
-  EXPECT_EQ(req("GET", "/garmin-score?home=1&away=0").status, 200);
-  EXPECT_EQ(req("GET", "/garmin-score?home=1&away=1").status, 200);
-  EXPECT_EQ(req("GET", "/garmin-score?home=1&away=0").status, 200);  // undo
-  EXPECT_EQ(match.a, 1);
-  EXPECT_EQ(match.b, 0);
-  EXPECT_EQ(err(req("GET", "/garmin-score?home=5&away=0")), "watch 5-0 does not follow board 1-0");
-  EXPECT_EQ(err(req("GET", "/garmin-score?home=x&away=0")), "home/away totals must be integers");
-  EXPECT_EQ(err(req("GET", "/garmin-score?foo=1")), "unrecognized payload (see docs/garmin_payload.md)");
-}
-
 TEST_F(AdminCoreTest, BrightnessSettingReachesTheBoard) {
   EXPECT_EQ(match.brightness, 100);  // day value applied at start
   ASSERT_EQ(req("PUT", "/api/v1/settings", R"({"brightness_sunset":35,"brightness_mode":"sunset"})").status, 200);
@@ -524,7 +486,7 @@ TEST_F(AdminCoreTest, WatchRejectsBadRequests) {
   EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":0,"do":"undo"})").status, 400);
 }
 
-TEST_F(AdminCoreTest, WatchTokenProtectsWatchAndGarmin) {
+TEST_F(AdminCoreTest, WatchTokenProtectsWatch) {
   EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":"s3cret"})").status, 200);  // no PIN yet: open
   set_pin("1234");
   EXPECT_EQ(req("GET", "/api/v1/watch", "", false).status, 401);  // config needs the PIN
@@ -543,15 +505,20 @@ TEST_F(AdminCoreTest, WatchTokenProtectsWatchAndGarmin) {
   EXPECT_EQ(core.handle(r).status, 200);
   r.headers.back().second = "s3creT";
   EXPECT_EQ(core.handle(r).status, 401);
-  EXPECT_EQ(req("GET", "/garmin-score?team=A").status, 401);
-  EXPECT_EQ(req("GET", "/garmin-score?team=A&token=s3cret").status, 200);
+  EXPECT_EQ(req("POST", "/watch?token=s3cret", body).status, 200);  // or as ?token=
 
   AdminCore reloaded(ports);  // the token is kept as a secret
   r.headers.back().second = "s3cret";
   EXPECT_EQ(reloaded.handle(r).status, 200);
   EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":"has space"})").status, 400);
   EXPECT_EQ(req("PUT", "/api/v1/watch", R"({"token":""})").status, 200);  // open again
-  EXPECT_EQ(req("GET", "/garmin-score?team=A").status, 200);
+  EXPECT_EQ(req("POST", "/watch", body).status, 200);
+}
+
+TEST_F(AdminCoreTest, GarminWebhookIsGone) {
+  EXPECT_EQ(req("GET", "/garmin-score?team=A").status, 404);
+  EXPECT_EQ(req("GET", "/api/v1/garmin").status, 404);
+  EXPECT_EQ(match.a, 0);
 }
 
 TEST_F(AdminCoreTest, SetWatchTokenDirectly) {

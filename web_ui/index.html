@@ -138,18 +138,10 @@
       <datalist id="wifiScan"></datalist>
     </details>
 
-    <details class="card" id="sec-garmin">
-      <summary>Garmin watch</summary>
-      <form id="garminForm" class="form">
-        <p class="hint">Webhook: <code id="garminUrl"></code></p>
-        <label>Team field <input name="team_field" maxlength="32"></label>
-        <label>Home total field <input name="home_field" maxlength="32"></label>
-        <label>Away total field <input name="away_field" maxlength="32"></label>
-        <label>Watch "home" is <select name="home_team"><option value="A">Team A</option><option value="B">Team B</option></select></label>
-        <button class="primary">Save</button>
-      </form>
+    <details class="card" id="sec-watch">
+      <summary>Watch app</summary>
       <form id="watchForm" class="form">
-        <p class="hint">Watch app: <code id="watchUrl"></code>. A token protects both URLs
+        <p class="hint">Watch app: <code id="watchUrl"></code>. A token protects it
           (header X-BeachRef-Token or ?token=). Write-only; empty = no token.</p>
         <label>Watch token <input name="token" maxlength="64" pattern="[!-~]*" autocomplete="off"></label>
         <button class="primary">Save token</button>

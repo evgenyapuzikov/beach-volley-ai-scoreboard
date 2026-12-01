@@ -17,7 +17,6 @@ Endpoints:
     /api/v1/...            admin REST API (docs/rest_api.md), answered by beachref_sim with
                            the board's own C++ code (firmware/components/admin_core)
     /api/v1/events         Server-Sent Events: the match status whenever it changes
-    /garmin-score          Garmin watch webhook (also admin_core)
     /watch                 watch protocol (docs/watch_protocol.md, admin_core)
     /api/voice             with --voice: GET = what is on, POST = a WAV clip to act on
                            (simulator/voice/web_voice.py); /clips/<id>.wav its replies
@@ -213,23 +212,23 @@ class AdminBridge:
             time.sleep(EVENTS_INTERVAL_S)
 
 
-GARMIN_LOG_BODY = 1000  # characters of the request body kept in the log
-WATCH_PATHS = ("/garmin-score", "/watch")  # open watch endpoints, logged one line each
+WATCH_LOG_BODY = 1000  # characters of the request body kept in the log
+WATCH_PATHS = ("/watch",)  # open watch endpoint, logged one line per request
 
 
-def garmin_log_line(client: str, method: str, path: str, headers, body: bytes,
-                    status: int, reply: bytes) -> str:
-    """One log line per /garmin-score request, so the watch app's real payload
-    can be captured (docs/garmin_payload.md). JSON keeps odd payloads on one line."""
+def watch_log_line(client: str, method: str, path: str, headers, body: bytes,
+                   status: int, reply: bytes) -> str:
+    """One log line per /watch request (what the watch sent and what it got).
+    JSON keeps odd payloads on one line."""
     text = body.decode("utf-8", errors="replace")
-    return ("garmin: " if path.startswith("/garmin-score") else "watch: ") + json.dumps({
+    return "watch: " + json.dumps({
         "time": time.strftime("%Y-%m-%d %H:%M:%S"),
         "from": headers.get("X-Forwarded-For") or client,
         "agent": headers.get("User-Agent", ""),
         "method": method,
         "path": path,
         "type": headers.get("Content-Type", ""),
-        "body": text[:GARMIN_LOG_BODY] + ("..." if len(text) > GARMIN_LOG_BODY else ""),
+        "body": text[:WATCH_LOG_BODY] + ("..." if len(text) > WATCH_LOG_BODY else ""),
         "status": status,
         "reply": reply[:200].decode("utf-8", errors="replace"),
     })
@@ -268,8 +267,8 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 return True
             status, extra, payload, ctype = result
             if path in WATCH_PATHS:
-                log(garmin_log_line(self.client_address[0], method, self.path, self.headers, body,
-                                    status, payload))
+                log(watch_log_line(self.client_address[0], method, self.path, self.headers, body,
+                                   status, payload))
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(payload)))
@@ -417,7 +416,7 @@ def serve(sim_exe: str | list[str], host: str, port: int, state_path: str | None
           log=lambda line: print(line, flush=True),
           watch_token: str | None = None) -> tuple[ThreadingHTTPServer, Sim]:
     """voice_factory(sim) -> web_voice.VoiceService turns on /api/voice.
-    log(line) receives one line per /garmin-score request."""
+    log(line) receives one line per /watch request."""
     sim = Sim(sim_exe, ["--state", sim_path(state_path, sim_exe)] if state_path else None)
     admin = AdminBridge(sim, pin, watch_token)
     voice = voice_factory(sim) if voice_factory else None
@@ -437,7 +436,7 @@ def main() -> None:
     ap.add_argument("--state", default=str(ROOT / ".sim_state.json"),
                     help="admin settings/history/players file (git-ignored; never holds secrets)")
     ap.add_argument("--watch-token", default=os.environ.get("BEACHREF_WATCH_TOKEN") or None,
-                    help="token /watch and /garmin-score require ($BEACHREF_WATCH_TOKEN)")
+                    help="token /watch requires ($BEACHREF_WATCH_TOKEN)")
     ap.add_argument("--pin", default=os.environ.get("BEACHREF_ADMIN_PIN") or None,
                     help="set this admin PIN at startup if none is set yet ($BEACHREF_ADMIN_PIN)")
     v = ap.add_argument_group("voice control on the page (needs: pip install -r simulator/voice/requirements.txt)")

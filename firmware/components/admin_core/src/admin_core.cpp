@@ -104,16 +104,6 @@ bool json_int(const JsonValue& v, long* out) {
   return true;
 }
 
-/// Value as text, like Python's str() of a JSON scalar ("True" for true).
-std::string scalar_text(const JsonValue& v) {
-  switch (v.type) {
-    case JsonValue::Type::String: return v.text;
-    case JsonValue::Type::Number: return v.text;
-    case JsonValue::Type::Bool: return v.boolean ? "True" : "False";
-    default: return "";
-  }
-}
-
 std::string join(const std::vector<std::string>& items) {
   std::string s;
   for (std::size_t i = 0; i < items.size(); ++i) s += (i ? ", " : "") + items[i];
@@ -232,10 +222,6 @@ void AdminCore::load() {
     }
   }
   if (!p_.secrets->get("watch_token", &watch_token_)) watch_token_.clear();
-  if (p_.store->get("garmin", &text) && json::parse_json(text, &v, &why) && v.is(JsonValue::Type::Object)) {
-    for (auto& kv : garmin_)
-      if (const JsonValue* x = v.get(kv.first.c_str()); x && x->is(JsonValue::Type::String)) kv.second = x->text;
-  }
   // History: a JSON array of summary objects. Re-split it into items by
   // tracking bracket depth (strings are escaped JSON, so braces inside them
   // are inside quotes).
@@ -296,12 +282,6 @@ void AdminCore::save(const char* key) {
     p_.store->set("llm", std::move(w).str());
   } else if (k == "wifi") {
     p_.store->set("wifi", networks_json());
-  } else if (k == "garmin") {
-    JsonWriter w;
-    w.begin_object();
-    for (const auto& kv : garmin_) w.kv(kv.first.c_str(), kv.second);
-    w.end_object();
-    p_.store->set("garmin", std::move(w).str());
   } else if (k == "history") {
     std::string s = "[";
     for (std::size_t i = 0; i < history_.size(); ++i) s += (i ? "," : "") + history_[i];
@@ -445,13 +425,11 @@ HttpResponse AdminCore::handle(const HttpRequest& req) {
   const std::string path = url_decode(req.target.substr(0, q), false);
   const std::string query = q == std::string::npos ? "" : req.target.substr(q + 1);
 
-  if ((req.method == "POST" || req.method == "PUT" || req.method == "DELETE") &&
-      path != "/garmin-score" && !req.body.empty()) {
+  if ((req.method == "POST" || req.method == "PUT" || req.method == "DELETE") && !req.body.empty()) {
     std::string ctype = req.header("Content-Type");
     ctype = trim(ctype.substr(0, ctype.find(';')));
     if (ctype != "application/json") return error(415, "Content-Type must be application/json");
   }
-  if (path == "/garmin-score") return garmin(req, query);
   if (path == "/watch") return watch(req);
   if (path.rfind("/api/v1/", 0) != 0) return error(404, "not found");
   return route(req, path.substr(8), query);
@@ -612,11 +590,11 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
   }
 
   // ---- protected configuration
-  if (head == "settings" || head == "llm" || head == "wifi" || head == "garmin" || head == "watch") {
+  if (head == "settings" || head == "llm" || head == "wifi" || head == "watch") {
     if (!authorized(req)) return error(401, "PIN required");
   }
 
-  // Watch / webhook token (write-only, like the LLM key).
+  // Watch token (write-only, like the LLM key).
   if (head == "watch" && parts.size() == 1 && (m == "GET" || m == "PUT")) {
     if (m == "PUT") {
       const JsonValue* t = data.get("token");
@@ -777,39 +755,10 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     return error(404, "not found");
   }
 
-  if (head == "garmin" && parts.size() == 1 && (m == "GET" || m == "PUT")) {
-    auto view = [this] {
-      JsonWriter w;
-      w.begin_object().kv("ok", true).key("garmin").begin_object();
-      for (const auto& kv : garmin_) w.kv(kv.first.c_str(), kv.second);
-      w.end_object().end_object();
-      return json_response(200, std::move(w).str());
-    };
-    if (m == "GET") return view();
-    std::map<std::string, std::string> next = garmin_;
-    for (const std::string& k : data.keys)
-      if (!next.count(k)) return error(400, "unknown field \"" + k + "\"");
-    for (const char* k : {"team_field", "home_field", "away_field"}) {
-      if (const JsonValue* v = data.get(k)) {
-        if (!v->is(JsonValue::Type::String) || v->text.empty() || v->text.size() > 32)
-          return error(400, std::string("\"") + k + "\" must be 1..32 characters");
-        next[k] = v->text;
-      }
-    }
-    if (const JsonValue* v = data.get("home_team")) {
-      if (!v->is(JsonValue::Type::String) || (v->text != "A" && v->text != "B"))
-        return error(400, "\"home_team\" must be one of A, B");
-      next["home_team"] = v->text;
-    }
-    garmin_ = std::move(next);
-    save("garmin");
-    return view();
-  }
-
   return error(404, "not found");
 }
 
-// ---- Garmin webhook ---------------------------------------------------------------------------------
+// ---- Watch token ------------------------------------------------------------------------------------
 
 bool AdminCore::set_watch_token(const std::string& token) {
   if (token.size() > kMaxTokenLength) return false;
@@ -834,72 +783,6 @@ bool AdminCore::token_ok(const HttpRequest& req, const std::string& query) const
   for (std::size_t i = 0; i < given.size(); ++i)
     diff |= static_cast<unsigned>(given[i] ^ watch_token_[i]);
   return diff == 0;
-}
-
-HttpResponse AdminCore::garmin(const HttpRequest& req, const std::string& query) {
-  if (!token_ok(req, query)) return error(401, "token required");
-  if (req.method == "GET" && query.empty()) return error(400, "send a point, e.g. /garmin-score?team=A");
-  if (req.method != "GET" && req.method != "POST") return error(405, "use GET or POST");
-
-  // Payload: query string (GET), else JSON, else form-encoded body.
-  std::map<std::string, std::string> payload;
-  if (req.method == "GET") {
-    payload = parse_query(query);
-  } else if (!req.body.empty()) {
-    JsonValue v;
-    std::string why;
-    if (json::parse_json(req.body, &v, &why)) {
-      if (!v.is(JsonValue::Type::Object)) return error(400, "payload must be an object");
-      for (std::size_t i = 0; i < v.keys.size(); ++i) payload[v.keys[i]] = scalar_text(v.items[i]);
-    } else {
-      payload = parse_query(req.body);
-    }
-  }
-  const std::string home = garmin_["home_team"];
-  const std::string away = home == "A" ? "B" : "A";
-
-  if (payload.count("undo")) {
-    const std::string u = lower(payload["undo"]);
-    if (u == "1" || u == "true") return run_tool("undo_last_point", "{}");
-  }
-  const std::string& team_field = garmin_["team_field"];
-  if (payload.count(team_field)) {
-    const std::string raw = lower(trim(payload[team_field]));
-    std::string team;
-    if (raw == "a") team = "A";
-    else if (raw == "b") team = "B";
-    else if (raw == "1" || raw == "home") team = home;
-    else if (raw == "2" || raw == "away") team = away;
-    else return error(400, "unknown team \"" + payload[team_field] + "\"");
-    return run_tool("add_point", R"({"team":")" + team + "\"}");
-  }
-  const std::string& hf = garmin_["home_field"];
-  const std::string& af = garmin_["away_field"];
-  if (payload.count(hf) && payload.count(af)) {
-    char* end_h = nullptr;
-    char* end_a = nullptr;
-    const std::string hs = trim(payload[hf]), as = trim(payload[af]);
-    const long h = std::strtol(hs.c_str(), &end_h, 10);
-    const long a = std::strtol(as.c_str(), &end_a, 10);
-    if (hs.empty() || as.empty() || *end_h || *end_a) return error(400, "home/away totals must be integers");
-    JsonValue st;
-    std::string why;
-    if (!json::parse_json(p_.match->status_json(), &st, &why)) return error(500, "status unavailable");
-    const JsonValue* score = st.get("score");
-    const JsonValue* score_h = score ? score->get(home.c_str()) : nullptr;
-    const JsonValue* score_a = score ? score->get(away.c_str()) : nullptr;
-    long sh = 0, sa = 0;
-    if (!score_h || !score_a || !json_int(*score_h, &sh) || !json_int(*score_a, &sa))
-      return error(500, "status unavailable");
-    const long dh = h - sh, da = a - sa;
-    if (dh == 0 && da == 0) return json_response(200, R"({"ok":true,"changed":false})");
-    if (dh == 1 && da == 0) return run_tool("add_point", R"({"team":")" + home + "\"}");
-    if (dh == 0 && da == 1) return run_tool("add_point", R"({"team":")" + away + "\"}");
-    if ((dh == -1 && da == 0) || (dh == 0 && da == -1)) return run_tool("undo_last_point", "{}");
-    return error(409, "watch " + std::to_string(h) + "-" + std::to_string(a) + " does not follow board " +
-                          std::to_string(sh) + "-" + std::to_string(sa));
-  }
-  return error(400, "unrecognized payload (see docs/garmin_payload.md)");
 }
 
 // ---- Watch protocol (docs/watch_protocol.md) ------------------------------------------------

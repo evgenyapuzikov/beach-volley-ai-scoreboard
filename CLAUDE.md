@@ -10,7 +10,7 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
 - Players start a match by specifying target points, team sizes (2v2, 3v3, 4v4), player names, and first server.
 - The scoreboard tracks points, sets, side-outs, server rotation, technical timeouts, and side switches.
 - An LLM-powered voice referee announces scores, gives rotation/side-switch cues, tells jokes, and hypes or playfully roasts players.
-- A local HTTP webhook also accepts score updates from a Garmin watch app as a silent/windy-weather fallback.
+- Our own Garmin watch app (`POST /watch`) also scores the board: a silent/windy-weather fallback.
 
 ---
 
@@ -163,11 +163,7 @@ Must implement complete, deterministic beach volleyball logic:
   - Referee persona selector, language, commentary frequency (*Silent / Helpful / Trash-Talk*), speech speed.
   - Speaker volume & LED brightness sliders (daylight vs. sunset).
   - Live manual scoreboard controls (`+A`, `+B`, `Undo`, `Swap Sides`, `New Match`) and match history viewer.
-- **Garmin Watch Webhook (`/garmin-score`):**
-  - Accept HTTP `POST`/`GET` JSON payloads from the Garmin Connect IQ Volleyball app (`fb464049-f2f0-49d6-a451-48139e0ae2d7`).
-  - Route Garmin updates through the exact same `MatchEngine` so side-switch banners and optional voice commentary still fire.
-  - Keep payload mapping configurable/adaptable until the live watch payload is captured and documented in `docs/garmin_payload.md`.
-- **Watch protocol (`POST /watch`, [`docs/watch_protocol.md`](docs/watch_protocol.md)):** our own Garmin app (Instinct 2 / 3, fēnix 6 / 7; `watch/garmin/`) is a thin client: it sends intents (`point`/`undo`/`timeout`/`end_timeout`/`timer`/`stop_timer`/`new_match`/`settings`/`sync`, per-watch `seq` so retries are applied once) and shows the board's compact state from every reply; it never runs the rules itself. Deliberate exception: **without a board URL** it scores standalone (`watch/garmin/source/LocalBoard.mc`, a small subset of the rules with Monkey C unit tests); a board, when set, is always the authority. It also records the match as a Garmin activity (heart rate + score as FIT custom data) and alerts on side switches, sets and the match end. Same messages over BLE later. Optional webhook token (`PUT /api/v1/watch`, secret) protects `/watch` and `/garmin-score`.
+- **Watch protocol (`POST /watch`, [`docs/watch_protocol.md`](docs/watch_protocol.md)):** our own Garmin app (Instinct 2 / 3, fēnix 6 / 7; `watch/garmin/`) is a thin client: it sends intents (`point`/`undo`/`timeout`/`end_timeout`/`timer`/`stop_timer`/`new_match`/`settings`/`sync`, per-watch `seq` so retries are applied once) and shows the board's compact state from every reply; it never runs the rules itself. Deliberate exception: **without a board URL** it scores standalone (`watch/garmin/source/LocalBoard.mc`, a small subset of the rules with Monkey C unit tests); a board, when set, is always the authority. It also records the match as a Garmin activity (heart rate + score as FIT custom data) and alerts on side switches, sets and the match end. Same messages over BLE later. Optional watch token (`PUT /api/v1/watch`, secret) protects `/watch`. (The earlier `/garmin-score` webhook for a third-party watch app was removed: our own app covers it.)
 
 ---
 
@@ -196,7 +192,7 @@ Use these repositories as architectural and driver references when building the 
 
 - **Language Standards:** C++17 for `match_engine`, `display_ui`, and firmware components; vanilla HTML/CSS/JS (or zero-bloat lightweight build) for `web_ui/`; Python or Node.js for `simulator/` harnesses.
 - **Testing Requirement:** Every PR modifying `match_engine/` or `display_ui/` MUST include unit tests and pass CI before merging to `main`.
-- **Keep `docs/` Synced:** Any change to the LLM tool schema, REST admin API, or Garmin webhook format must update `docs/`. A change to `prompts/commands.json` must regenerate `docs/local_commands.md` (`python3 simulator/voice/commands_doc.py`; ctest fails otherwise).
+- **Keep `docs/` Synced:** Any change to the LLM tool schema, REST admin API, or watch protocol must update `docs/`. A change to `prompts/commands.json` must regenerate `docs/local_commands.md` (`python3 simulator/voice/commands_doc.py`; ctest fails otherwise).
 - **AI Collaboration Workflow:** Before implementing a new module, propose a concise plan listing files to create/modify and confirm interfaces (`MatchEngine`, `ICanvas`, JSON schemas) stay backward-compatible with both host tests and ESP-IDF builds.
 ---
 
