@@ -213,7 +213,7 @@ Run the same configurations as CI before pushing. The host build needs CMake ≥
   CC=clang CXX=clang++ cmake -S . -B build/asan  -G Ninja -DCMAKE_BUILD_TYPE=Debug   -DBEACHREF_WARNINGS_AS_ERRORS=ON -DBEACHREF_SANITIZERS=ON
   for b in gcc clang asan; do cmake --build build/$b && ctest --test-dir build/$b --output-on-failure; done
   ```
-- **Windows:** build inside **WSL Ubuntu** using the commands above. It matches the Linux CI jobs and is the only Windows option that supports the sanitizers. Native MSVC (Visual Studio 2022 Build Tools + CMake) also works: `cmake -S . -B build -DBEACHREF_WARNINGS_AS_ERRORS=ON`, `cmake --build build --config Debug`, `ctest --test-dir build -C Debug`.
+- **Windows:** build inside **WSL Ubuntu** using the commands above. It matches the Linux CI jobs and is the only Windows option that supports the sanitizers. Native MSVC (Visual Studio 2022 Build Tools + CMake) also works: `cmake -S . -B build -DBEACHREF_WARNINGS_AS_ERRORS=ON`, `cmake --build build --config Debug`, `ctest --test-dir build -C Debug`. In CI the Windows (MSVC) test job is non-blocking (`continue-on-error`): it reports portability problems but does not fail the workflow; the Linux jobs are the gate.
 - **WSL tips:**
   - Keep the build directory in the Linux filesystem (e.g. `-B ~/build/beachref-gcc`), not under `/mnt/<drive>/`. Builds there are much faster, and build output stays out of the repo.
   - When calling `wsl` from Git Bash, set `MSYS_NO_PATHCONV=1`. Otherwise Git Bash rewrites `/mnt/...` paths into Windows paths.

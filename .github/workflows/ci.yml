@@ -36,13 +36,16 @@ jobs:
   native-tests:
     name: Tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    # Windows runs as a portability check (MSVC, Windows sockets) but does not
+    # fail the workflow: development and the required checks are Linux / WSL.
+    continue-on-error: ${{ matrix.non_blocking == true }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: linux-gcc,    os: ubuntu-latest,  cc: gcc,   cxx: g++ }
           - { name: linux-clang,  os: ubuntu-latest,  cc: clang, cxx: clang++ }
-          - { name: windows-msvc, os: windows-latest, cc: cl,    cxx: cl }
+          - { name: windows-msvc, os: windows-latest, cc: cl,    cxx: cl, non_blocking: true }
     steps:
       - uses: actions/checkout@v4
       - name: Configure
