@@ -67,6 +67,7 @@ ALLOWED_COMMANDS = {
     "change_brightness",
 }
 MAX_BODY = 16 * 1024
+DISCARD_MAX = 4 * 1024 * 1024  # rejected bodies up to this size are read and dropped
 STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change
 EVENTS_INTERVAL_S = 0.25  # admin status stream
 
@@ -257,6 +258,7 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 return False
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
+                self._discard_body(length)
                 self._send_json({"ok": False, "error": "body too large"}, 413)
                 return True
             body = self.rfile.read(length) if length else b""
@@ -306,9 +308,23 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
             self.end_headers()
             self.wfile.write(data)
 
+        def _discard_body(self, length: int) -> None:
+            """Reads and drops a rejected request body (up to DISCARD_MAX), so the
+            client gets the error reply: answering while it is still sending makes
+            Windows reset the connection before the client reads the reply."""
+            if length > DISCARD_MAX:
+                self.close_connection = True
+                return
+            while length > 0:
+                chunk = self.rfile.read(min(length, 64 * 1024))
+                if not chunk:
+                    break
+                length -= len(chunk)
+
         def _voice_post(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > voice.max_body:
+                self._discard_body(length)
                 self._send_json({"ok": False, "error": "bad audio size"}, 413 if length > 0 else 400)
                 return
             status, body = voice.handle(self.rfile.read(length))
@@ -358,6 +374,7 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 return
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0 or length > MAX_BODY:
+                self._discard_body(length)
                 self._send_json({"ok": False, "error": "bad request body size"}, 400)
                 return
             try:
