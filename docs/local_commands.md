@@ -60,7 +60,7 @@ questions, banter) goes to the LLM when online.
 | `talk more` | Commentary level Helpful: score after every point. | I will talk more. |
 | `trash talk` | Commentary level Trash-Talk: more jokes and playful roasts. | Trash talk on. |
 | `new match` / `start a new match` | Start again with the same teams and settings. Asks for CONFIRM first. | Say confirm to start a new match. |
-| `confirm` | Confirm the command that asked for it (within 8 s). | New match. zero all |
+| `confirm` | Confirm the command that asked for it (within 8 s). | New match. zero all. Who serves first? Say left serves, or right serves. |
 | `cancel` | Drop a command that is waiting for CONFIRM. | Cancelled. |
 
 ## Rules

@@ -11,6 +11,7 @@
   <string id="SyncTitle">Sync interval (seconds)</string>
   <string id="SyncPrompt">5 to 600; 0 = sync only with START (saves battery)</string>
   <string id="AlertsTitle">Alerts: switch, set, match end</string>
+  <string id="DebugLogTitle">Debug log (to LOGS/&lt;app&gt;.TXT, if the file exists)</string>
   <string id="RecordTitle">Record activity (heart rate, score)</string>
   <string id="LocalPointsTitle">Without board: points to win</string>
   <string id="Points21">21</string>

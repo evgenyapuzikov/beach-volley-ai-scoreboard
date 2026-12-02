@@ -299,7 +299,7 @@ std::vector<std::string> SpokenReply::vocabulary(long max_number) {
                             "seconds",   "no_timeouts", "play_on",   "time_up",     "whistle",
                             "address_shown", "quiet_mode", "talk_more", "trash_talk_on",
                             "brightness", "percent_plain", "second", "break_timer", "no_timer",
-                            "timer_stopped"};
+                            "timer_stopped", "who_serves_first"};
   for (long n = -max_number; n <= max_number; ++n)
     for (const std::string& id : number(n)) ids.insert(id);
   return {ids.begin(), ids.end()};
@@ -479,12 +479,15 @@ std::vector<std::string> CommandRouter::reply(const LocalCommand& c, const ToolR
   if (c.tool == "add_point") {
     if (engine_.milestones().ace) out.push_back("ace");
     append(&out, SpokenReply::score(engine_));
+    // Set over (match not): the players choose who serves the next set.
+    if (engine_.milestones().set_won && !engine_.milestones().match_won) out.push_back("who_serves_first");
   } else if (c.tool == "undo_last_point") {
     out.push_back("undo");
     append(&out, SpokenReply::score(engine_));
   } else if (c.tool == "reset_match" || c.tool == "start_match") {
     out.push_back("new_match");
     append(&out, SpokenReply::score(engine_));
+    out.push_back("who_serves_first");  // answered with "left serves" / "right serves"
   } else if (c.tool == "swap_sides" || c.tool == "set_sides") {
     out = {"sides_switched"};
   } else if (c.tool == "show_climate") {

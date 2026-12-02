@@ -16,12 +16,14 @@ class BeachRefApp extends Application.AppBase {
     }
 
     function onStart(state as Dictionary?) as Void {
+        Diag.load();
         var record = Application.Properties.getValue("Record");
         if (!(record instanceof Boolean) || record) {
             _recorder.start();  // heart rate etc. from now; saved via the menu
         }
         _client = new BoardClient(_recorder);
         (_client as BoardClient).start();
+        Diag.log("start " + Diag.VERSION + ((_client as BoardClient).isLocal() ? " watch only" : " scoreboard"));
     }
 
     function onStop(state as Dictionary?) as Void {
@@ -38,6 +40,7 @@ class BeachRefApp extends Application.AppBase {
 
     //! New URL / token / team from the Connect IQ phone app.
     function onSettingsChanged() as Void {
+        Diag.load();
         if (_client != null) {
             (_client as BoardClient).loadSettings();
             (_client as BoardClient).sync();

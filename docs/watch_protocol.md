@@ -81,8 +81,11 @@ Errors that mean "fix the request" are `4xx` with `{"ok": false, "error"}`:
 changes the board's match like the voice "play to fifteen" (the
 `change_settings` tool and its rules): any of `win_points`, `best_of_sets`,
 `side_switch_interval` (`0` = never), `players_per_team`, and `team` for the
-first serving team. Points and side switches apply mid-match; players and the
-first server only before the first point (else `"ok": false` with the reason).
+first serving team. Points and side switches apply mid-match; players only
+before the first point; `team` (first server) at 0-0 of a set or between sets,
+where it starts the next set (else `"ok": false` with the reason). The watch
+sends `{"do": "settings", "team": ...}` after "New match" and after each set
+("First serve: Us / Them").
 
 ## Token
 

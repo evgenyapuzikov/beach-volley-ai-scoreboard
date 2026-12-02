@@ -16,6 +16,8 @@
   <property id="SyncSeconds" type="number">20</property>
   <!-- Vibration + tone on a side switch, a set won and the match end. -->
   <property id="Alerts" type="boolean">true</property>
+  <!-- Write GARMIN/APPS/LOGS/<APP>.TXT (one line per action), off by default. -->
+  <property id="DebugLog" type="boolean">false</property>
   <!-- Record the match as an activity (heart rate, score) saved to Garmin Connect. -->
   <property id="Record" type="boolean">true</property>
   <!-- Standalone scoring (no board URL): points to win, best of 1 / 3, players per team. -->

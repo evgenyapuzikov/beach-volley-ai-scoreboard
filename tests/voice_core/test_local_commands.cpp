@@ -201,7 +201,7 @@ TEST(CommandRouter, NewMatchNeedsConfirm) {
   EXPECT_EQ(res.kind, Kind::Executed);
   EXPECT_EQ(res.tool, "reset_match");
   EXPECT_EQ(r.engine.score(Team::A), 0);
-  EXPECT_EQ(res.clips, (Clips{"new_match", "n0", "all"}));
+  EXPECT_EQ(res.clips, (Clips{"new_match", "n0", "all", "who_serves_first"}));
 }
 
 TEST(CommandRouter, ConfirmCancelAndTimeout) {
@@ -316,6 +316,22 @@ TEST(SpokenReply, Duration) {
   EXPECT_EQ(SpokenReply::duration(1), (Clips{"n1", "second"}));
   EXPECT_EQ(SpokenReply::duration(150), (Clips{"n2", "minutes", "n30", "seconds"}));
   EXPECT_EQ(SpokenReply::duration(600), (Clips{"n10", "minutes"}));
+}
+
+TEST(CommandRouter, AfterASetItAsksWhoServesAndTheAnswerStartsTheNextSet) {
+  Rig r(make_config({"A1", "A2"}, {"B1", "B2"}, 21, 3));
+  add_points(r.engine, Team::A, 20);
+  const Team left = r.engine.left_team();
+  auto res = r.say(left == Team::A ? "point_left" : "point_right");  // set point converted
+  ASSERT_EQ(res.kind, Kind::Executed) << res.tool_json;
+  ASSERT_FALSE(res.clips.empty());
+  EXPECT_EQ(res.clips.back(), "who_serves_first");
+  const Team right = r.engine.right_team();
+  res = r.say("right_serves");
+  ASSERT_EQ(res.kind, Kind::Executed) << res.tool_json;
+  EXPECT_EQ(r.engine.current_set(), 1);  // set 2 started at 0-0
+  EXPECT_EQ(r.engine.score(Team::A), 0);
+  EXPECT_EQ(r.engine.serving_team(), right);
 }
 
 TEST(CommandRouter, RepeatWithNothingSaidGivesTheScore) {

@@ -69,10 +69,11 @@ class MatchEngine {
   /// Timeouts the team may still take this set; -1 = no limit.
   int timeouts_left(Team t) const;
 
-  // ---- Serve configuration (only at 0-0 of an in-progress set) ------------
+  // ---- Serve configuration (only at 0-0 of a set, or between sets) ------------
 
   /// Chooses which team serves first in the current set and, optionally,
-  /// which roster player starts that team's order.
+  /// which roster player starts that team's order. Between sets (set over,
+  /// match not over) it starts the next set at 0-0 with that team serving.
   Status set_first_server(Team team, int player_index = 0);
   /// Chooses which roster player starts `team`'s serving order this set.
   Status set_starting_server(Team team, int player_index);

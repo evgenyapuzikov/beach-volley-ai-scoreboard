@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// Buttons (Instinct 2, no touch):
+// Buttons (Instinct, fenix):
 //   UP    +1 them        DOWN  +1 us
 //   START sync           BACK  undo (asks first)
-//   hold UP: menu (timeouts, break timer, new match, mode, match settings, my team, pause /
+// Touch watches with two buttons (Venu 4 / X1):
+//   tap left half +1 us  tap right half +1 them (as the scores are drawn)
+//   long-press the screen (or the system's menu hold): menu
+//   swipes do nothing (a brushed screen must not score); START sync, BACK undo
+//   hold UP: menu (timeouts, break timer, new match (then: first serve), mode, match settings, my team, pause /
 //            resume recording, save & exit, discard & exit)
 
 import Toybox.Graphics;
@@ -12,28 +16,77 @@ import Toybox.System;
 import Toybox.WatchUi;
 
 class ScoreDelegate extends WatchUi.BehaviorDelegate {
+    const TAP_GAP_MS = 500;  // a second tap sooner than this is ignored (double tap, sweat)
+
     private var _client as BoardClient;
     private var _recorder as Recorder;
+    private var _touch as Boolean;
+    private var _lastTapMs as Number = 0;
 
     function initialize(client as BoardClient, recorder as Recorder) {
         BehaviorDelegate.initialize();
         _client = client;
         _recorder = recorder;
+        var ds = System.getDeviceSettings();
+        _touch = ds.isTouchScreen && (ds has :inputButtons) &&
+                 (ds.inputButtons & System.BUTTON_INPUT_UP) == 0;  // no UP / DOWN buttons
     }
 
-    function onPreviousPage() as Boolean {  // UP: them
-        _client.point(other(_client.myTeam()));
+    function onPreviousPage() as Boolean {  // UP: them (on touch watches: a swipe, ignored)
+        if (!_touch) {
+            _client.point(other(_client.myTeam()));
+        }
         return true;
     }
 
-    function onNextPage() as Boolean {  // DOWN: us
-        _client.point(_client.myTeam());
+    function onNextPage() as Boolean {  // DOWN: us (on touch watches: a swipe, ignored)
+        if (!_touch) {
+            _client.point(_client.myTeam());
+        }
         return true;
+    }
+
+    //! Touch watches: tap the score of the team that won the rally.
+    function onTap(evt as WatchUi.ClickEvent) as Boolean {
+        if (!_touch) {
+            return false;  // falls through to onSelect (START)
+        }
+        var now = System.getTimer();
+        if (now - _lastTapMs < TAP_GAP_MS) {
+            return true;
+        }
+        _lastTapMs = now;
+        var x = evt.getCoordinates()[0];
+        var us = _client.myTeam();
+        _client.point(x < System.getDeviceSettings().screenWidth / 2 ? us : other(us));
+        return true;
+    }
+
+    //! Touch watches: long-press anywhere opens the menu.
+    function onHold(evt as WatchUi.ClickEvent) as Boolean {
+        if (!_touch) {
+            return false;
+        }
+        return onMenu();
     }
 
     function onSelect() as Boolean {  // START
+        if (_touch) {
+            // A screen tap arrives here first, and reaches onTap (with its
+            // position) only if this returns false. START: see onKey.
+            return false;
+        }
         _client.sync();
         return true;
+    }
+
+    //! Touch watches: the START button (taps do not send keys).
+    function onKey(evt as WatchUi.KeyEvent) as Boolean {
+        if (_touch && evt.getKey() == WatchUi.KEY_ENTER) {
+            _client.sync();
+            return true;
+        }
+        return false;
     }
 
     function onBack() as Boolean {  // BACK: undo, not exit (exit is in the menu)
@@ -56,6 +109,8 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         menu.addItem(new WatchUi.MenuItem("Mode", _client.watchOnly() ? "Watch only" : "Scoreboard", :mode, null));
         menu.addItem(new WatchUi.MenuItem("Match settings", _client.isLocal() ? "this watch" : "the board", :settings, null));
         menu.addItem(new WatchUi.MenuItem("My team", teamLabel(), :myTeam, null));
+        menu.addItem(new WatchUi.MenuItem("Diagnostics", Diag.memoryText(), :diag, null));
+        menu.addItem(new WatchUi.MenuItem("Debug log", Diag.enabled ? "On" : "Off", :debugLog, null));
         if (_recorder.isActive()) {
             menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? "Pause recording" : "Resume recording",
                                               null, :pause, null));
@@ -124,7 +179,7 @@ class NewMatchDelegate extends WatchUi.BehaviorDelegate {
 
     function onSelect() as Boolean {
         _client.newMatch();
-        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        WatchUi.switchToView(firstServeMenu("First serve"), new FirstServeDelegate(_client), WatchUi.SLIDE_LEFT);
         return true;
     }
 
@@ -209,6 +264,14 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             item.setSubLabel(toBoard ? "Scoreboard" : "Watch only");
             WatchUi.requestUpdate();
             return;  // stay in the menu to see the change
+        } else if (id == :debugLog) {
+            Diag.setEnabled(!Diag.enabled);
+            item.setSubLabel(Diag.enabled ? "On" : "Off");
+            WatchUi.requestUpdate();
+            return;  // stay in the menu to see the change
+        } else if (id == :diag) {
+            WatchUi.switchToView(new DiagView(_client), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
+            return;
         } else if (id == :settings) {
             WatchUi.switchToView(MatchSettings.menu(_client), new MatchSettingsDelegate(_client), WatchUi.SLIDE_LEFT);
             return;
@@ -256,4 +319,28 @@ function drawQuestion(dc as Graphics.Dc, title as String, line as String) as Voi
     dc.drawText(x, h * 110 / 176, Graphics.FONT_XTINY, line, c);
     dc.drawText(x, h * 140 / 176, Graphics.FONT_XTINY, "START: yes", c);
     dc.drawText(x, h * 158 / 176, Graphics.FONT_XTINY, "BACK: no", c);
+}
+
+//! "Us" / "Them": who serves first (after "New match" and after each set).
+function firstServeMenu(title as String) as WatchUi.Menu2 {
+    var menu = new WatchUi.Menu2({:title => title});
+    menu.addItem(new WatchUi.MenuItem("Us", null, 0, null));
+    menu.addItem(new WatchUi.MenuItem("Them", null, 1, null));
+    return menu;
+}
+
+//! BACK keeps the default server (after a set: the team that received first).
+class FirstServeDelegate extends WatchUi.Menu2InputDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        Menu2InputDelegate.initialize();
+        _client = client;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var us = _client.myTeam();
+        _client.setServer((item.getId() as Number) == 0 ? us : other(us));
+        WatchUi.popView(WatchUi.SLIDE_RIGHT);
+    }
 }

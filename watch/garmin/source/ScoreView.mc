@@ -45,6 +45,11 @@ class ScoreView extends WatchUi.View {
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {
+        if (_client.askServe) {
+            // A set ended (not the match): who serves the next one?
+            _client.askServe = false;
+            WatchUi.pushView(firstServeMenu("Next set: serve"), new FirstServeDelegate(_client), WatchUi.SLIDE_UP);
+        }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         var s = _client.state;
