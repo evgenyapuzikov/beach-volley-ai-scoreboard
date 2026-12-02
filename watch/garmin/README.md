@@ -5,7 +5,7 @@ activity. A Connect IQ **watch app** for button watches:
 
 - **Instinct 2, Instinct 3 Solar** (176×176 black/white, round subscreen top
   right): the original layout, designed on 176×176.
-- **Instinct 3 AMOLED, fēnix 6 / 7** (all sizes, Pro, no-Wi-Fi): round colour
+- **Instinct 3 AMOLED, fēnix 6 / 7** (all sizes, Pro, no-Wi-Fi), **Enduro 3 / 4**: round colour
   screens without a subscreen. Same information, centred; "SERVE #2" in green
   under the serving team's score, alerts in yellow, errors in red.
 - **Venu 4 (41 / 45 mm), Venu X1**: the same round colour layout; touch

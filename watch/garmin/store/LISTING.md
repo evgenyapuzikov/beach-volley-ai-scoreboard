@@ -10,7 +10,7 @@ by a Pillow script from the icon and a screenshot). Package: `../bin/beachref.iq
 
 **App type:** Watch App · **Category:** Sports (or the closest category the form offers)
 
-**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition; Instinct 3 (Solar 45 mm, AMOLED 45 / 50 mm); fēnix 6 / 6S / 6 Pro / 6S Pro / 6X Pro; fēnix 7 / 7S / 7X / Pro; Venu 4 (41 / 45 mm), Venu X1: tap to score (the store reads the list from the .iq)
+**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition; Instinct 3 (Solar 45 mm, AMOLED 45 / 50 mm); fēnix 6 / 6S / 6 Pro / 6S Pro / 6X Pro; fēnix 7 / 7S / 7X / Pro; Enduro 3 / 4; Venu 4 (41 / 45 mm), Venu X1: tap to score (the store reads the list from the .iq)
 
 **Short description:**
 Beach volleyball scoring from your wrist: with a BeachRef scoreboard or on its own, recorded with heart rate.
@@ -43,6 +43,8 @@ use its admin page), then on the watch choose Mode: Bluetooth and Find board.
 Through the phone instead ("Web"): the scoreboard must be reachable over HTTPS
 and the Garmin Connect app runs on your phone; set its address, token and your
 team in the app settings (Connect IQ app → BeachRef → Settings).
+
+**What's new (1.3.1):** Enduro 3 and Enduro 4 support.
 
 **What's new (1.3.0):** Bluetooth straight to the scoreboard, no phone needed: menu Mode → Bluetooth, Find board lists the boards nearby, pair once and the watch reconnects by itself; points scored by voice or on the board show at once. Status line shows SEARCHING / BT LOST while out of range; actions are sent when it is back.
 

@@ -19,3 +19,5 @@ instinct3amoled50mm.resourcePath = $(instinct3amoled50mm.resourcePath);resources
 venu441mm.resourcePath = $(venu441mm.resourcePath);resources-icon54
 venu445mm.resourcePath = $(venu445mm.resourcePath);resources-icon65
 venux1.resourcePath = $(venux1.resourcePath);resources-icon65
+enduro3.resourcePath = $(enduro3.resourcePath);resources-icon40
+enduro4.resourcePath = $(enduro4.resourcePath);resources-icon40
