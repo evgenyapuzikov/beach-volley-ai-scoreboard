@@ -15,6 +15,7 @@
 // serializes calls (EngineHost / simulator session).
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -198,6 +199,33 @@ class AdminCore {
   /// without spaces.
   bool set_watch_token(const std::string& token);
 
+  // ---- Bluetooth LE watch link (docs/watch_ble.md) ---------------------------------
+  // The NimBLE peripheral (component ble_watch) calls these with the bytes of
+  // the GATT characteristics; the rules are the same as POST /watch.
+
+  static constexpr std::size_t kMaxPairedWatches = 8;
+  static constexpr uint32_t kPairingSeconds = 120;
+  using BleFrame = std::array<uint8_t, 20>;
+
+  /// Four-digit board code ("BR-4821"). Random on the first start (kept in
+  /// the store); the device sets it from its Bluetooth address.
+  uint16_t board_code() const { return board_code_; }
+  void set_board_code(uint16_t code);
+  void ble_connected(int conn);
+  void ble_disconnected(int conn);
+  /// A write to the Intent characteristic. Returns the State frame for that
+  /// connection, with the ack for this intent (also notify the others).
+  BleFrame ble_write(int conn, const uint8_t* data, std::size_t len);
+  /// The State frame for a connection (read, or notification after a change).
+  BleFrame ble_state(int conn);
+  BleFrame ble_info(int conn);
+  /// Pairing window: new watches can PAIR while it is open.
+  void open_pairing(uint32_t seconds = kPairingSeconds);
+  void close_pairing();
+  uint32_t pairing_seconds_left();
+  /// Paired watch ids ("ble-" + 16 hex digits), oldest first.
+  std::vector<std::string> paired_watches() const;
+
  private:
   // state persistence
   void load();
@@ -215,6 +243,14 @@ class AdminCore {
 
   HttpResponse route(const HttpRequest& req, const std::string& path, const std::string& query);
   HttpResponse watch(const HttpRequest& req);
+  /// The watch protocol request body (after the token check), shared by
+  /// POST /watch and the BLE link.
+  HttpResponse watch_body(const std::string& body);
+  HttpResponse watches_api(const HttpRequest& req, const std::vector<std::string>& parts,
+                           const std::string& body_seconds);
+  std::string watches_json();
+  void save_paired();
+  void forget_watch_seq(const std::string& id);
   /// Compact match state for watches ("s" in watch replies).
   std::string watch_state();
   /// True when no watch token is set, or the request carries it
@@ -248,6 +284,29 @@ class AdminCore {
     uint64_t used_ms = 0;
   };
   std::vector<WatchSeq> watch_seqs_;  // last applied seq per watch
+
+  // Bluetooth watch link
+  struct PairedWatch {
+    std::string id;
+    int64_t last_seen = 0;  // unix seconds, 0 unknown
+  };
+  std::vector<PairedWatch> paired_;  // persisted ("watches")
+  uint16_t board_code_ = 0;         // persisted ("board_code")
+  uint64_t pairing_until_ms_ = 0;
+  struct BleConn {
+    std::string id;  // after HELLO / PAIR
+    bool paired = false;
+    uint16_t ack = 0;
+    uint8_t result = 0, error = 0;
+  };
+  std::map<int, BleConn> ble_conns_;
+  struct BleSeq {
+    uint16_t last16 = 0;
+    uint32_t wide = 0;  // the 16-bit seq widened (it wraps after 65535)
+  };
+  std::map<std::string, BleSeq> ble_seqs_;
+  std::string ble_last_state_;
+  uint16_t ble_counter_ = 0;
   int failed_logins_ = 0;
   uint64_t locked_until_ms_ = 0;
 };

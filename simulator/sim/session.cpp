@@ -10,6 +10,7 @@
 #include <sstream>
 #include <vector>
 
+#include "admin_core/watch_ble.hpp"
 #include "display_ui/canvas.hpp"
 #include "display_ui/renderer.hpp"
 #include "match_engine/json_reader.hpp"
@@ -391,6 +392,10 @@ void Session::display_state(std::string* screen, std::string* banner) {
     *screen = "boot";
     return;
   }
+  if (admin_ && admin_->pairing_seconds_left() > 0) {
+    *screen = "pairing";
+    return;
+  }
   const display::DisplayModel model = display::make_display_model(engine_, device_);
   banners_.update(model, now_ms_);
   if (model.phase == Phase::MatchOver) {
@@ -598,6 +603,43 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
   }
   if (cmd == "local_command") return local_command(req);
 
+  // Bluetooth watch link without a radio (tests): {"cmd":"ble","conn":1,
+  // "write":"<hex>"} | "read":"state"|"info" | "disconnect":true -> {"frame"}.
+  if (cmd == "ble") {
+    int conn = 0;
+    std::string write_hex, read;
+    if (!opt_int(req, "conn", &conn) || !opt_string(req, "write", &write_hex) || !opt_string(req, "read", &read))
+      return error("ble: \"conn\" must be an integer, \"write\" / \"read\" strings");
+    if (const JsonValue* d = req.get("disconnect"); d && d->is(JsonValue::Type::Bool) && d->boolean) {
+      admin_->ble_disconnected(conn);
+      ble_conns_.erase(conn);
+      return R"({"ok":true})";
+    }
+    if (ble_conns_.insert(conn).second) admin_->ble_connected(conn);
+    admin::AdminCore::BleFrame f{};
+    if (!write_hex.empty()) {
+      std::vector<uint8_t> bytes;
+      for (std::size_t i = 0; i + 1 < write_hex.size(); i += 2)
+        bytes.push_back(static_cast<uint8_t>(std::strtoul(write_hex.substr(i, 2).c_str(), nullptr, 16)));
+      const std::size_t paired_before = admin_->paired_watches().size();
+      f = admin_->ble_write(conn, bytes.data(), bytes.size());
+      if (admin_->paired_watches().size() > paired_before) banners_.show_message("WATCH PAIRED", 4, now_ms_);
+    } else if (read == "info") {
+      f = admin_->ble_info(conn);
+    } else {
+      f = admin_->ble_state(conn);
+    }
+    static const char* kHex = "0123456789abcdef";
+    std::string hex;
+    for (uint8_t b : f) {
+      hex += kHex[b >> 4];
+      hex += kHex[b & 0x0F];
+    }
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("frame", hex).end_object();
+    return std::move(w).str();
+  }
+
   if (cmd == "set_climate") {
     const JsonValue* t = req.get("temperature_c");
     const JsonValue* h = req.get("humidity_pct");
@@ -647,10 +689,14 @@ std::string Session::frame_response(uint64_t now_ms) {
 
   const display::DisplayModel model = display::make_display_model(engine_, device_);
   banners_.update(model, now_ms);  // also when the boot screen covers it: timeouts run out
+  const uint32_t pairing_left = admin_ ? admin_->pairing_seconds_left() : 0;
   if (now_ms < boot_until_ms_) {
     display::render_boot(canvas, boot_text_, device_, now_ms - boot_start_ms_);
     canvas.present();
     screen = "boot";
+  } else if (pairing_left > 0) {
+    display::render_pairing(canvas, admin::ble::board_name(admin_->board_code()), pairing_left, device_, now_ms);
+    screen = "pairing";
   } else {
     display::render_frame(canvas, model, banners_, now_ms);
     if (model.phase == Phase::MatchOver) {
@@ -692,6 +738,13 @@ std::string Session::frame_response(uint64_t now_ms) {
     w.null();
   }
   w.kv("timeouts_over", static_cast<int>(banners_.timeouts_over()));
+  w.key("pairing");
+  if (pairing_left > 0) {
+    w.begin_object().kv("board", admin::ble::board_name(admin_->board_code()));
+    w.kv("seconds_left", static_cast<int>(pairing_left)).end_object();
+  } else {
+    w.null();
+  }
   w.key("status").raw_json(engine_.status_json());
   w.end_object();
   return std::move(w).str();

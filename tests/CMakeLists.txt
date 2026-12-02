@@ -39,6 +39,7 @@ add_executable(display_ui_tests
   display_ui/test_screens.cpp
   display_ui/test_power_budget.cpp
   display_ui/test_thermal.cpp
+  display_ui/test_qr.cpp
 )
 target_link_libraries(display_ui_tests PRIVATE beachref::display_ui GTest::gtest_main)
 target_include_directories(display_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -65,6 +66,7 @@ add_executable(admin_core_tests
   admin_core/test_admin_core.cpp
   admin_core/test_wifi_policy.cpp
   admin_core/test_dns_reply.cpp
+  admin_core/test_watch_ble.cpp
 )
 target_link_libraries(admin_core_tests PRIVATE beachref::admin_core GTest::gtest_main)
 target_include_directories(admin_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

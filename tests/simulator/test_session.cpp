@@ -428,6 +428,29 @@ TEST(SimSession, BreakTimerInFramesAndWatchState) {
   EXPECT_TRUE(contains(f, R"("timeouts_over":1)"));
 }
 
+TEST(SimSession, PairAWatchOverBleThenScore) {
+  Session s;
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"tool","name":"pair_watch","args":{}})", 1000)));
+  std::string f = call(s, R"({"cmd":"frame"})", 2000);
+  EXPECT_TRUE(contains(f, R"("screen":"pairing")")) << f.substr(0, 200);
+  EXPECT_TRUE(contains(f, R"("seconds_left":119)"));
+  // PAIR from a watch (id 01..08): paired, the panel says so.
+  std::string r = call(s, R"({"cmd":"ble","conn":1,"write":"020000010102030405060708"})", 3000);
+  ASSERT_TRUE(ok(r)) << r;
+  // State frame: type 01, score 0-0 ... result byte 16 = 00 (ok).
+  EXPECT_EQ(r.find(R"("frame":"01)"), r.find(R"("frame":")"));
+  // Point A, seq 1 (11 0100 01): the engine scores it; the point closes pairing.
+  r = call(s, R"({"cmd":"ble","conn":1,"write":"11010001"})", 4000);
+  ASSERT_TRUE(ok(r)) << r;
+  EXPECT_EQ(s.engine().score(Team::A), 1);
+  f = call(s, R"({"cmd":"frame"})", 4500);
+  EXPECT_TRUE(contains(f, R"("pairing":null)")) << f.substr(0, 200);
+  EXPECT_TRUE(contains(f, R"("banner":"WATCH PAIRED")") || contains(f, R"("screen":"banner")")) << f.substr(0, 300);
+  // The paired list on the admin API.
+  r = call(s, R"({"cmd":"http","method":"GET","target":"/api/v1/watches"})", 5000);
+  EXPECT_TRUE(contains(r, "ble-0102030405060708")) << r;
+}
+
 TEST(SimSession, ShowAddressShowsTheBootText) {
   Session s;
   ASSERT_TRUE(ok(call(s, R"({"cmd":"boot","text":"beachref.local 10.0.0.7","seconds":0})", 0)));

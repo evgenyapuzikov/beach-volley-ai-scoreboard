@@ -1,6 +1,10 @@
 # Watch over Bluetooth LE (design, not built yet)
 
-Status: **planned for phase 4C** (needs the board). This is the product's
+Status: **in progress.** Done (host-tested, simulator): the frame codec and
+the link logic (pairing, seq, REST) in `admin_core`; the panel's pairing
+screen and address QR code; the `pair_watch` tool and "pair watch" voice
+command; the admin page section. Waiting for the board: the NimBLE peripheral.
+Next: the watch side. This is the product's
 watch link: the watch talks to the board directly, with no phone, no Garmin
 Connect app, no internet and no server in between. HTTPS `POST /watch`
 ([watch_protocol.md](watch_protocol.md)) stays for the cloud demo.
@@ -176,11 +180,14 @@ the PAIR reply and an HMAC on every intent.
 
 | Part | Where | Testable without the board |
 |---|---|---|
-| Frame codec: intent → the `/watch` request, `s` → state frame, Info | `admin_core` (pure C++17, new `watch_ble` source) | yes: unit tests, golden frames |
-| Pairing list, connection → watch id, pairing window | `admin_core` (store port: key `watches`) | yes |
+| Frame codec: intent → the `/watch` request, `s` → state frame, Info | **done**: `admin_core` `watch_ble.hpp` (`tests/admin_core/test_watch_ble.cpp`) | yes: unit tests |
+| Pairing list, connection → watch id, pairing window, seq widening | **done**: `AdminCore::ble_*`, store keys `watches`, `board_code` | yes |
+| REST `/api/v1/watches` | **done** ([rest_api.md](rest_api.md)) | yes |
 | NimBLE peripheral, advertising, notifications | new ESP-IDF component `ble_watch` | compile only (CI); real test on the board |
-| `PAIR BR-4821` screen, `WATCH PAIRED` banner, board code on the address screen | `display_ui` | yes: simulator |
-| Admin page: board code, pair, paired watches, forget | `web_ui` + REST (`/api/v1/watches`) | yes: simulator |
+| `PAIR BR-4821` screen, `WATCH PAIRED` message, address QR code | **done**: `display_ui` (`render_pairing`, `qr.hpp`), owners (simulator, `EngineHost`) | yes: simulator |
+| Voice "pair watch" / tool `pair_watch` | **done** | yes |
+| Admin page: board code, pair, paired watches, forget | **done**: `web_ui` (Settings → Bluetooth watches) | yes: simulator |
+| Simulator `ble` command (frames without a radio) | **done** | yes |
 | Watch: BLE transport, Find board, pairing, reconnect | `watch/garmin` (`BleLink.mc`) | partly: the Connect IQ simulator talks BLE only through a Nordic nRF52 USB dongle |
 
 Open points to check on hardware: Connect IQ BLE on each watch model;

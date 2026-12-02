@@ -531,3 +531,119 @@ TEST_F(AdminCoreTest, SetWatchTokenDirectly) {
   EXPECT_TRUE(core.set_watch_token(""));
   EXPECT_EQ(req("POST", "/watch", R"({"v":1,"do":"sync"})").status, 200);
 }
+
+// ---- Bluetooth LE watch link (docs/watch_ble.md) ------------------------------------------
+
+namespace {
+std::vector<uint8_t> hello(uint8_t op, uint8_t last_id_byte) { return {op, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, last_id_byte}; }
+AdminCore::BleFrame write(AdminCore& core, int conn, const std::vector<uint8_t>& f) {
+  return core.ble_write(conn, f.data(), f.size());
+}
+}  // namespace
+
+TEST_F(AdminCoreTest, BleBoardCodeIsKeptAcrossRestarts) {
+  const uint16_t code = core.board_code();
+  EXPECT_LT(code, 10000);
+  AdminCore again(ports);
+  EXPECT_EQ(again.board_code(), code);
+  core.set_board_code(4821);
+  EXPECT_EQ(AdminCore(ports).board_code(), 4821);
+}
+
+TEST_F(AdminCoreTest, BlePairingThenScoring) {
+  core.ble_connected(1);
+  // An unknown watch cannot score, and cannot pair while pairing is closed.
+  auto f = write(core, 1, hello(0x01, 8));
+  EXPECT_EQ(f[16], 2);  // error
+  EXPECT_EQ(f[17], 5);  // not paired
+  f = write(core, 1, {0x11, 1, 0, 1});
+  EXPECT_EQ(f[17], 5);
+  EXPECT_EQ(match.a, 0);
+  f = write(core, 1, hello(0x02, 8));
+  EXPECT_EQ(f[17], 7);  // pairing closed
+
+  core.open_pairing();
+  EXPECT_EQ(core.pairing_seconds_left(), AdminCore::kPairingSeconds);
+  EXPECT_EQ(core.ble_info(1)[3] & 1, 1);  // Info: pairing open
+  f = write(core, 1, hello(0x02, 8));
+  EXPECT_EQ(f[16], 0);
+  EXPECT_EQ(core.ble_info(1)[3] & 2, 2);  // this connection's watch is paired
+  ASSERT_EQ(core.paired_watches().size(), 1u);
+  EXPECT_EQ(core.paired_watches()[0], "ble-0102030405060708");
+
+  f = write(core, 1, {0x11, 1, 0, 1});  // point A, seq 1
+  EXPECT_EQ(match.a, 1);
+  EXPECT_EQ(f[1], 1);                    // score in the state frame
+  EXPECT_EQ(f[14] | (f[15] << 8), 1);   // ack
+  EXPECT_EQ(f[16], 0);
+  const uint16_t counter = static_cast<uint16_t>(f[18] | (f[19] << 8));
+  f = write(core, 1, {0x11, 1, 0, 1});  // retry of seq 1: not applied again
+  EXPECT_EQ(match.a, 1);
+  EXPECT_EQ(f[16], 1);                   // dup
+  EXPECT_EQ(f[18] | (f[19] << 8), counter);  // nothing changed
+  f = write(core, 1, {0x11, 2, 0, 2});  // point B, seq 2
+  EXPECT_EQ(match.b, 1);
+  EXPECT_EQ(f[18] | (f[19] << 8), counter + 1);
+  f = write(core, 1, {0x12, 3, 0, 0});  // undo
+  EXPECT_EQ(match.b, 0);
+  f = write(core, 1, {0x12, 4, 0, 0});
+  f = write(core, 1, {0x12, 5, 0, 0});  // nothing left
+  EXPECT_EQ(f[16], 2);
+  EXPECT_EQ(f[17], 2);  // nothing to undo
+  f = write(core, 1, {0x7F, 6, 0, 0});
+  EXPECT_EQ(f[17], 6);  // bad frame
+
+  // A new connection from the same watch (HELLO) scores without pairing again,
+  // and the board survives a restart with the pairing.
+  core.ble_disconnected(1);
+  AdminCore restarted(ports);
+  restarted.ble_connected(2);
+  f = write(restarted, 2, hello(0x01, 8));
+  EXPECT_EQ(f[16], 0);
+  f = write(restarted, 2, {0x11, 7, 0, 1});
+  EXPECT_EQ(f[16], 0);
+  EXPECT_EQ(match.a, 1);
+}
+
+TEST_F(AdminCoreTest, BleSeqWrapsAround) {
+  core.open_pairing();
+  core.ble_connected(1);
+  write(core, 1, hello(0x02, 9));
+  write(core, 1, {0x11, 0xFF, 0xFF, 1});  // seq 65535
+  EXPECT_EQ(match.a, 1);
+  const auto f = write(core, 1, {0x11, 1, 0, 1});  // wrapped to 1: newer, applied
+  EXPECT_EQ(f[16], 0);
+  EXPECT_EQ(match.a, 2);
+}
+
+TEST_F(AdminCoreTest, BleWatchesApiPairForgetAndLimit) {
+  JsonValue v = parse(req("GET", "/api/v1/watches"));
+  EXPECT_FALSE(v.get("pairing")->get("open")->boolean);
+  EXPECT_EQ(v.get("board")->text.substr(0, 3), "BR-");
+  v = parse(req("POST", "/api/v1/watches/pair", R"({"seconds":60})"));
+  EXPECT_TRUE(v.get("pairing")->get("open")->boolean);
+  EXPECT_EQ(v.get("pairing")->get("seconds_left")->text, "60");
+  EXPECT_EQ(req("POST", "/api/v1/watches/pair", R"({"seconds":5})").status, 400);
+  for (uint8_t i = 0; i < AdminCore::kMaxPairedWatches; ++i) {
+    core.ble_connected(i);
+    EXPECT_EQ(write(core, i, hello(0x02, i))[16], 0);
+  }
+  core.ble_connected(99);
+  EXPECT_EQ(write(core, 99, hello(0x02, 99))[17], 8);  // too many watches
+  v = parse(req("GET", "/api/v1/watches"));
+  ASSERT_EQ(v.get("watches")->items.size(), AdminCore::kMaxPairedWatches);
+  EXPECT_TRUE(v.get("watches")->items[0].get("connected")->boolean);
+  // Forget one: its open connection can no longer score.
+  EXPECT_EQ(req("DELETE", "/api/v1/watches/ble-0102030405060700").status, 200);
+  EXPECT_EQ(write(core, 0, {0x11, 1, 0, 1})[17], 5);
+  EXPECT_EQ(req("DELETE", "/api/v1/watches/ble-nope").status, 404);
+  EXPECT_FALSE(parse(req("DELETE", "/api/v1/watches/pair")).get("pairing")->get("open")->boolean);
+  // Pairing closes by itself.
+  core.open_pairing(10);
+  clock.ms += 10001;
+  EXPECT_EQ(core.pairing_seconds_left(), 0u);
+  // The list needs the PIN once one is set.
+  set_pin("1234");
+  EXPECT_EQ(req("GET", "/api/v1/watches", "", false).status, 401);
+}
+

@@ -11,6 +11,7 @@
 #include <initializer_list>
 
 #include "admin_core/crypto.hpp"
+#include "admin_core/watch_ble.hpp"
 #include "match_engine/json_reader.hpp"
 #include "match_engine/json_writer.hpp"
 
@@ -173,6 +174,28 @@ std::string HttpRequest::header(const std::string& name) const {
 
 AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(std::move(options)) {
   load();
+  // Bluetooth: board code (random once, then kept) and the paired watches.
+  std::string text;
+  JsonValue v;
+  std::string why;
+  long code = -1;
+  if (p_.store->get("board_code", &text) && json::parse_json(text, &v, &why)) json_int(v, &code);
+  if (code < 0 || code > 9999) {
+    uint8_t r[2] = {0, 0};
+    p_.random->fill(r, sizeof r);
+    code = ((r[0] << 8) | r[1]) % 10000;
+    p_.store->set("board_code", std::to_string(code));
+  }
+  board_code_ = static_cast<uint16_t>(code);
+  if (p_.store->get("watches", &text) && json::parse_json(text, &v, &why) && v.is(JsonValue::Type::Array)) {
+    for (const JsonValue& w : v.items) {
+      const JsonValue* id = w.get("id");
+      long seen = 0;
+      if (const JsonValue* s = w.get("seen")) json_int(*s, &seen);
+      if (id && id->is(JsonValue::Type::String) && paired_.size() < kMaxPairedWatches)
+        paired_.push_back({id->text, seen});
+    }
+  }
   std::string players;
   if (p_.store->get("players", &players) && !players.empty()) p_.match->players_load(players);
   p_.match->set_commentary(settings_.commentary);
@@ -300,6 +323,14 @@ void AdminCore::on_tool_result(const std::string& result_json) {
   // Settings changed by voice are the same settings as on the admin page.
   if (ok && ok->boolean && tool && tool->is(JsonValue::Type::String)) {
     long n = 0;
+    // Bluetooth pairing window (pair_watch); a point means play started: close it.
+    if (tool->text == "pair_watch") {
+      const JsonValue* pairing = r.get("pairing");
+      const JsonValue* secs = pairing ? pairing->get("seconds") : nullptr;
+      open_pairing(secs && json_int(*secs, &n) && n >= 10 && n <= 600 ? static_cast<uint32_t>(n) : kPairingSeconds);
+      return;
+    }
+    if (tool->text == "add_point") close_pairing();
     const JsonValue* b = r.get("brightness");
     if (tool->text == "change_brightness" && b && json_int(*b, &n) && n >= 5 && n <= 100) {
       (settings_.brightness_mode == "sunset" ? settings_.brightness_sunset : settings_.brightness_day) =
@@ -590,8 +621,16 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
   }
 
   // ---- protected configuration
-  if (head == "settings" || head == "llm" || head == "wifi" || head == "watch") {
+  if (head == "settings" || head == "llm" || head == "wifi" || head == "watch" || head == "watches") {
     if (!authorized(req)) return error(401, "PIN required");
+  }
+
+  // Paired Bluetooth watches and the pairing window (docs/watch_ble.md).
+  if (head == "watches") {
+    long seconds = kPairingSeconds;
+    if (const JsonValue* s = data.get("seconds"); s && (!json_int(*s, &seconds) || seconds < 10 || seconds > 600))
+      return error(400, "\"seconds\" must be 10..600");
+    return watches_api(req, parts, std::to_string(seconds));
   }
 
   // Watch token (write-only, like the LLM key).
@@ -785,6 +824,214 @@ bool AdminCore::token_ok(const HttpRequest& req, const std::string& query) const
   return diff == 0;
 }
 
+// ---- Bluetooth watch link (docs/watch_ble.md) ------------------------------------------------
+
+void AdminCore::set_board_code(uint16_t code) {
+  board_code_ = static_cast<uint16_t>(code % 10000);
+  p_.store->set("board_code", std::to_string(board_code_));
+}
+
+void AdminCore::ble_connected(int conn) { ble_conns_[conn] = BleConn{}; }
+
+void AdminCore::ble_disconnected(int conn) { ble_conns_.erase(conn); }
+
+void AdminCore::open_pairing(uint32_t seconds) {
+  pairing_until_ms_ = p_.clock->monotonic_ms() + static_cast<uint64_t>(seconds) * 1000u;
+}
+
+void AdminCore::close_pairing() { pairing_until_ms_ = 0; }
+
+uint32_t AdminCore::pairing_seconds_left() {
+  const uint64_t now = p_.clock->monotonic_ms();
+  return now < pairing_until_ms_ ? static_cast<uint32_t>((pairing_until_ms_ - now + 999) / 1000) : 0;
+}
+
+std::vector<std::string> AdminCore::paired_watches() const {
+  std::vector<std::string> ids;
+  for (const PairedWatch& w : paired_) ids.push_back(w.id);
+  return ids;
+}
+
+void AdminCore::save_paired() {
+  JsonWriter w;
+  w.begin_array();
+  for (const PairedWatch& p : paired_)
+    w.begin_object().kv("id", p.id).kv("seen", static_cast<uint64_t>(p.last_seen > 0 ? p.last_seen : 0)).end_object();
+  w.end_array();
+  p_.store->set("watches", std::move(w).str());
+}
+
+void AdminCore::forget_watch_seq(const std::string& id) {
+  watch_seqs_.erase(std::remove_if(watch_seqs_.begin(), watch_seqs_.end(),
+                                   [&id](const WatchSeq& s) { return s.id == id; }),
+                    watch_seqs_.end());
+  ble_seqs_.erase(id);
+}
+
+AdminCore::BleFrame AdminCore::ble_write(int conn, const uint8_t* data, std::size_t len) {
+  BleConn& c = ble_conns_[conn];
+  ble::Intent in;
+  if (!ble::decode_intent(data, len, &in)) {
+    c.result = ble::kError;
+    c.error = ble::kBadFrame;
+    return ble_state(conn);
+  }
+  const int64_t now_s = p_.clock->unix_seconds();
+  if (in.op == ble::kHello || in.op == ble::kPair) {
+    const std::string id = "ble-" + ble::watch_id_hex(in.watch_id);
+    c.id = id;
+    c.ack = 0;
+    auto it = std::find_if(paired_.begin(), paired_.end(), [&id](const PairedWatch& w) { return w.id == id; });
+    if (in.op == ble::kPair && it == paired_.end()) {
+      if (pairing_seconds_left() == 0) {
+        c.paired = false;
+        c.result = ble::kError;
+        c.error = ble::kPairingClosed;
+        return ble_state(conn);
+      }
+      if (paired_.size() >= kMaxPairedWatches) {
+        c.paired = false;
+        c.result = ble::kError;
+        c.error = ble::kTooManyWatches;
+        return ble_state(conn);
+      }
+      paired_.push_back({id, now_s});
+      forget_watch_seq(id);  // a fresh pairing starts its seq again
+      it = paired_.end() - 1;
+    }
+    c.paired = it != paired_.end();
+    if (c.paired) {
+      it->last_seen = now_s;
+      save_paired();
+      if (!ble_seqs_.count(id)) forget_watch_seq(id);  // board restarted: the watch's seq is the truth
+    }
+    c.result = c.paired ? ble::kOk : ble::kError;
+    c.error = c.paired ? ble::kNoError : ble::kNotPaired;
+    return ble_state(conn);
+  }
+  if (!c.paired) {
+    c.ack = in.seq;
+    c.result = ble::kError;
+    c.error = ble::kNotPaired;
+    return ble_state(conn);
+  }
+  // Widen the 16-bit seq: newer = 1..32767 ahead (it wraps); else a retry.
+  uint32_t wide = in.seq;
+  if (in.op != ble::kSync) {
+    auto s = ble_seqs_.find(c.id);
+    if (s == ble_seqs_.end()) {
+      ble_seqs_[c.id] = {in.seq, in.seq};
+    } else {
+      const auto ahead = static_cast<uint16_t>(in.seq - s->second.last16);
+      if (ahead >= 1 && ahead <= 32767) {
+        s->second.wide += ahead;
+        s->second.last16 = in.seq;
+      }
+      wide = s->second.wide;  // a retry gets the last applied value: answered as dup
+    }
+  }
+  // "Standard" side switches follow the set's target, as on the board (7 / 5).
+  int standard = 7;
+  JsonValue st;
+  std::string why;
+  if (json::parse_json(watch_state(), &st, &why)) {
+    long to = 21;
+    if (const JsonValue* t = st.get("to")) json_int(*t, &to);
+    standard = to >= 21 ? 7 : 5;
+  }
+  const HttpResponse r = watch_body(ble::watch_request(in, c.id, wide, standard));
+  JsonValue reply;
+  const bool parsed = json::parse_json(r.body, &reply, &why);
+  if (in.op != ble::kSync) c.ack = in.seq;
+  if (r.status != 200 || !parsed) {
+    c.result = ble::kError;
+    c.error = ble::kBadFrame;
+  } else if (const JsonValue* d = reply.get("dup"); d && d->is(JsonValue::Type::Bool) && d->boolean) {
+    c.result = ble::kDup;
+    c.error = ble::kNoError;
+  } else if (const JsonValue* ok = reply.get("ok"); ok && ok->is(JsonValue::Type::Bool) && !ok->boolean) {
+    const JsonValue* e = reply.get("error");
+    c.result = ble::kError;
+    c.error = ble::error_code(e && e->is(JsonValue::Type::String) ? e->text : "failed");
+  } else {
+    c.result = ble::kOk;
+    c.error = ble::kNoError;
+  }
+  for (PairedWatch& w : paired_)
+    if (w.id == c.id) w.last_seen = now_s;  // in memory; saved at the next HELLO
+  return ble_state(conn);
+}
+
+AdminCore::BleFrame AdminCore::ble_state(int conn) {
+  const std::string s = watch_state();
+  if (s != ble_last_state_) {
+    ble_last_state_ = s;
+    ++ble_counter_;
+  }
+  const auto it = ble_conns_.find(conn);
+  const BleConn c = it != ble_conns_.end() ? it->second : BleConn{};
+  return ble::encode_state(s, c.ack, static_cast<ble::Result>(c.result), static_cast<ble::ErrorCode>(c.error),
+                           ble_counter_);
+}
+
+AdminCore::BleFrame AdminCore::ble_info(int conn) {
+  JsonValue st;
+  std::string why;
+  std::string na = "Team 1", nb = "Team 2";
+  if (json::parse_json(watch_state(), &st, &why)) {
+    if (const JsonValue* a = st.get("na"); a && a->is(JsonValue::Type::String)) na = a->text;
+    if (const JsonValue* b = st.get("nb"); b && b->is(JsonValue::Type::String)) nb = b->text;
+  }
+  const auto it = ble_conns_.find(conn);
+  const bool paired = it != ble_conns_.end() && it->second.paired;
+  return ble::encode_info(board_code_, pairing_seconds_left() > 0, paired, na, nb);
+}
+
+std::string AdminCore::watches_json() {
+  JsonWriter w;
+  w.begin_object().kv("ok", true).kv("board", ble::board_name(board_code_)).kv("board_code", static_cast<int>(board_code_));
+  w.key("pairing").begin_object();
+  const uint32_t left = pairing_seconds_left();
+  w.kv("open", left > 0).kv("seconds_left", static_cast<int>(left)).end_object();
+  w.key("watches").begin_array();
+  for (const PairedWatch& p : paired_) {
+    bool connected = false;
+    for (const auto& kv : ble_conns_) connected = connected || (kv.second.paired && kv.second.id == p.id);
+    w.begin_object().kv("id", p.id).kv("last_seen", static_cast<uint64_t>(p.last_seen > 0 ? p.last_seen : 0));
+    w.kv("connected", connected).end_object();
+  }
+  w.end_array().end_object();
+  return std::move(w).str();
+}
+
+HttpResponse AdminCore::watches_api(const HttpRequest& req, const std::vector<std::string>& parts,
+                                    const std::string& seconds) {
+  const std::string& m = req.method;
+  if (parts.size() == 1 && m == "GET") return json_response(200, watches_json());
+  if (parts.size() == 2 && parts[1] == "pair") {
+    if (m == "POST") {
+      open_pairing(static_cast<uint32_t>(std::strtoul(seconds.c_str(), nullptr, 10)));
+      return json_response(200, watches_json());
+    }
+    if (m == "DELETE") {
+      close_pairing();
+      return json_response(200, watches_json());
+    }
+  }
+  if (parts.size() == 2 && m == "DELETE") {
+    const std::string& id = parts[1];
+    auto it = std::find_if(paired_.begin(), paired_.end(), [&id](const PairedWatch& w) { return w.id == id; });
+    if (it == paired_.end()) return error(404, "no such watch");
+    paired_.erase(it);
+    save_paired();
+    forget_watch_seq(id);
+    for (auto& kv : ble_conns_)
+      if (kv.second.id == id) kv.second.paired = false;  // its open connection can no longer score
+    return json_response(200, watches_json());
+  }
+  return error(404, "not found");
+}
+
 // ---- Watch protocol (docs/watch_protocol.md) ------------------------------------------------
 
 namespace {
@@ -860,9 +1107,13 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
   const std::size_t q = req.target.find('?');
   if (!token_ok(req, q == std::string::npos ? "" : req.target.substr(q + 1))) return error(401, "token required");
   if (req.method != "POST") return error(405, "use POST with a JSON body (docs/watch_protocol.md)");
+  return watch_body(req.body);
+}
+
+HttpResponse AdminCore::watch_body(const std::string& body) {
   JsonValue data;
   HttpResponse err;
-  if (!body_object(req.body, &data, &err)) return err;
+  if (!body_object(body, &data, &err)) return err;
 
   const int version = int_at(data.get("v"), -1);
   if (version != kWatchProtocolVersion) return error(400, "unsupported protocol version (\"v\" must be 1)");

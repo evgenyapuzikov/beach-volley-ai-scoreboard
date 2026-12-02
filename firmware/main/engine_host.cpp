@@ -68,7 +68,17 @@ Snapshot EngineHost::snapshot(uint64_t now_ms) {
     s.boot_text = boot_text_;
     s.boot_started_ms = boot_start_ms_;
   }
+  if (now_ms < pairing_until_ms_) {
+    s.pairing_left_s = static_cast<uint32_t>((pairing_until_ms_ - now_ms + 999) / 1000);
+    s.pairing_board = pairing_board_;
+  }
   return s;
+}
+
+void EngineHost::set_pairing(const std::string& board, uint32_t seconds_left, uint64_t now_ms) {
+  std::lock_guard<std::mutex> lock(mu_);
+  pairing_board_ = board;
+  pairing_until_ms_ = seconds_left ? now_ms + static_cast<uint64_t>(seconds_left) * 1000u : 0;
 }
 
 void EngineHost::show_boot_screen(const std::string& text, uint32_t seconds, uint64_t now_ms) {
@@ -167,6 +177,10 @@ void EngineHost::display_state(std::string* screen, std::string* banner) {
   banner->clear();
   if (t < boot_until_ms_) {
     *screen = "boot";
+    return;
+  }
+  if (t < pairing_until_ms_) {
+    *screen = "pairing";
     return;
   }
   const display::DisplayModel model = display::make_display_model(engine_, device_);

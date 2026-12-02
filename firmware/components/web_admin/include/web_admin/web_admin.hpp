@@ -22,6 +22,10 @@ struct Deps {
   std::function<void(const std::string& text, uint32_t seconds)> show_text;
   /// Status pixel.
   std::function<void(LinkState state)> link_state;
+  /// Bluetooth pairing window changed (opened by the admin page or the
+  /// pair_watch tool, closed by a point or the page): board name ("BR-4821")
+  /// and seconds left (0 = closed). The panel shows the pairing screen.
+  std::function<void(const std::string& board, uint32_t seconds_left)> pairing;
 };
 
 /// Mounts storage, creates the admin core and starts Wi-Fi, DNS, mDNS, SNTP

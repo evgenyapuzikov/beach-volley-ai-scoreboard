@@ -14,6 +14,10 @@
 //     change_settings {win_points?, side_switch_interval?, best_of_sets?, players_per_team?,
 //                      first_server_team?} | start_timeout {team?, seconds?} | end_timeout
 //     show_address (boot text for 15 s) | set_commentary {level} | show_climate
+//     pair_watch {seconds?} (Bluetooth pairing window; the panel shows PAIR)
+//   Bluetooth watch link without a radio (docs/watch_ble.md, tests):
+//     ble {conn, write: "<hex>"} | {conn, read: "state"|"info"} | {conn, disconnect: true}
+//                                   -> {"frame": "<20 bytes hex>"}
 //   Tool responses carry status, a deterministic "announcement" and, for
 //   add_point, "events" + "commentary" (see voice_core/tool_dispatcher.hpp).
 //   Player registry (match_engine/player_registry.hpp):
@@ -56,6 +60,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -196,6 +201,7 @@ class Session : private admin::MatchBackend,
 
   MemoryStore memory_store_;
   std::map<std::string, std::string> secrets_;
+  std::set<int> ble_conns_;                  // "ble" test command connections
   std::unique_ptr<admin::AdminCore> admin_;  // last: uses everything above
 };
 

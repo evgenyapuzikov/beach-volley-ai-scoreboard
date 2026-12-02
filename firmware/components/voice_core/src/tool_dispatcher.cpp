@@ -18,7 +18,7 @@ const std::vector<std::string>& ToolDispatcher::tool_names() {
       "start_match", "add_point",   "undo_last_point", "query_status",
       "swap_sides",  "set_sides",   "reset_match",     "show_text",
       "show_climate", "change_settings", "start_timeout", "end_timeout",
-      "show_address", "set_commentary", "change_brightness", "start_timer", "stop_timer"};
+      "show_address", "set_commentary", "change_brightness", "start_timer", "stop_timer", "pair_watch"};
   return kNames;
 }
 
@@ -397,6 +397,11 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
   } else if (name == "end_timeout" || name == "stop_timer") {
     r.timeout.end = true;
     break_until_ms_ = 0;
+  } else if (name == "pair_watch") {
+    int seconds = kPairingSeconds;
+    if (!opt_int(args, "seconds", &seconds)) return failure(name, "pair_watch: \"seconds\" must be an integer");
+    if (seconds < 10 || seconds > 600) return failure(name, "\"seconds\" must be 10..600");
+    r.pairing_seconds = seconds;
   } else if (name == "start_timer") {
     int seconds = 0;
     if (!args.get("seconds") || !opt_int(args, "seconds", &seconds))
@@ -461,6 +466,11 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     w.end_object();
   } else if (name == "end_timeout" || name == "stop_timer") {
     said = "Play on. " + said;
+  } else if (name == "pair_watch") {
+    // The owner's admin core opens the window (AdminCore::on_tool_result).
+    w.key("pairing").begin_object().kv("seconds", r.pairing_seconds).end_object();
+    said = "Pairing is open for " + duration_phrase(r.pairing_seconds) +
+           ". On the watch choose Find board, then this board's code on the panel.";
   } else if (name == "start_timer") {
     said = "Break, " + duration_phrase(static_cast<int>(r.timeout.seconds)) + ".";
     w.key("timer").begin_object().kv("seconds", static_cast<int>(r.timeout.seconds)).end_object();

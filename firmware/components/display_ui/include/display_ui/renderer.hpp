@@ -56,6 +56,7 @@ inline constexpr int kStatusX = 63;
 inline constexpr int kStatusY = 0;
 inline constexpr int kBannerY = (kHeight - 14) / 2;  // Banner text is 14 px tall
 inline constexpr uint32_t kScrollMsPerPixel = 30;    // ~33 px/s marquee
+inline constexpr uint64_t kAddressAlternateMs = 5000;  // address screen: QR <-> text
 }  // namespace layout
 
 namespace colors {
@@ -65,6 +66,8 @@ inline constexpr Rgb kNeutral = Rgb::from_hex(0xC0C0C0);  // both-teams banners,
 inline constexpr Rgb kBootText = Rgb::from_hex(0xA0A0A0);
 inline constexpr Rgb kMessage = Rgb::from_hex(0xD0D0D0);  // free-text running line
 inline constexpr Rgb kClock = Rgb::from_hex(0x707070);  // dim grey: secondary info
+inline constexpr Rgb kQrLight = Rgb::from_hex(0xA0A0A0);  // QR light modules + quiet zone
+inline constexpr Rgb kPair = Rgb::from_hex(0x0090FF);     // pairing screen
 inline constexpr Rgb kStatusError = Rgb::from_hex(0xFF0000);
 inline constexpr Rgb kStatusWifiOk = Rgb::from_hex(0x004000);
 inline constexpr Rgb kStatusWifiConnecting = Rgb::from_hex(0x00A000);
@@ -103,6 +106,19 @@ void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& ban
 /// Winner name (flashing, marquee if long) + final set score or sets won.
 void render_match_over(ICanvas& canvas, const DisplayModel& model, uint64_t now_ms);
 /// Boot / connection info, e.g. "BEACHREF.LOCAL 192.168.4.1", as a marquee.
+/// "HTTP://192.168.43.57" for the first IPv4 address in `text` (upper case:
+/// QR alphanumeric mode), or "" if there is none.
+std::string address_qr_text(const std::string& text);
+
+/// The pairing screen of the Bluetooth watch link (docs/watch_ble.md):
+/// "PAIR", the board name ("BR-4821") and the time left (m:ss).
+void render_pairing(ICanvas& canvas, const std::string& board_name, uint32_t seconds_left,
+                    const DeviceStatus& device, uint64_t now_ms);
+
+/// Boot / address screen: the text as a running line. When the text holds an
+/// IPv4 address it alternates every 5 s with a QR code of "HTTP://<ip>" (scan
+/// it to open the admin page; `.local` names do not resolve on many phones),
+/// QR first.
 void render_boot(ICanvas& canvas, const std::string& text, const DeviceStatus& device,
                  uint64_t elapsed_ms);
 

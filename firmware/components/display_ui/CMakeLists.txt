@@ -8,6 +8,7 @@ set(DISPLAY_UI_SOURCES
     src/banner_director.cpp
     src/renderer.cpp
     src/thermal.cpp
+    src/qr.cpp
 )
 
 if(ESP_PLATFORM)

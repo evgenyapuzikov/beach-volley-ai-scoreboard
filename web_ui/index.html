@@ -138,6 +138,17 @@
       <datalist id="wifiScan"></datalist>
     </details>
 
+    <details class="card" id="sec-ble">
+      <summary>Bluetooth watches</summary>
+      <p class="hint">Board <b id="bleBoard">BR-…</b>. To pair: press <b>Pair a watch</b>, then on the
+        watch choose Mode → Scoreboard (Bluetooth) → Find board. A point closes pairing.</p>
+      <div class="row">
+        <button id="blePair" class="primary">Pair a watch</button>
+        <span id="bleState" class="hint"></span>
+      </div>
+      <ul id="bleWatches" class="list"></ul>
+    </details>
+
     <details class="card" id="sec-watch">
       <summary>Watch app</summary>
       <form id="watchForm" class="form">

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "admin_core/admin_core.hpp"
+#include "admin_core/watch_ble.hpp"
 #include "admin_core/wifi_policy.hpp"
 #include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
@@ -67,14 +68,20 @@ class EspRandom : public admin::Random {
 
 class AdminService {
  public:
+  using PairingListener = std::function<void(const std::string& board, uint32_t seconds_left)>;
+
   AdminService(const admin::Ports& ports, admin::AdminOptions options) : core_(ports, std::move(options)) {}
+  void set_pairing_listener(PairingListener listener) { pairing_listener_ = std::move(listener); }
   admin::HttpResponse handle(const admin::HttpRequest& req) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
-    return core_.handle(req);
+    admin::HttpResponse r = core_.handle(req);
+    report_pairing();
+    return r;
   }
   void on_tool_result(const std::string& json) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     core_.on_tool_result(json);
+    report_pairing();
   }
   std::vector<admin::SavedNetwork> saved_networks() {
     std::lock_guard<std::recursive_mutex> lock(mu_);
@@ -82,9 +89,26 @@ class AdminService {
   }
 
  private:
+  /// Tells the panel when the pairing window opened or closed (it counts
+  /// down by itself). Called with mu_ held; the listener takes the host's
+  /// lock, the same order as every other admin -> host call.
+  void report_pairing() {
+    if (!pairing_listener_) return;
+    const uint32_t left = core_.pairing_seconds_left();
+    if (left > 0) {  // (re)opened or still open: refreshes the panel's deadline
+      pairing_listener_(admin::ble::board_name(core_.board_code()), left);
+      pairing_reported_ = true;
+    } else if (pairing_reported_) {  // closed early (a point, the admin page)
+      pairing_listener_(admin::ble::board_name(core_.board_code()), 0);
+      pairing_reported_ = false;
+    }
+  }
+
   // Recursive: a tool run by the API re-enters through on_tool_result.
   std::recursive_mutex mu_;
   admin::AdminCore core_;
+  PairingListener pairing_listener_;
+  bool pairing_reported_ = false;
 };
 
 // ---- network link ----

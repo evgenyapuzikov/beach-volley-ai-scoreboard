@@ -149,14 +149,15 @@ Must implement complete, deterministic beach volleyball logic:
   - `change_settings` — `win_points`, `side_switch_interval`, `best_of_sets`, `players_per_team`, `first_server_team`: changes the running match (`MatchEngine::update_config`).
   - `start_timeout` — optional `team` (counted, 1 per set) and `seconds` (default 30); `end_timeout` — no parameters.
   - `start_timer` — `seconds` (10..600): break timer, `m:ss` on the board; `stop_timer` — no parameters.
-  - `show_address` — no parameters; IP / `beachref.local` on the panel for 15 s.
+  - `show_address` — no parameters; IP / `beachref.local` on the panel for 15 s (alternating with a QR code of `HTTP://<ip>`).
+  - `pair_watch` — optional `seconds` (default 120): opens Bluetooth watch pairing; the panel shows `PAIR BR-xxxx`; a point closes it.
   - `set_commentary` — `level` (`silent` / `helpful` / `trash_talk`); stored as the admin setting.
   - `change_brightness` — `step` (e.g. ±15) or `percent` (5..100); changes the admin brightness of the active mode (day / sunset).
   - Every tool result carries a fresh engine status and a deterministic `announcement` sentence; `add_point` also returns `events` and a `commentary` decision (speak / banter / instruction). The LLM must state scores only from these, never from memory.
 
 ### D. `web_admin/` & `web_ui/` (Networking, Admin & Garmin Fallback)
 - **Wi-Fi Provisioning:** On boot, attempt saved Wi-Fi / phone hotspot networks. If unconnected after 15 seconds, start captive portal AP `BeachRef-Setup` (open, no password) at `192.168.4.1`. Decisions live in the host-tested `admin::WifiPolicy`; settings in NVS, match history and players on LittleFS (`docs/firmware.md`, "Network").
-- **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. Planned: the address as a **QR code** on the panel (21×21 modules fit the 64×32 panel), since `.local` names do not resolve in many Android browsers. Protect configuration endpoints with a configurable PIN/password (no default PIN; score controls stay open). The REST contract is [`docs/rest_api.md`](docs/rest_api.md), implemented once in pure C++17 by `firmware/components/admin_core` (`AdminCore::handle`: request in, response out; platform access through ports). The simulator runs it inside `beachref_sim`; the firmware serves it via `esp_http_server`.
+- **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. The address screen alternates with a **QR code** of `HTTP://<ip>` (21×21 modules; `display_ui/qr.hpp`), since `.local` names do not resolve in many Android browsers. Protect configuration endpoints with a configurable PIN/password (no default PIN; score controls stay open). The REST contract is [`docs/rest_api.md`](docs/rest_api.md), implemented once in pure C++17 by `firmware/components/admin_core` (`AdminCore::handle`: request in, response out; platform access through ports). The simulator runs it inside `beachref_sim`; the firmware serves it via `esp_http_server`.
 - **Admin UI Features (<50 KB gzipped mobile-first SPA, embedded gzipped in the firmware so the setup page is never missing):**
   - Wi-Fi hotspot manager.
   - LLM provider selector (`Gemini` / `OpenAI` / `Groq`) + API key entry (write-only masked field).
