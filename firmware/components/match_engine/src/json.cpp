@@ -92,6 +92,7 @@ std::string MatchEngine::to_json() const {
   w.kv("point_cap", config_.point_cap);
   w.kv("deciding_set_point_cap", config_.deciding_set_point_cap);
   w.kv("side_switch_interval", config_.side_switch_interval);
+  w.kv("side_switch_at", config_.side_switch_at);
   w.kv("auto_swap_sides", config_.auto_swap_sides);
   w.kv("technical_timeout_enabled", config_.technical_timeout_enabled);
   w.kv("technical_timeout_at", config_.technical_timeout_at);

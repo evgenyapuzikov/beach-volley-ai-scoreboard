@@ -22,6 +22,11 @@ const std::vector<std::string>& ToolDispatcher::tool_names() {
   return kNames;
 }
 
+const std::vector<std::string>& ToolDispatcher::owner_tool_names() {
+  static const std::vector<std::string> kNames = {"next_game", "tournament_status"};
+  return kNames;
+}
+
 namespace {
 
 // ---- Argument helpers: absent -> true (unchanged); wrong type -> false ------
@@ -290,6 +295,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
         opt_int(args, "point_cap", &cfg.point_cap) &&
         opt_int(args, "deciding_set_point_cap", &cfg.deciding_set_point_cap) &&
         opt_int(args, "side_switch_interval", &cfg.side_switch_interval) &&
+        opt_int(args, "side_switch_at", &cfg.side_switch_at) &&
         opt_int(args, "technical_timeout_at", &cfg.technical_timeout_at) &&
         opt_int(args, "players_per_team", &cfg.players_per_team) &&
         opt_bool(args, "win_by_two", &cfg.win_by_two) &&

@@ -110,3 +110,28 @@ TEST(WatchBle, BoardNamesAndErrors) {
   EXPECT_EQ(error_code("the first server can only be chosen before the first point of a set"), kNotPossible);
   EXPECT_EQ(error_code(""), kNoError);
 }
+
+TEST(WatchBle, TournamentInfoAndNextGame) {
+  const TournamentInfo t = tournament_info(R"({"a":0,"tg":"7/15","tq":true,"tp":"13|25"})");
+  EXPECT_TRUE(t.on);
+  EXPECT_TRUE(t.waiting);
+  EXPECT_EQ(t.game, 7);
+  EXPECT_EQ(t.total, 15);
+  EXPECT_EQ(t.players, (std::array<uint8_t, 4>{1, 3, 2, 5}));
+  EXPECT_FALSE(tournament_info(R"({"a":0,"tg":null})").on);
+
+  const Frame f = encode_info(4821, false, true, "Irik+Kirill", "Misha+Volodya", t);
+  EXPECT_EQ(f[3], 2 | 4 | 8);  // paired, tournament, waiting
+  EXPECT_EQ(f[4], 7);
+  EXPECT_EQ(f[5], 15);
+  EXPECT_EQ(f[6], 0x13);
+  EXPECT_EQ(f[7], 0x25);
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(&f[8]), 5), "Irik+");  // cut to 5
+  EXPECT_EQ(f[13], 0);
+  EXPECT_EQ(std::string(reinterpret_cast<const char*>(&f[14]), 5), "Misha");
+  EXPECT_EQ(f[19], 0);
+
+  Intent in;
+  ASSERT_TRUE(decode({kNextGame, 9, 0, 0}, &in));
+  EXPECT_EQ(watch_request(in, "ble-1", 9, 7), R"({"v":1,"id":"ble-1","seq":9,"do":"next_game"})");
+}

@@ -69,6 +69,7 @@
 #include "display_ui/display_model.hpp"
 #include "display_ui/renderer.hpp"
 #include "display_ui/thermal.hpp"
+#include "display_ui/tournament_screen.hpp"
 #include "match_engine/match_engine.hpp"
 #include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
@@ -167,12 +168,16 @@ class Session : private admin::MatchBackend,
   // admin::Clock / admin::Random
   uint64_t monotonic_ms() override { return now_ms_; }
   int64_t unix_seconds() override;
+  /// The panel's model at `now_ms`, with the tournament game number, and the
+  /// tournament screen brought up to date.
+  display::DisplayModel panel_model(uint64_t now_ms);
   void fill(uint8_t* buf, std::size_t len) override;
 
   MatchEngine engine_;
   voice::CommentaryPolicy policy_;
   voice::ToolDispatcher dispatcher_{engine_, &policy_};
   display::BannerDirector banners_;
+  display::TournamentScreen tournament_screen_;  // pairing / result / final (docs/tournament.md)
   PlayerRegistry players_;
   display::DeviceStatus device_;
   static constexpr uint64_t kAddressScreenMs = 15000;  // show_address tool

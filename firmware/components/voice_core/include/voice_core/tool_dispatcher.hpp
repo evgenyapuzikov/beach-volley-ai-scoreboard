@@ -123,6 +123,10 @@ class ToolDispatcher {
 
   /// Names of the tools this dispatcher implements (must match tools.json).
   static const std::vector<std::string>& tool_names();
+  /// Tools in tools.json that the owner answers, not this dispatcher
+  /// ("handled_by": "tournament": AdminCore::tournament_tool): next_game,
+  /// tournament_status. Local commands may use them too.
+  static const std::vector<std::string>& owner_tool_names();
 
   /// Deterministic one-to-three sentence summary of the current state, e.g.
   /// "Sharks 12, Gulls 10. Kirill (Sharks) to serve. Switch sides."

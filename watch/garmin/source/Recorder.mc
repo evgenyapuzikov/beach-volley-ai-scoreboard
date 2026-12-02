@@ -8,11 +8,15 @@
 //   session "Sets us" / "Sets them"  sets won
 // Volleyball is FIT sport 75 (Activity.SPORT_VOLLEYBALL, API 4.1.6); older
 // devices such as the Instinct 2 (API 3.4) get the number directly.
+// With the "Gps" setting (off by default; watch menu: GPS) the activity also
+// records a GPS track: continuous location events while recording.
 
 import Toybox.Activity;
 import Toybox.ActivityRecording;
+import Toybox.Application;
 import Toybox.FitContributor;
 import Toybox.Lang;
+import Toybox.Position;
 
 class Recorder {
     const SPORT_VOLLEYBALL = 75;
@@ -27,6 +31,7 @@ class Recorder {
     private var _laps as Number = -1;  // sets already written as laps; -1 = not yet known
     private var _over as Boolean = false;  // the match was over at the last update
     private var _autoPaused as Boolean = false;
+    private var _gps as Boolean = false;  // location events on
 
     function initialize() {
     }
@@ -55,9 +60,46 @@ class Recorder {
         _setThem = session.createField("set_them", 3, u8, {:mesgType => FitContributor.MESG_TYPE_LAP, :units => "pts"});
         _setsUs = session.createField("sets_us", 4, u8, {:mesgType => FitContributor.MESG_TYPE_SESSION, :units => "sets"});
         _setsThem = session.createField("sets_them", 5, u8, {:mesgType => FitContributor.MESG_TYPE_SESSION, :units => "sets"});
+        if (gpsSetting()) {
+            enableGps(true);  // before start: the track begins with the activity
+        }
         session.start();
         _session = session;
         _laps = -1;  // the first state sets the baseline (sets won before the app started)
+    }
+
+    //! The "Gps" setting (kept between app starts; off after installation).
+    static function gpsSetting() as Boolean {
+        var v = Application.Properties.getValue("Gps");
+        return v instanceof Boolean ? v as Boolean : false;
+    }
+
+    //! Watch menu: GPS on / off. Applies to a running activity at once.
+    function setGps(on as Boolean) as Void {
+        Application.Properties.setValue("Gps", on);
+        if (_session != null) {
+            enableGps(on);
+        }
+    }
+
+    private function enableGps(on as Boolean) as Void {
+        if (!(Toybox has :Position) || on == _gps) {
+            return;
+        }
+        try {
+            if (on) {
+                Position.enableLocationEvents(Position.LOCATION_CONTINUOUS, method(:onPosition));
+            } else {
+                Position.enableLocationEvents(Position.LOCATION_DISABLE, null);
+            }
+            _gps = on;
+        } catch (e) {
+            Diag.error("gps: " + (on ? "on" : "off") + " failed");
+        }
+    }
+
+    //! The recording session takes the positions itself; nothing to do here.
+    function onPosition(info as Position.Info) as Void {
     }
 
     function pause() as Void {
@@ -136,6 +178,7 @@ class Recorder {
             session.save();
             _session = null;
         }
+        enableGps(false);
     }
 
     function discard() as Void {
@@ -147,6 +190,7 @@ class Recorder {
             session.discard();
             _session = null;
         }
+        enableGps(false);
     }
 
     private function set(field as FitContributor.Field?, value as Number) as Void {

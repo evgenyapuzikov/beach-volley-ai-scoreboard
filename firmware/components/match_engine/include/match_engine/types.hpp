@@ -77,6 +77,10 @@ struct MatchConfig {
   static constexpr int kSideSwitchAuto = -1;
   static constexpr int kNoSideSwitches = 0;
   int side_switch_interval = kSideSwitchAuto;
+  /// Switch sides once per set, on the point that first brings either team
+  /// to this score (tournament games: 6 in a game to 11); 0 = off. When set,
+  /// side_switch_interval is not used. 0..255.
+  int side_switch_at = 0;
   /// Swap the board orientation automatically on the point that makes a
   /// side switch due (undone together with that point).
   bool auto_swap_sides = true;

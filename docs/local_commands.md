@@ -53,6 +53,10 @@ questions, banter) goes to the LLM when online.
 | `four on four` | Four players per team (as above). | four on four |
 | `left serves` / `left serves first` | The left team serves first (before the first point of a set). | Left serves. |
 | `right serves` / `right serves first` | The right team serves first (as above). | right serves. |
+| `next game` / `start next game` | Tournament: start the next game shown on the board and say the pairing with player numbers (docs/tournament.md). | game two, player five with player two on the left, player one with player three on the right. player five serves. player four sits out. |
+| `standings` / `who is leading` | Tournament: say who leads (wins, then point difference); after the last game every place. | player three leads with four wins. |
+| `who sits out` | Tournament: say who sits out the next (or current) game. | player four sits out. |
+| `what game` / `which game` | Tournament: say the game number and, before it starts, the pairing. | game seven of fifteen |
 | `pair watch` / `pair a watch` / `connect watch` | Open Bluetooth pairing for 2 minutes: the panel shows PAIR and the board code; on the watch choose Find board. A point closes it. | Pairing is open for two minutes. On your watch, choose Find board. |
 | `show address` / `what is the address` | Show the board's IP address and beachref.local on the panel, to open the admin page. | The address is on the board. |
 | `brighter` / `brightness up` / `more light` | Panel 15 points brighter (max 100 %). Changes the day or sunset brightness setting in use. | Brightness eighty five percent. |
@@ -80,7 +84,7 @@ questions, banter) goes to the LLM when online.
 
 ## Limits and where it runs
 
-- 53 commands, 99 phrases (MultiNet on the ESP32-S3 allows 200).
+- 57 commands, 106 phrases (MultiNet on the ESP32-S3 allows 200).
 - Phrases are upper-case letters and single spaces in `commands.json` (MultiNet accepts
   no digits or symbols); they are shown lower-case here.
 - **Board (Phase 4C):** ESP-SR wake word + MultiNet. The wake word "Hey Ref" needs

@@ -185,6 +185,8 @@ class ScoreView extends WatchUi.View {
             text = "TIMEOUT " + tl.toString();
         } else if (bt != null) {
             text = "BREAK " + duration(bt);
+        } else if (s["tq"] == true && s["tg"] instanceof String) {
+            text = "START: GAME " + (s["tg"] as String);  // tournament: the next game waits
         } else if (s["win"] instanceof String) {
             text = "MATCH OVER";
         } else if (s["mp"] instanceof String) {
@@ -205,6 +207,9 @@ class ScoreView extends WatchUi.View {
             var el = _client.elapsed();
             if (el != null) {
                 parts.add(duration(el));
+            }
+            if (s["tg"] instanceof String && parts.size() < 2) {
+                parts.add("G" + (s["tg"] as String));  // tournament game "G7/15"
             }
             text = parts.size() == 2 ? parts[0] + "  " + parts[1] : (parts.size() == 1 ? parts[0] : "");
             alert = false;

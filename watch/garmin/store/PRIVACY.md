@@ -25,8 +25,11 @@ Garmin workout, and syncs to your own Garmin Connect account. The app's
 developer does not receive it. The app sends no heart-rate or other sensor
 data to the scoreboard.
 
-**No location, no advertising.** The app does not use GPS and contains no ads
-or tracking.
+**Location only in your activity, no advertising.** GPS is off by default. If
+you turn on the "GPS" setting, the recorded activity also gets a GPS track,
+saved on your watch and synced only to your own Garmin Connect account like
+any workout; the location is never sent to the scoreboard or the developer.
+The app contains no ads or tracking.
 
 Questions: open an issue at
 https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/issues

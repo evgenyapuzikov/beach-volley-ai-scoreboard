@@ -76,14 +76,23 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
             // position) only if this returns false. START: see onKey.
             return false;
         }
-        _client.sync();
+        start();
         return true;
+    }
+
+    //! START: the next tournament game while the board waits for it, else sync.
+    private function start() as Void {
+        if (_client.tournamentWaiting()) {
+            _client.nextGame();
+        } else {
+            _client.sync();
+        }
     }
 
     //! Touch watches: the START button (taps do not send keys).
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
         if (_touch && evt.getKey() == WatchUi.KEY_ENTER) {
-            _client.sync();
+            start();
             return true;
         }
         return false;
@@ -115,6 +124,7 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         menu.addItem(new WatchUi.MenuItem("My team", teamLabel(), :myTeam, null));
         menu.addItem(new WatchUi.MenuItem("Diagnostics", Diag.memoryText(), :diag, null));
         menu.addItem(new WatchUi.MenuItem("Debug log", Diag.enabled ? "On" : "Off", :debugLog, null));
+        menu.addItem(new WatchUi.MenuItem("GPS", Recorder.gpsSetting() ? "On" : "Off", :gps, null));
         if (_recorder.isActive()) {
             menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? "Pause recording" : "Resume recording",
                                               null, :pause, null));
@@ -277,6 +287,12 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.switchToView(new SearchView(), new SearchDelegate(), WatchUi.SLIDE_LEFT);
             _client.findBoards(new FoundHandler(_client).method(:onFound));
             return;
+        } else if (id == :gps) {
+            var on = !Recorder.gpsSetting();
+            _recorder.setGps(on);
+            item.setSubLabel(on ? "On" : "Off");
+            WatchUi.requestUpdate();
+            return;  // stay in the menu to see the change
         } else if (id == :debugLog) {
             Diag.setEnabled(!Diag.enabled);
             item.setSubLabel(Diag.enabled ? "On" : "Off");

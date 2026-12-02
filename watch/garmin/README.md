@@ -147,6 +147,7 @@ Memory" in `LocalBoard.save`); 1.2.0 deletes that old history on start.
 | Sync interval (seconds) | 20 (default); 5 to 600, 0 = only with START |
 | Alerts: switch, set, match end | on (default) / off |
 | Record activity | on (default) / off |
+| GPS track in the activity | off (default) / on; also **GPS** in the watch menu (applies at once, kept between starts) |
 | Without board: points to win / sets / players per team | 21 / one set / 2 |
 | Without board: switch sides every | standard (7, or 5 in a set to 15) / 3, 4, 5, 6, 7, 8 or 10 points / never |
 | Without board: first serve | my team / the other team |
@@ -170,7 +171,9 @@ custom data (`source/Recorder.mc`, labels in `resources/fitcontributions/`):
 The activity type is volleyball (FIT sport 75; the Instinct 2's Connect IQ
 3.4 has no named constant for it, so the number is used). Save it with
 **Save & exit** in the menu: it syncs to Garmin Connect through the phone like
-any workout. Closing the app another way also saves it; **Discard & exit**
+any workout. With **GPS** on (off by default: it costs battery), the activity
+also gets a GPS track and the court's location; the app asks for the
+Positioning permission. Closing the app another way also saves it; **Discard & exit**
 throws it away. A set won before the app started is not written as a lap.
 
 The recording **pauses by itself on the point that ends the match**, so the

@@ -40,6 +40,7 @@ add_executable(display_ui_tests
   display_ui/test_power_budget.cpp
   display_ui/test_thermal.cpp
   display_ui/test_qr.cpp
+  display_ui/test_tournament_screen.cpp
 )
 target_link_libraries(display_ui_tests PRIVATE beachref::display_ui GTest::gtest_main)
 target_include_directories(display_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -60,6 +61,12 @@ target_include_directories(voice_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(voice_core_tests PRIVATE
   BEACHREF_PROMPTS_DIR="${PROJECT_SOURCE_DIR}/prompts")
 gtest_discover_tests(voice_core_tests DISCOVERY_TIMEOUT 60)
+
+add_executable(tournament_tests
+  tournament/test_tournament.cpp
+)
+target_link_libraries(tournament_tests PRIVATE beachref::tournament GTest::gtest_main)
+gtest_discover_tests(tournament_tests DISCOVERY_TIMEOUT 60)
 
 add_executable(admin_core_tests
   admin_core/test_crypto.cpp

@@ -59,6 +59,9 @@ void display_task(void* arg) {
       canvas.present();
     } else if (s.pairing_left_s > 0) {
       display::render_pairing(canvas, s.pairing_board, s.pairing_left_s, s.model.device, t);
+    } else if (s.tournament.active()) {
+      s.tournament.render(canvas, s.model, t);
+      canvas.present();
     } else {
       display::render_frame(canvas, s.model, s.banners, t);
     }
@@ -142,6 +145,7 @@ extern "C" void app_main(void) {
   deps.pairing = [](const std::string& board, uint32_t seconds_left) {
     host.set_pairing(board, seconds_left, now_ms());
   };
+  deps.tournament = [](const tournament::Tournament& t, bool on_board) { host.set_tournament(t, on_board); };
   deps.link_state = [](web::LinkState state) {
     host.set_wifi_state(state == web::LinkState::Connected    ? display::WifiState::Connected
                         : state == web::LinkState::Connecting ? display::WifiState::Connecting

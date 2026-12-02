@@ -78,6 +78,7 @@ bool decode_intent(const uint8_t* data, std::size_t len, Intent* out) {
     case kEndTimeout:
     case kStopTimer:
     case kNewMatch:
+    case kNextGame:
     case kTimeout:
       break;
     case kTimer:
@@ -121,6 +122,7 @@ std::string watch_request(const Intent& in, const std::string& protocol_id, uint
     case kTimer: action = "timer"; break;
     case kStopTimer: action = "stop_timer"; break;
     case kNewMatch: action = "new_match"; break;
+    case kNextGame: action = "next_game"; break;
     case kSettings: action = "settings"; break;
     default: return "";
   }
@@ -177,14 +179,24 @@ Frame encode_state(const std::string& s_json, uint16_t ack, Result result, Error
 }
 
 Frame encode_info(uint16_t board_code, bool pairing_open, bool paired, const std::string& name_a,
-                  const std::string& name_b) {
+                  const std::string& name_b, const TournamentInfo& t) {
   Frame f{};
   f[0] = kProtocolVersion;
   put_u16(&f, 1, board_code);
-  f[3] = static_cast<uint8_t>((pairing_open ? 1 : 0) | (paired ? 2 : 0));
+  f[3] = static_cast<uint8_t>((pairing_open ? 1 : 0) | (paired ? 2 : 0) | (t.on ? 4 : 0) |
+                              (t.on && t.waiting ? 8 : 0));
   std::size_t at = 4;
-  auto put_name = [&f, &at](const std::string& name) {
-    for (std::size_t i = 0; i < name.size() && i < kNameChars; ++i) {
+  std::size_t chars = kNameChars;
+  if (t.on) {
+    f[4] = t.game;
+    f[5] = t.total;
+    f[6] = static_cast<uint8_t>((t.players[0] & 0x0F) << 4 | (t.players[1] & 0x0F));
+    f[7] = static_cast<uint8_t>((t.players[2] & 0x0F) << 4 | (t.players[3] & 0x0F));
+    at = 8;
+    chars = kTournamentNameChars;
+  }
+  auto put_name = [&f, &at, chars](const std::string& name) {
+    for (std::size_t i = 0; i < name.size() && i < chars; ++i) {
       const auto c = static_cast<unsigned char>(name[i]);
       f[at++] = (c >= 0x20 && c < 0x7F) ? c : static_cast<uint8_t>('?');
     }
@@ -193,6 +205,28 @@ Frame encode_info(uint16_t board_code, bool pairing_open, bool paired, const std
   f[at++] = 0;
   put_name(name_b);  // the rest stays zero
   return f;
+}
+
+TournamentInfo tournament_info(const std::string& s_json) {
+  TournamentInfo t;
+  json::JsonValue s;
+  std::string why;
+  if (!json::parse_json(s_json, &s, &why)) return t;
+  const json::JsonValue* tg = s.get("tg");
+  if (!tg || !tg->is(json::JsonValue::Type::String)) return t;
+  t.on = true;
+  const std::size_t slash = tg->text.find('/');
+  t.game = static_cast<uint8_t>(std::strtol(tg->text.c_str(), nullptr, 10));
+  if (slash != std::string::npos) t.total = static_cast<uint8_t>(std::strtol(tg->text.c_str() + slash + 1, nullptr, 10));
+  const json::JsonValue* tq = s.get("tq");
+  t.waiting = tq && tq->is(json::JsonValue::Type::Bool) && tq->boolean;
+  if (const json::JsonValue* tp = s.get("tp"); tp && tp->is(json::JsonValue::Type::String)) {
+    std::size_t i = 0;
+    for (char c : tp->text)
+      if (c >= '1' && c <= '9' && i < 4) t.players[i++] = static_cast<uint8_t>(c - '0');
+      else if (c == '|') i = 2;
+  }
+  return t;
 }
 
 ErrorCode error_code(const std::string& e) {

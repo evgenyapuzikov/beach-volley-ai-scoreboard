@@ -13,6 +13,7 @@ function bleEncodesIntents(logger as Logger) as Boolean {
     T.expect(T.hex(BleFrames.encodeIntent({"do" => "settings", "seq" => 6, "team" => "A", "win_points" => 15,
                                      "side_switch_interval" => 5})), T.hex([0x18, 6, 0, 1, 15, 0, 5, 0xFF]b));
     T.expect(T.hex(BleFrames.encodeIntent({"do" => "sync"})), T.hex([0x10, 0, 0, 0]b));
+    T.expect(T.hex(BleFrames.encodeIntent({"do" => "next_game", "seq" => 9})), T.hex([0x19, 9, 0, 0]b));
     T.expect(T.hex(BleFrames.encodeHello(true, [1, 2, 3, 4, 5, 6, 7, 8]b)), T.hex([2, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 8]b));
     T.expect(BleFrames.seq16(65535), 65535);
     T.expect(BleFrames.seq16(65536), 1);  // wraps, as the board expects
@@ -28,7 +29,7 @@ function bleDecodesStateAndInfo(logger as Logger) as Boolean {
     // ack 0x1234, ok, counter 7.
     var f = [0x01, 20, 18, 0x10, 2 | (1 << 3) | (1 << 5) | (1 << 6) | 0x80, 21, 2 | (2 << 3), 1 | (1 << 2) | (1 << 4),
              255, 25, 0, 0, 0x20, 0x05, 0x34, 0x12, 0, 0, 7, 0]b;
-    var d = BleFrames.decodeState(f, "Sharks", "Gulls") as Dictionary;
+    var d = BleFrames.decodeState(f, "Sharks", "Gulls", null) as Dictionary;
     var s = d["s"] as Dictionary;
     T.expect(T.at(s, "a"), 20);
     T.expect(T.at(s, "b"), 18);
@@ -51,7 +52,7 @@ function bleDecodesStateAndInfo(logger as Logger) as Boolean {
     T.expect(T.at(s, "na"), "Sharks");
     T.expect(T.at(d, "ack"), 0x1234);
     T.expect(T.at(d, "counter"), 7);
-    T.expect(BleFrames.decodeState([0x02]b, "", ""), null);
+    T.expect(BleFrames.decodeState([0x02]b, "", "", null), null);
     var info = BleFrames.decodeInfo([1, 0xD5, 0x12, 1, 'S', 'h', 'a', 'r', 'k', 's', ' ', 0, 'G', 'u', 'l', 'l', 's', 0, 0, 0]b) as Dictionary;
     T.expect(T.at(info, "code"), 4821);
     T.expect(T.at(info, "pairing"), true);
@@ -59,5 +60,22 @@ function bleDecodesStateAndInfo(logger as Logger) as Boolean {
     T.expect(T.at(info, "na"), "Sharks ");
     T.expect(T.at(info, "nb"), "Gulls");
     T.expect(BleFrames.errorText(5), "not paired");
+    return true;
+}
+
+(:test)
+function bleDecodesTournamentInfo(logger as Logger) as Boolean {
+    // The board's TournamentInfoAndNextGame case: paired, tournament, waiting,
+    // game 7 of 15, players 1+3 v 2+5, names cut to 5.
+    var info = BleFrames.decodeInfo([1, 0xD5, 0x12, 2 | 4 | 8, 7, 15, 0x13, 0x25, 'I', 'r', 'i', 'k', '+', 0,
+                                     'M', 'i', 's', 'h', 'a', 0]b) as Dictionary;
+    T.expect(T.at(info, "na"), "Irik+");
+    T.expect(T.at(info, "nb"), "Misha");
+    var tour = info["tour"] as Dictionary;
+    T.expect(T.at(tour, "tg"), "7/15");
+    T.expect(T.at(tour, "tq"), true);
+    T.expect(T.at(tour, "tp"), "13|25");
+    var plain = BleFrames.decodeInfo([1, 0, 0, 2, 'A', 0, 'B', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]b) as Dictionary;
+    T.expect(plain["tour"] as Dictionary?, null);
     return true;
 }

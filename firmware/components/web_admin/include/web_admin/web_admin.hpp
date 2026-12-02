@@ -26,6 +26,9 @@ struct Deps {
   /// pair_watch tool, closed by a point or the page): board name ("BR-4821")
   /// and seconds left (0 = closed). The panel shows the pairing screen.
   std::function<void(const std::string& board, uint32_t seconds_left)> pairing;
+  /// The tournament changed (docs/tournament.md), also once at start: a copy
+  /// for the panel, and whether its screens cover the scoreboard.
+  std::function<void(const tournament::Tournament& t, bool on_board)> tournament;
 };
 
 /// Mounts storage, creates the admin core and starts Wi-Fi, DNS, mDNS, SNTP

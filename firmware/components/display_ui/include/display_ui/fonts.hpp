@@ -5,7 +5,8 @@
 //   * Text: classic 5x7 font covering printable ASCII (lower-case is drawn
 //     as upper-case; anything else as '?').
 //     TextStyle::Banner draws it at 2x height (5x14, 7 cm) for banners.
-//   * Tiny: 3x5 digits, '-' and a 1 px ':' for sets won and the match clock.
+//   * Tiny: 3x5 digits, '-', '/' and a 1 px ':' for sets won, the match clock
+//     and the tournament game number.
 // Glyph rows are ASCII art ('#' lit, '.' off) so they are easy to tune.
 #pragma once
 
@@ -28,7 +29,7 @@ inline constexpr int kScoreDigitHeight = 24;
 const Glyph* score_digit_glyph(int d);
 /// 5x7 glyph; lower-case maps to upper-case, unsupported chars to '?'.
 const Glyph& text_glyph(char c);
-/// 3x5 glyph for '0'..'9' and '-' (':' is 1x5); nullptr otherwise.
+/// 3x5 glyph for '0'..'9', '-' and '/' (':' is 1x5); nullptr otherwise.
 const Glyph* tiny_glyph(char c);
 
 void draw_glyph(ICanvas& canvas, const Glyph& g, int x, int y, Rgb color, int scale_x = 1,
@@ -37,7 +38,7 @@ void draw_glyph(ICanvas& canvas, const Glyph& g, int x, int y, Rgb color, int sc
 enum class TextStyle : uint8_t {
   Small,   // 5x7, 1 px spacing
   Banner,  // 5x14 (2x height), 2 px spacing
-  Tiny,    // 3x5 (digits, '-', ':'), 1 px spacing
+  Tiny,    // 3x5 (digits, '-', '/', ':'), 1 px spacing
 };
 
 int text_height(TextStyle style);

@@ -14,7 +14,8 @@
 //   right team area x 38..63
 //   bottom row      y 27..31 (one dark row under the digits): sets won under
 //                   each score (3x5, best of 3+ only) and the match clock
-//                   "m:ss" (3x5, grey) in the centre
+//                   "m:ss" (3x5, grey) in the centre, alternating every
+//                   3 s with the tournament game "7/15" during a tournament
 //   status pixel    (63, 0)
 // Background is always pure black.
 #pragma once
@@ -57,6 +58,7 @@ inline constexpr int kStatusY = 0;
 inline constexpr int kBannerY = (kHeight - 14) / 2;  // Banner text is 14 px tall
 inline constexpr uint32_t kScrollMsPerPixel = 30;    // ~33 px/s marquee
 inline constexpr uint64_t kAddressAlternateMs = 5000;  // address screen: QR <-> text
+inline constexpr uint64_t kGameLabelAlternateMs = 3000;  // tournament: clock <-> "7/15"
 }  // namespace layout
 
 namespace colors {

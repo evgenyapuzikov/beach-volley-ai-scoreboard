@@ -20,6 +20,7 @@ constexpr uint8_t kProtocolVersion = 1;
 constexpr uint8_t kStateFrameType = 0x01;
 constexpr std::size_t kWatchIdSize = 8;
 constexpr std::size_t kNameChars = 7;  // per team in the Info frame
+constexpr std::size_t kTournamentNameChars = 5;  // ... during a tournament
 
 // GATT (docs/watch_ble.md, "GATT service").
 constexpr const char* kServiceUuid = "c4365b71-24b5-488d-a8cb-335703b9f34a";
@@ -39,6 +40,7 @@ enum Op : uint8_t {
   kStopTimer = 0x16,
   kNewMatch = 0x17,
   kSettings = 0x18,
+  kNextGame = 0x19,  // tournament: start the waiting game (docs/tournament.md)
 };
 
 enum Result : uint8_t { kOk = 0, kDup = 1, kError = 2 };
@@ -88,9 +90,23 @@ std::string watch_request(const Intent& intent, const std::string& protocol_id, 
 /// /watch reply), the ack for this connection and the change counter.
 Frame encode_state(const std::string& s_json, uint16_t ack, Result result, ErrorCode error, uint16_t counter);
 
-/// The Info frame. Names are cut to 7 ASCII characters (others become '?').
+/// Tournament fields of the Info frame (docs/watch_ble.md, docs/tournament.md).
+struct TournamentInfo {
+  bool on = false;       // a tournament is on the board
+  bool waiting = false;  // the next game waits for "next game" (tq)
+  uint8_t game = 0;      // game number and total (tg "7/15")
+  uint8_t total = 0;
+  std::array<uint8_t, 4> players{};  // tp: team A's two player numbers, then team B's (0 = none)
+};
+
+/// The Info frame. Names are cut to 7 ASCII characters (others become '?'),
+/// or to 5 during a tournament (bytes 4-7 then hold the tournament fields).
 Frame encode_info(uint16_t board_code, bool pairing_open, bool paired, const std::string& name_a,
-                  const std::string& name_b);
+                  const std::string& name_b, const TournamentInfo& tournament = {});
+
+/// The Info frame's tournament fields from the compact state (`tg`, `tq`,
+/// `tp`).
+TournamentInfo tournament_info(const std::string& s_json);
 
 /// Error code for a /watch reply's "error" text.
 ErrorCode error_code(const std::string& error_text);

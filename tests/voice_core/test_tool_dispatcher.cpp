@@ -46,10 +46,17 @@ TEST(ToolContract, ToolsJsonMatchesDispatcher) {
   const json::JsonValue* tools = root.get("tools");
   ASSERT_NE(tools, nullptr);
 
-  std::set<std::string> in_file;
+  std::set<std::string> in_file, owner_tools;
   for (const json::JsonValue& t : tools->items) {
     const json::JsonValue* name = t.get("name");
     ASSERT_NE(name, nullptr);
+    // Owner tools (AdminCore::tournament_tool) take no parameters here.
+    if (const json::JsonValue* by = t.get("handled_by")) {
+      EXPECT_EQ(by->text, "tournament") << name->text;
+      owner_tools.insert(name->text);
+      EXPECT_TRUE(t.get("parameters")->get("properties")->keys.empty()) << name->text;
+      continue;
+    }
     in_file.insert(name->text);
     ASSERT_NE(t.get("description"), nullptr) << name->text;
     const json::JsonValue* params = t.get("parameters");
@@ -84,6 +91,8 @@ TEST(ToolContract, ToolsJsonMatchesDispatcher) {
   }
   const auto& names = ToolDispatcher::tool_names();
   EXPECT_EQ(in_file, std::set<std::string>(names.begin(), names.end()));
+  const auto& owner = ToolDispatcher::owner_tool_names();
+  EXPECT_EQ(owner_tools, std::set<std::string>(owner.begin(), owner.end()));
 }
 
 // ---- Individual tools ----------------------------------------------------------------

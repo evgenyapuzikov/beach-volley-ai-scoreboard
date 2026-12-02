@@ -2,7 +2,9 @@
 //
 // BannerDirector — turns the milestones of each new point into a short queue
 // of full-width banners (3–4 s each), in priority order:
-//   SET WON > SWITCH > TIMEOUT > MATCH PT > SET PT > ACE!
+//   SET WON > SWITCH > TIMEOUT > MATCH PT (LAST POINT) > SET PT > ACE!
+// LAST POINT: match point for both teams (no two-point lead, or a cap):
+// the next rally decides the match.
 // A won match shows the match-over screen instead (no banner).
 // A new point replaces the queue; an undo or reset clears it.
 // Free-text messages (show_message, e.g. from the LLM's show_text tool) have
@@ -26,6 +28,7 @@ enum class BannerKind : uint8_t {
   Countdown,  // team timeout: big seconds left in the team's colour, score below
   Break,      // break timer: big m:ss left (grey-white), score below
   TimeUp,     // "TIME", flashing, after the countdown ran out
+  LastPoint,  // "LAST" over "POINT": match point for both teams
 };
 
 const char* banner_text(BannerKind kind);  // "SET WON", "SWITCH", ... ("" for Message/Climate)

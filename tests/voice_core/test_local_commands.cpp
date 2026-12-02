@@ -364,3 +364,50 @@ TEST(CommandRouter, BrighterAndDimmer) {
   EXPECT_EQ(res.clips, (Clips{"brightness", "n80", "n5", "percent_plain"}));
   EXPECT_EQ(r.say("dimmer").clips, (Clips{"brightness", "n70", "percent_plain"}));
 }
+
+// ---- Tournament (docs/tournament.md): replies with player numbers ------------------------
+
+namespace {
+const char* kWaiting =
+    R"({"ok":true,"tool":"next_game","tournament":{"phase":"playing","total":15,"played":1,)"
+    R"("pairing":{"game":2,"left":[5,2],"right":[1,3],"server":5,"sits":4},)"
+    R"("standings":[{"player":3,"wins":1,"place":1},{"player":4,"wins":1,"place":1},{"player":5,"wins":0,"place":3}]}})";
+}  // namespace
+
+TEST(SpokenReply, TournamentPairingGameSitsAndLeaders) {
+  EXPECT_EQ(SpokenReply::tournament(kWaiting, "pairing"),
+            (Clips{"game", "n2", "player", "n5", "with", "player", "n2", "on_the_left", "player", "n1", "with",
+                   "player", "n3", "on_the_right", "player", "n5", "serves", "player", "n4", "sits_out"}));
+  EXPECT_EQ(SpokenReply::tournament(kWaiting, "game"), (Clips{"game", "n2", "of", "n15"}));  // playing: no pairing
+  EXPECT_EQ(SpokenReply::tournament(kWaiting, "sits"), (Clips{"player", "n4", "sits_out"}));
+  EXPECT_EQ(SpokenReply::tournament(kWaiting, "standings"),
+            (Clips{"player", "n3", "and", "player", "n4", "lead_with", "n1", "win"}));
+  EXPECT_EQ(SpokenReply::tournament(R"({"ok":true,"tournament":{"phase":"waiting","played":0,"standings":[]}})",
+                                    "standings"),
+            Clips{"no_results"});
+  EXPECT_EQ(SpokenReply::tournament(
+                R"({"ok":true,"tournament":{"phase":"finished","played":3,"pairing":null,"standings":[)"
+                R"({"player":2,"wins":3,"place":1},{"player":1,"wins":0,"place":2}]}})",
+                "standings"),
+            (Clips{"tournament_over", "place_1", "player", "n2", "n3", "wins", "place_2", "player", "n1", "n0",
+                   "wins"}));
+  EXPECT_EQ(SpokenReply::tournament(R"({"ok":true,"tournament":{"phase":"finished"}})", "sits"),
+            Clips{"tournament_over"});
+  EXPECT_EQ(SpokenReply::tournament("nonsense", "sits"), Clips{"not_possible"});
+}
+
+TEST(CommandSet, TournamentCommandsAndSayValues) {
+  CommandSet set;
+  std::string err;
+  ASSERT_TRUE(CommandSet::parse(R"({"commands":[{"id":"a","phrases":["NEXT GAME"],"tool":"next_game"},)"
+                                R"({"id":"b","phrases":["STANDINGS"],"tool":"tournament_status"},)"
+                                R"({"id":"c","phrases":["WHO SITS OUT"],"tool":"tournament_status","say":"sits"}]})",
+                                &set, &err))
+      << err;
+  EXPECT_EQ(set.find("b")->say, "standings");  // the default for tournament_status
+  EXPECT_EQ(set.find("c")->say, "sits");
+  EXPECT_NE(parse_error(R"([{"id":"a","phrases":["X"],"tool":"tournament_status","say":"score"}])").find("standings"),
+            std::string::npos);
+  EXPECT_NE(parse_error(R"([{"id":"a","phrases":["X"],"tool":"query_status","say":"sits"}])").find("score"),
+            std::string::npos);
+}

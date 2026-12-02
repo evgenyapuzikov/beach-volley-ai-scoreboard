@@ -77,6 +77,8 @@ bool MatchEngine::validate_config(const MatchConfig& c, std::string* error) {
     return fail("deciding_set_point_cap must be 0 (none) or greater than deciding_set_points (max 255)");
   if (c.side_switch_interval < MatchConfig::kSideSwitchAuto || c.side_switch_interval > 255)
     return fail("side_switch_interval must be 0 (no switches) or 1..255 (omit for auto)");
+  if (c.side_switch_at < 0 || c.side_switch_at > 255)
+    return fail("side_switch_at must be 0 (off) or 1..255");
   if (c.technical_timeout_at < 1) return fail("technical_timeout_at must be >= 1");
   if (c.team_a.name.empty() || c.team_b.name.empty()) return fail("team names must not be empty");
   if (c.team_a.players.size() > static_cast<size_t>(kMaxPlayersPerTeam) ||
@@ -370,8 +372,16 @@ Milestones MatchEngine::compute_milestones(bool side_out, PointReason reason) co
   const int total = a + b;
   const int target = set_target(state_.current_set);
 
-  const int interval = side_switch_interval(state_.current_set);
-  m.side_switch_due = interval > 0 && total > 0 && total % interval == 0;
+  if (config_.side_switch_at > 0) {
+    // Once: the point that first brings a team to N. The rally winner serves
+    // next, so that team has N now and the other team still less.
+    const int at = config_.side_switch_at;
+    const std::size_t s = slot(state_.serving_team);
+    m.side_switch_due = set.score[s] == at && set.score[1 - s] < at;
+  } else {
+    const int interval = side_switch_interval(state_.current_set);
+    m.side_switch_due = interval > 0 && total > 0 && total % interval == 0;
+  }
   m.technical_timeout_due = config_.technical_timeout_enabled &&
                             target >= config_.technical_timeout_at &&
                             total == config_.technical_timeout_at;
@@ -431,11 +441,17 @@ int MatchEngine::set_cap(int set_index) const {
 }
 
 int MatchEngine::side_switch_interval(int set_index) const {
+  if (config_.side_switch_at > 0) return 0;  // one switch at a team score instead
   if (config_.side_switch_interval != MatchConfig::kSideSwitchAuto) return config_.side_switch_interval;
   return set_target(set_index) >= 21 ? 7 : 5;
 }
 
 int MatchEngine::points_until_side_switch() const {
+  if (config_.side_switch_at > 0) {  // points the leading team still needs; -1 once it happened
+    const auto& sc = state_.sets[state_.current_set].score;
+    const int lead = std::max(sc[0], sc[1]);
+    return lead < config_.side_switch_at ? config_.side_switch_at - lead : -1;
+  }
   const int interval = side_switch_interval(state_.current_set);
   if (interval <= 0) return -1;  // no side switches in this match
   const auto& sc = state_.sets[state_.current_set].score;

@@ -14,6 +14,7 @@
           "deciding_set_point_cap": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Score cap for the deciding set; 0 = no cap."},
           "win_by_two": {"type": "boolean", "description": "Sets must be won by two points (default true)."},
           "side_switch_interval": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Teams switch court sides every this many points in every set; 0 = no side switches. Omit for the standard rule (every 7 points in sets to 21, every 5 in sets to 15). Use only when the players ask, e.g. 'switch every 7' or 'no switching'."},
+          "side_switch_at": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Instead of the interval: switch sides once per set, when a team first reaches this score (e.g. 6 in a game to 11). 0 / omit = off."},
           "auto_swap_sides": {"type": "boolean", "description": "Swap the teams on the board automatically at each side switch (default true)."},
           "players_per_team": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Players per team, e.g. 2 for 2v2, 3 for 3v3. Lets the board show which player serves when no names are given. A team with names must list exactly this many."},
           "team_a_name": {"type": "string", "description": "Name of team A (default 'Team 1')."},
@@ -158,6 +159,18 @@
     {
       "name": "reset_match",
       "description": "Reset the current match back to 0-0 with the same teams and settings.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "next_game",
+      "handled_by": "tournament",
+      "description": "Tournament: start the next game shown on the board (players say 'next game'). The board starts it as a match to 11 and returns the pairing with player numbers; read the announcement aloud as it is. Fails if no tournament is running or a game is in progress. Tournaments are started on the admin page, not by voice.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+      "name": "tournament_status",
+      "handled_by": "tournament",
+      "description": "Tournament: the schedule, results, standings (wins, then point difference) and the next or current game with player numbers. Use for 'standings', 'who leads', 'who sits out', 'what game'. Players are called by their numbers.",
       "parameters": {"type": "object", "properties": {}, "required": []}
     },
     {

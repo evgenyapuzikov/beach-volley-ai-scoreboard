@@ -24,6 +24,7 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 | everything under `/match` | `GET/PUT /llm` |
 | `GET /history`, `GET /players`, `POST /players` | `/wifi…` |
 | `POST /watch` (token if set) | `GET/PUT /watch`, `/watches…` |
+| `GET /tournament`, `POST /tournament/next` | the rest of `/tournament…` |
 | `GET /events` | `DELETE /history`, `PUT/DELETE /players/{id}` |
 
 - **No default PIN** (CLAUDE.md invariant #3). Until one is set, protected
@@ -96,6 +97,40 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
   matches_played, matches_won, last_played_ms}]`). `POST /players {name}` →
   `{id}` (idempotent, case-insensitive). `PUT /players/{id} {name}` and
   `DELETE /players/{id}` need the PIN. Finished matches update the stats.
+
+## Tournament
+
+Tunis for 5 players and 4-player rounds ([`tournament.md`](tournament.md)).
+Each game is an ordinary match started through `start_match` (to 11, no
+two-point lead, `side_switch_at` 6, team A = the serving pair on the left,
+team names `Name1+Name2`); the board records the result itself when the
+match is won, whatever scored the last point. An undo of the winning point
+before the next game reopens it.
+
+| Request | Body | |
+|---|---|---|
+| `GET /tournament` | | `{tournament}` (below); `{"phase":"none"}` without one |
+| `POST /tournament` (PIN) | `{format?, names, win_points?, switch_at?, rounds?}` | starts one (replaces any). `format`: `tunis` (5 names, default) or `rounds` (4 names; `rounds` default 3). Names: Latin letters, digits, space, `-`, `.`; 1..8 characters, unique. `win_points` 5..25 (default 11), `switch_at` 0 (none) or below `win_points` (default 6), `rounds` 1..10 |
+| `POST /tournament/next` | | starts the waiting game on the board (409 if none is waiting or a game is on) |
+| `POST /tournament/order` (PIN) | `{game}` | plays that unplayed game next (409 during a game) |
+| `PUT /tournament/games/{n}` (PIN) | `{score: [p0, p1]}` or `{unplayed: true}` | corrects a result (points of `pairs[0]`, `pairs[1]`; unequal, 0..99) or clears it; not the game being played (409) |
+| `DELETE /tournament` (PIN) | | ends it early: phase `finished`, standings over the games played |
+
+Every reply is `{ok, tournament}`:
+
+```json
+{"phase": "waiting", "format": "tunis", "names": ["Irik", "Misha", "Kirill", "Zhenya", "Volodya"],
+ "win_points": 11, "switch_at": 6, "rounds": 3, "current": 2, "last_finished": 1, "played": 1, "total": 15,
+ "games": [{"number": 1, "pairs": [[1, 2], [3, 4]], "sits": 5, "played": true, "score": [3, 11],
+            "order": 1, "first_server": 1, "left_pair": 0}, "…"],
+ "pairing": {"game": 2, "left": [5, 2], "right": [1, 3], "server": 5, "sits": 4},
+ "standings": [{"player": 3, "name": "Kirill", "wins": 1, "diff": 8, "played": 1, "place": 1}, "…"]}
+```
+
+- `phase`: `waiting` (the pairing is shown; next game starts it), `playing`, `finished`.
+- Players are numbers 1..N in the order entered. `pairing.left` is the
+  serving pair, server first; `pairing` is `null` when finished.
+- Standings: wins, then point difference; equal both = shared place.
 
 ## Settings (PIN)
 

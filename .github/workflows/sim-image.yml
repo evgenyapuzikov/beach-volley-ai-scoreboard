@@ -16,6 +16,7 @@ on:
       - "firmware/components/display_ui/**"
       - "firmware/components/voice_core/**"
       - "firmware/components/admin_core/**"
+      - "firmware/components/tournament/**"
       - "CMakeLists.txt"
       - ".dockerignore"
       - ".github/workflows/sim-image.yml"

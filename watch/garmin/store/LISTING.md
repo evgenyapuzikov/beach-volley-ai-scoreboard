@@ -44,6 +44,8 @@ Through the phone instead ("Web"): the scoreboard must be reachable over HTTPS
 and the Garmin Connect app runs on your phone; set its address, token and your
 team in the app settings (Connect IQ app → BeachRef → Settings).
 
+**What's new (1.5.0):** optional GPS track in the recorded activity (menu GPS or app settings; off by default to save battery); tournament mode with a BeachRef board (Tournament player # setting, START begins the next game).
+
 **What's new (1.4.0):** Enduro 3 support.
 
 **What's new (1.3.0):** Bluetooth straight to the scoreboard, no phone needed: menu Mode → Bluetooth, Find board lists the boards nearby, pair once and the watch reconnects by itself; points scored by voice or on the board show at once. Status line shows SEARCHING / BT LOST while out of range; actions are sent when it is back.
@@ -54,4 +56,4 @@ team in the app settings (Connect IQ app → BeachRef → Settings).
 https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/blob/main/watch/garmin/store/PRIVACY.md
 
 **Permissions:** Communications (sends scores to the scoreboard you configure); BluetoothLowEnergy (talks straight to a BeachRef board nearby);
-Fit and FitContributor (records the activity with the score).
+Fit and FitContributor (records the activity with the score); Positioning (GPS track in the activity, only when the GPS setting is on).
