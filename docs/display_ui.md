@@ -152,6 +152,26 @@ Priority: error > listening > Wi-Fi.
 the text in the 5×14 font, centred if it fits, otherwise as a marquee at
 ~33 px/s.
 
+**Address QR code.** When the text holds an IPv4 address
+(`address_qr_text()`), the screen alternates every 5 s, QR first, between the
+running text (from its start each time) and a QR code of `HTTP://<ip>`:
+upper case, so it fits QR alphanumeric mode and the smallest symbol (21×21,
+version 1, level L; up to 25 characters, else 25×25). Scanning it opens the
+admin page, which matters because `.local` names do not resolve in many
+Android browsers. Drawn with a 2-module quiet zone in light grey (`kQrLight`)
+on the left, "SCAN" / "ADMIN" beside it. The encoder (`display_ui/qr.hpp`,
+`qr_encode`) is checked against a reference encoder module by module for all
+8 masks (`tests/display_ui/test_qr.cpp`), and the panel image decodes with
+OpenCV.
+
+## Pairing screen
+
+`render_pairing(canvas, "BR-4821", seconds_left, status, now)`: "PAIR" (blue,
+5×14), the board name and the time left (m:ss) while the Bluetooth pairing
+window is open ([watch_ble.md](watch_ble.md)). The owner shows it between the
+boot screen and the scoreboard; `WATCH PAIRED` runs as a message when a watch
+pairs.
+
 ## Power budget
 
 `frame_stats()` reports the lit-pixel share and a colour-weighted current

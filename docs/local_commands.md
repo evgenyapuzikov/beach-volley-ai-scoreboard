@@ -53,6 +53,7 @@ questions, banter) goes to the LLM when online.
 | `four on four` | Four players per team (as above). | four on four |
 | `left serves` / `left serves first` | The left team serves first (before the first point of a set). | Left serves. |
 | `right serves` / `right serves first` | The right team serves first (as above). | right serves. |
+| `pair watch` / `pair a watch` / `connect watch` | Open Bluetooth pairing for 2 minutes: the panel shows PAIR and the board code; on the watch choose Find board. A point closes it. | Pairing is open for two minutes. On your watch, choose Find board. |
 | `show address` / `what is the address` | Show the board's IP address and beachref.local on the panel, to open the admin page. | The address is on the board. |
 | `brighter` / `brightness up` / `more light` | Panel 15 points brighter (max 100 %). Changes the day or sunset brightness setting in use. | Brightness eighty five percent. |
 | `dimmer` / `darker` / `brightness down` / `less light` | Panel 15 points dimmer (min 5 %), as above. | Brightness seventy percent. |
@@ -79,7 +80,7 @@ questions, banter) goes to the LLM when online.
 
 ## Limits and where it runs
 
-- 52 commands, 96 phrases (MultiNet on the ESP32-S3 allows 200).
+- 53 commands, 99 phrases (MultiNet on the ESP32-S3 allows 200).
 - Phrases are upper-case letters and single spaces in `commands.json` (MultiNet accepts
   no digits or symbols); they are shown lower-case here.
 - **Board (Phase 4C):** ESP-SR wake word + MultiNet. The wake word "Hey Ref" needs

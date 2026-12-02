@@ -299,7 +299,7 @@ std::vector<std::string> SpokenReply::vocabulary(long max_number) {
                             "seconds",   "no_timeouts", "play_on",   "time_up",     "whistle",
                             "address_shown", "quiet_mode", "talk_more", "trash_talk_on",
                             "brightness", "percent_plain", "second", "break_timer", "no_timer",
-                            "timer_stopped", "who_serves_first"};
+                            "timer_stopped", "who_serves_first", "pairing_open"};
   for (long n = -max_number; n <= max_number; ++n)
     for (const std::string& id : number(n)) ids.insert(id);
   return {ids.begin(), ids.end()};
@@ -456,6 +456,7 @@ std::vector<std::string> CommandRouter::reply(const LocalCommand& c, const ToolR
     return out;
   }
   if (c.tool == "stop_timer") return {"timer_stopped"};
+  if (c.tool == "pair_watch") return {"pairing_open"};
   if (c.tool == "show_address") return {"address_shown"};
   if (c.tool == "set_commentary") {
     const std::string level = c.args_json.find("silent") != std::string::npos      ? "quiet_mode"

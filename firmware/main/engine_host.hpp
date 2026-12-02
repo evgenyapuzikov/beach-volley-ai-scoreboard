@@ -37,6 +37,8 @@ struct Snapshot {
   bool boot_screen = false;
   std::string boot_text;
   uint64_t boot_started_ms = 0;
+  uint32_t pairing_left_s = 0;  // Bluetooth pairing window open (docs/watch_ble.md)
+  std::string pairing_board;    // "BR-4821"
   uint8_t brightness = 0;  // panel level 0..255 (setting x overheat dimming)
 };
 
@@ -61,6 +63,9 @@ class EngineHost : public admin::MatchBackend {
   Snapshot snapshot(uint64_t now_ms);
 
   void show_boot_screen(const std::string& text, uint32_t seconds, uint64_t now_ms);
+  /// Bluetooth pairing window (from the admin core): the panel shows PAIR and
+  /// the board name while it is open; 0 seconds closes it.
+  void set_pairing(const std::string& board, uint32_t seconds_left, uint64_t now_ms);
   void set_device_status(const display::DeviceStatus& status);
   void set_wifi_state(display::WifiState state);
   /// New SHTC3 reading (sensor task, bring-up). Drives show_climate and the
@@ -103,6 +108,8 @@ class EngineHost : public admin::MatchBackend {
   display::DeviceStatus device_;
   static constexpr uint64_t kAddressScreenMs = 15000;  // show_address tool
   std::string boot_text_;
+  std::string pairing_board_;
+  uint64_t pairing_until_ms_ = 0;
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;
   ToolListener listener_;

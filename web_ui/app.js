@@ -218,6 +218,7 @@ async function loadSettings() {
     lf.elements.api_key.placeholder = llm.api_key_set ? "•••••••• (set — type to replace)" : "not set";
   }
   loadWifi();
+  loadWatches();
   $("watchUrl").textContent = location.origin + "/watch";
   const wt = await tryApi("GET", "/watch");
   if (wt) $("watchForm").elements.token.placeholder = wt.token_set ? "•••••••• (set — type to replace)" : "not set";
@@ -237,6 +238,38 @@ async function loadWifi() {
       <button class="danger">Forget</button>`;
     li.querySelector("button").onclick = async () => {
       if (await tryApi("DELETE", "/wifi/networks/" + encodeURIComponent(n.ssid))) loadWifi();
+    };
+    ul.append(li);
+  }
+}
+
+// ---- Bluetooth watches (docs/watch_ble.md) -----------------------------------------------------
+let bleTimer = 0;
+async function loadWatches() {
+  const r = await tryApi("GET", "/watches");
+  if (!r) return;
+  $("bleBoard").textContent = r.board;
+  let left = r.pairing.open ? r.pairing.seconds_left : 0;
+  const tick = () => {
+    $("bleState").textContent = left > 0 ? `Pairing open · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : "";
+    $("blePair").textContent = left > 0 ? "Stop pairing" : "Pair a watch";
+    if (left-- <= 0) clearInterval(bleTimer);
+  };
+  clearInterval(bleTimer);
+  tick();
+  if (left > 0) bleTimer = setInterval(tick, 1000);
+  $("blePair").onclick = async () => {
+    if (await tryApi(r.pairing.open && left > 0 ? "DELETE" : "POST", "/watches/pair", {})) loadWatches();
+  };
+  const ul = $("bleWatches");
+  ul.innerHTML = r.watches.length ? "" : '<li class="empty">No paired watches</li>';
+  for (const w of r.watches) {
+    const seen = w.connected ? "connected" : w.last_seen ? "last seen " + new Date(w.last_seen * 1000).toLocaleString() : "not seen yet";
+    const li = document.createElement("li");
+    li.innerHTML = `<div><b>${esc(w.id.replace(/^ble-/, "").slice(-6))}</b><div class="meta">${esc(seen)}</div></div>
+      <button class="danger">Forget</button>`;
+    li.querySelector("button").onclick = async () => {
+      if (confirm("Forget this watch? It must pair again to score.") && (await tryApi("DELETE", "/watches/" + w.id))) loadWatches();
     };
     ul.append(li);
   }

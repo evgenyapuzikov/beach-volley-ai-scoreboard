@@ -74,6 +74,17 @@
       }
     },
     {
+      "name": "pair_watch",
+      "description": "Open Bluetooth pairing so a new Garmin watch can be paired with this board (the panel shows PAIR and the board code for 2 minutes; on the watch: Find board). Only when someone asks to pair or connect a watch.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "seconds": {"type": "integer", "minimum": 10, "maximum": 600, "description": "How long pairing stays open (default 120)."}
+        },
+        "required": []
+      }
+    },
+    {
       "name": "stop_timer",
       "description": "Stop the running break timer (or timeout countdown) early, without the whistle.",
       "parameters": {"type": "object", "properties": {}, "required": []}

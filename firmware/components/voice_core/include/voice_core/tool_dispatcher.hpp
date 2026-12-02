@@ -66,6 +66,9 @@ struct ToolResult {
   /// change_brightness: the new panel brightness setting in percent (-1 =
   /// unchanged). The owner's admin settings store it (AdminCore::on_tool_result).
   int brightness_percent = -1;
+  /// pair_watch: the Bluetooth pairing window in seconds (0 = not asked).
+  /// AdminCore::on_tool_result opens it (docs/watch_ble.md).
+  int pairing_seconds = 0;
 };
 
 class ToolDispatcher {
@@ -81,6 +84,8 @@ class ToolDispatcher {
   /// Break timer (start_timer) range: 10 s .. 10 min.
   static constexpr int kMinTimerSeconds = 10;
   static constexpr int kMaxTimerSeconds = 600;
+  /// pair_watch default window (AdminCore::kPairingSeconds).
+  static constexpr int kPairingSeconds = 120;
 
   /// `policy` (optional) adds a commentary decision to add_point results.
   explicit ToolDispatcher(MatchEngine& engine, CommentaryPolicy* policy = nullptr)

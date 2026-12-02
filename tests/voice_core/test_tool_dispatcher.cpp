@@ -66,7 +66,7 @@ TEST(ToolContract, ToolsJsonMatchesDispatcher) {
         sample = en->items[0].is(json::JsonValue::Type::String) ? "\"" + en->items[0].text + "\""
                                                                  : en->items[0].text;
       else if (type == "integer")
-        sample = key == "seconds"    ? (name->text == "start_timeout" ? "30" : name->text == "start_timer" ? "180" : "5")
+        sample = key == "seconds"    ? (name->text == "start_timeout" ? "30" : name->text == "start_timer" ? "180" : name->text == "pair_watch" ? "120" : "5")
                  : key == "win_points" ? "21"
                  : key == "percent"    ? "50"
                                        : "0";

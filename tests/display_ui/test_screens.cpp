@@ -137,9 +137,34 @@ TEST(Screens, LongNamesScroll) {
 
 TEST(Screens, GoldenBootMarquee) {
   MemoryCanvas c;
+  // With an IP address: QR for 5 s, then the running text (2 s into it here).
   render_boot(c, "beachref.local 192.168.4.1", DeviceStatus{WifiState::Connected, false, false},
-              2000);
+              7000);
   EXPECT_TRUE(matches_golden("boot_marquee_2s", c));
+}
+
+TEST(Screens, GoldenAddressQr) {
+  MemoryCanvas c;
+  render_boot(c, "beachref.local 192.168.43.57", DeviceStatus{WifiState::Connected, false, false}, 1000);
+  EXPECT_TRUE(matches_golden("address_qr", c));
+  EXPECT_EQ(address_qr_text("beachref.local 192.168.43.57"), "HTTP://192.168.43.57");
+  EXPECT_EQ(address_qr_text("10.0.0.7 x"), "HTTP://10.0.0.7");
+  EXPECT_EQ(address_qr_text("BeachRef-Setup 192.168.4.1"), "HTTP://192.168.4.1");
+  EXPECT_EQ(address_qr_text("beachref.local"), "");
+  EXPECT_EQ(address_qr_text("1.2.3"), "");
+  EXPECT_EQ(address_qr_text("256.1.1.1"), "");
+  EXPECT_EQ(address_qr_text("1.2.3.4.5"), "");
+  // No address: always the running text.
+  MemoryCanvas a, b;
+  render_boot(a, "BEACHREF", {}, 0);
+  render_boot(b, "BEACHREF", {}, 0);
+  EXPECT_EQ(a.to_ascii(), b.to_ascii());
+}
+
+TEST(Screens, GoldenPairing) {
+  MemoryCanvas c;
+  render_pairing(c, "BR-4821", 118, DeviceStatus{WifiState::Connected, false, false}, 0);
+  EXPECT_TRUE(matches_golden("pairing", c));
 }
 
 TEST(Screens, ShortBootTextIsCentredAndStatic) {

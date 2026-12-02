@@ -57,6 +57,8 @@ void display_task(void* arg) {
     if (s.boot_screen) {
       display::render_boot(canvas, s.boot_text, s.model.device, t - s.boot_started_ms);
       canvas.present();
+    } else if (s.pairing_left_s > 0) {
+      display::render_pairing(canvas, s.pairing_board, s.pairing_left_s, s.model.device, t);
     } else {
       display::render_frame(canvas, s.model, s.banners, t);
     }
@@ -136,6 +138,9 @@ extern "C" void app_main(void) {
   deps.match = &host;
   deps.show_text = [](const std::string& text, uint32_t seconds) {
     host.show_boot_screen(text, seconds, now_ms());
+  };
+  deps.pairing = [](const std::string& board, uint32_t seconds_left) {
+    host.set_pairing(board, seconds_left, now_ms());
   };
   deps.link_state = [](web::LinkState state) {
     host.set_wifi_state(state == web::LinkState::Connected    ? display::WifiState::Connected

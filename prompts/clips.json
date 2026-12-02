@@ -51,6 +51,7 @@
     "break_timer": "Break,",
     "no_timer": "No timer running.",
     "timer_stopped": "Timer stopped.",
+    "pairing_open": "Pairing is open for two minutes. On your watch, choose Find board.",
     "whistle": "(whistle)",
     "address_shown": "The address is on the board.",
     "quiet_mode": "Quiet mode.",

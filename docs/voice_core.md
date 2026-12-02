@@ -27,6 +27,7 @@ implements exactly those tools and accepts every declared parameter.
 | `end_timeout` | ends the countdown early (the timeout still counts); a new point ends it too |
 | `start_timer {seconds}` | break timer (between sets): 10..600 s, `ToolResult::timeout` with `is_break`; the owner shows `m:ss` (`BannerDirector::start_break`). Announcement "Break, 3 minutes." A point, `stop_timer` / `end_timeout` or a team timeout ends it; `break_seconds_left(now)` mirrors it and `query_status` adds `timer_seconds_left` and "Break: 1 minute 30 seconds left." |
 | `stop_timer` | ends the break timer (or a timeout countdown) early, no whistle |
+| `pair_watch {seconds?}` | Bluetooth watch pairing window (default 120 s, 10..600): result `pairing.seconds`; `AdminCore::on_tool_result` opens it, a point closes it ([watch_ble.md](watch_ble.md)) |
 | `show_address` | the owner shows its address screen (IP, `beachref.local`) for 15 s |
 | `set_commentary {level}` | `CommentaryPolicy` level: `silent` / `helpful` / `trash_talk`; stored as the admin `commentary` setting (`AdminCore::on_tool_result`) |
 | `change_brightness {step? \| percent?}` | panel brightness setting: `step` (e.g. ±15 points, voice "brighter" / "dimmer") from the value in use, or an absolute `percent`; clamped to 5..100. The owner keeps `set_brightness_percent()` current; `AdminCore::on_tool_result` stores the result as `brightness_day` or `brightness_sunset` (whichever mode is active) and sends it to the panel. Overheat dimming still applies on top |

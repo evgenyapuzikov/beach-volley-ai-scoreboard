@@ -97,6 +97,9 @@
     {"id": "right_serves", "phrases": ["RIGHT SERVES", "RIGHT SERVES FIRST"], "tool": "change_settings", "args": {"first_server_team": "right"},
      "description": "The right team serves first (as above).", "reply": "right serves."},
 
+    {"id": "pair_watch", "phrases": ["PAIR WATCH", "PAIR A WATCH", "CONNECT WATCH"], "tool": "pair_watch",
+     "description": "Open Bluetooth pairing for 2 minutes: the panel shows PAIR and the board code; on the watch choose Find board. A point closes it.",
+     "reply": "Pairing is open for two minutes. On your watch, choose Find board."},
     {"id": "show_address", "phrases": ["SHOW ADDRESS", "WHAT IS THE ADDRESS"], "tool": "show_address",
      "description": "Show the board's IP address and beachref.local on the panel, to open the admin page.", "reply": "The address is on the board."},
     {"id": "brighter", "phrases": ["BRIGHTER", "BRIGHTNESS UP", "MORE LIGHT"], "tool": "change_brightness", "args": {"step": 15},

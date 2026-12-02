@@ -23,7 +23,7 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 | `GET /status`, `GET /options`, `GET /auth`, `/auth/login`, `/auth/logout` | `GET/PUT /settings` |
 | everything under `/match` | `GET/PUT /llm` |
 | `GET /history`, `GET /players`, `POST /players` | `/wifi…` |
-| `POST /watch` (token if set) | `GET/PUT /watch` |
+| `POST /watch` (token if set) | `GET/PUT /watch`, `/watches…` |
 | `GET /events` | `DELETE /history`, `PUT/DELETE /players/{id}` |
 
 - **No default PIN** (CLAUDE.md invariant #3). Until one is set, protected
@@ -139,3 +139,16 @@ in (`point`, `undo`, `timeout`, `end_timeout`, `timer`, `stop_timer`, `new_match
 characters, no spaces; `""` removes it; write-only, kept as a secret). With a
 token, `/watch` needs it as header `X-BeachRef-Token` or
 query `?token=`.
+
+## Bluetooth watches
+
+Paired watches of the Bluetooth link ([watch_ble.md](watch_ble.md)), all PIN:
+
+| Request | |
+|---|---|
+| `GET /watches` | `{board, board_code, pairing: {open, seconds_left}, watches: [{id, last_seen, connected}]}` (`board`: `"BR-4821"`; `id`: `"ble-"` + 16 hex digits; `last_seen`: Unix seconds, `0` unknown) |
+| `POST /watches/pair` `{seconds?}` | opens pairing (10..600 s, default 120); same reply |
+| `DELETE /watches/pair` | closes pairing |
+| `DELETE /watches/{id}` | forgets a watch (404 if unknown); its open connection can no longer score |
+
+Up to 8 paired watches; a PAIR beyond that fails with `too many watches`.

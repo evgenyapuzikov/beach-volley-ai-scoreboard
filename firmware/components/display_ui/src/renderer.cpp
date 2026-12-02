@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "display_ui/renderer.hpp"
 
+#include "display_ui/qr.hpp"
+
 #include <string>
 #include <utility>
 
@@ -269,11 +271,90 @@ void render_match_over(ICanvas& canvas, const DisplayModel& model, uint64_t now_
             TextStyle::Banner);
 }
 
+std::string address_qr_text(const std::string& text) {
+  std::size_t i = 0;
+  while (i < text.size()) {
+    while (i < text.size() && text[i] == ' ') ++i;
+    std::size_t j = i;
+    while (j < text.size() && text[j] != ' ') ++j;
+    const std::string token = text.substr(i, j - i);
+    // Four dot-separated numbers 0..255, 1-3 digits each.
+    int parts = 0, digits = 0, value = 0;
+    bool ok = !token.empty();
+    for (std::size_t k = 0; k <= token.size() && ok; ++k) {
+      if (k == token.size() || token[k] == '.') {
+        ok = digits > 0 && value <= 255;
+        ++parts;
+        digits = 0;
+        value = 0;
+      } else if (token[k] >= '0' && token[k] <= '9' && digits < 3) {
+        value = value * 10 + (token[k] - '0');
+        ++digits;
+      } else {
+        ok = false;
+      }
+    }
+    if (ok && parts == 4) return "HTTP://" + token;
+    i = j;
+  }
+  return "";
+}
+
+namespace {
+
+/// QR code with a 2-module light quiet zone at (x, y) (top-left of the zone).
+/// Returns its width, 0 if it could not be encoded.
+int draw_qr(ICanvas& canvas, const std::string& text, int x, int y) {
+  const QrCode q = qr_encode(text);
+  if (q.size == 0) return 0;
+  const int zone = 2, total = q.size + 2 * zone;
+  for (int dy = 0; dy < total; ++dy)
+    for (int dx = 0; dx < total; ++dx) {
+      const int mx = dx - zone, my = dy - zone;
+      const bool inside = mx >= 0 && my >= 0 && mx < q.size && my < q.size;
+      if (!(inside && q.at(mx, my))) canvas.set_pixel(x + dx, y + dy, colors::kQrLight);
+    }
+  return total;
+}
+
+}  // namespace
+
 void render_boot(ICanvas& canvas, const std::string& text, const DeviceStatus& device,
                  uint64_t elapsed_ms) {
   canvas.clear();
-  draw_marquee(canvas, upper(text), kBannerY, colors::kBootText, TextStyle::Banner, elapsed_ms);
+  const std::string qr = address_qr_text(text);
+  const bool show_qr = !qr.empty() && (elapsed_ms / kAddressAlternateMs) % 2 == 0;
+  int w = 0;
+  if (show_qr) {
+    const int total = qr_encode(qr).size + 4;
+    w = draw_qr(canvas, qr, 1, (kHeight - total) / 2);
+  }
+  if (w > 0) {
+    // Beside it: what to do with it.
+    const int x0 = 1 + w + 1, area = kWidth - x0;
+    for (const auto& line : {std::make_pair(std::string("SCAN"), 7), std::make_pair(std::string("ADMIN"), 18)})
+      draw_text(canvas, line.first, x0 + (area - text_width(line.first, TextStyle::Small)) / 2, line.second,
+                colors::kBootText, TextStyle::Small);
+  } else {
+    // With a QR code, each text phase scrolls from the start again.
+    const uint64_t since = qr.empty() ? elapsed_ms : elapsed_ms % kAddressAlternateMs;
+    draw_marquee(canvas, upper(text), kBannerY, colors::kBootText, TextStyle::Banner, since);
+  }
   draw_status_pixel(canvas, device, elapsed_ms);
+}
+
+void render_pairing(ICanvas& canvas, const std::string& board_name, uint32_t seconds_left,
+                    const DeviceStatus& device, uint64_t now_ms) {
+  canvas.clear();
+  const std::string pair = "PAIR";
+  draw_text(canvas, pair, (kWidth - text_width(pair, TextStyle::Banner)) / 2, 1, colors::kPair, TextStyle::Banner);
+  draw_text(canvas, board_name, (kWidth - text_width(board_name, TextStyle::Small)) / 2, 17, colors::kNeutral,
+            TextStyle::Small);
+  const std::string left = format_clock(static_cast<uint64_t>(seconds_left) * 1000u);
+  draw_text(canvas, left, (kWidth - text_width(left, TextStyle::Tiny)) / 2, kBottomY, colors::kClock,
+            TextStyle::Tiny);
+  draw_status_pixel(canvas, device, now_ms);
+  canvas.present();
 }
 
 void render_frame(ICanvas& canvas, const DisplayModel& model, const BannerDirector& banners,

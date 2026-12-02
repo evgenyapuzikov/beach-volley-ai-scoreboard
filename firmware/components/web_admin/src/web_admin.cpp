@@ -40,6 +40,7 @@ bool start(const Deps& deps) {
   options.personas = {BEACHREF_PERSONAS};
   static AdminService admin(admin::Ports{&store, &secrets, deps.match, &link, &clock, &random},
                             std::move(options));
+  admin.set_pairing_listener(deps.pairing);
   g_admin.store(&admin);
 
   if (!link.start(admin.saved_networks())) return false;
