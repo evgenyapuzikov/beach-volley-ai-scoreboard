@@ -20,6 +20,16 @@
       <listEntry value="1">@Strings.TeamB</listEntry>
     </settingConfig>
   </setting>
+  <setting propertyKey="@Properties.TourPlayer" title="@Strings.TourPlayerTitle">
+    <settingConfig type="list">
+      <listEntry value="0">@Strings.TourPlayerNone</listEntry>
+      <listEntry value="1">1</listEntry>
+      <listEntry value="2">2</listEntry>
+      <listEntry value="3">3</listEntry>
+      <listEntry value="4">4</listEntry>
+      <listEntry value="5">5</listEntry>
+    </settingConfig>
+  </setting>
   <setting propertyKey="@Properties.Vibrate" title="@Strings.VibrateTitle">
     <settingConfig type="boolean"/>
   </setting>
@@ -36,6 +46,9 @@
     <settingConfig type="boolean"/>
   </setting>
   <setting propertyKey="@Properties.Record" title="@Strings.RecordTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.Gps" title="@Strings.GpsTitle">
     <settingConfig type="boolean"/>
   </setting>
   <setting propertyKey="@Properties.LocalPoints" title="@Strings.LocalPointsTitle">

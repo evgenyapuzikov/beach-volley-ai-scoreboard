@@ -24,6 +24,7 @@
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
 #include "display_ui/thermal.hpp"
+#include "display_ui/tournament_screen.hpp"
 #include "match_engine/match_engine.hpp"
 #include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
@@ -39,6 +40,7 @@ struct Snapshot {
   uint64_t boot_started_ms = 0;
   uint32_t pairing_left_s = 0;  // Bluetooth pairing window open (docs/watch_ble.md)
   std::string pairing_board;    // "BR-4821"
+  display::TournamentScreen tournament;  // active: covers the scoreboard (docs/tournament.md)
   uint8_t brightness = 0;  // panel level 0..255 (setting x overheat dimming)
 };
 
@@ -66,6 +68,9 @@ class EngineHost : public admin::MatchBackend {
   /// Bluetooth pairing window (from the admin core): the panel shows PAIR and
   /// the board name while it is open; 0 seconds closes it.
   void set_pairing(const std::string& board, uint32_t seconds_left, uint64_t now_ms);
+  /// The tournament changed (from the admin core): the panel's pairing,
+  /// result and final screens, and the game number on the scoreboard.
+  void set_tournament(const tournament::Tournament& t, bool on_board);
   void set_device_status(const display::DeviceStatus& status);
   void set_wifi_state(display::WifiState state);
   /// New SHTC3 reading (sensor task, bring-up). Drives show_climate and the
@@ -110,6 +115,12 @@ class EngineHost : public admin::MatchBackend {
   std::string boot_text_;
   std::string pairing_board_;
   uint64_t pairing_until_ms_ = 0;
+  tournament::Tournament tournament_;
+  bool tournament_on_board_ = false;
+  display::TournamentScreen tournament_screen_;
+  /// Model with the tournament game number; updates tournament_screen_.
+  /// Called with mu_ held.
+  display::DisplayModel panel_model(uint64_t now_ms);
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;
   ToolListener listener_;

@@ -23,6 +23,7 @@ const char* banner_text(BannerKind kind) {
     case BannerKind::Countdown: return "TIMEOUT";
     case BannerKind::Break: return "BREAK";
     case BannerKind::TimeUp: return "TIME";
+    case BannerKind::LastPoint: return "LAST POINT";
   }
   return "";
 }
@@ -79,8 +80,10 @@ void BannerDirector::update(const DisplayModel& model, uint64_t now_ms) {
 
   const bool mp_a = m.match_point[0], mp_b = m.match_point[1];
   const bool sp_a = m.set_point[0], sp_b = m.set_point[1];
-  if (mp_a || mp_b)
-    push(BannerKind::MatchPoint, mp_a ? Team::A : Team::B, mp_a && mp_b, &t);
+  if (mp_a && mp_b)
+    push(BannerKind::LastPoint, model.last_point_team, true, &t);
+  else if (mp_a || mp_b)
+    push(BannerKind::MatchPoint, mp_a ? Team::A : Team::B, false, &t);
   else if (sp_a || sp_b)
     push(BannerKind::SetPoint, sp_a ? Team::A : Team::B, sp_a && sp_b, &t);
 

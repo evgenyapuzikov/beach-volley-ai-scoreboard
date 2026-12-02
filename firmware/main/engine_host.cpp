@@ -56,10 +56,27 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
   return json;
 }
 
+display::DisplayModel EngineHost::panel_model(uint64_t now_ms) {
+  display::DisplayModel model = display::make_display_model(engine_, device_);
+  display::TournamentView view;
+  if (tournament_on_board_) {
+    model.game_label = display::tournament_game_label(tournament_);
+    view = display::make_tournament_view(tournament_, model.phase == Phase::MatchOver);
+  }
+  tournament_screen_.set(view, now_ms);
+  return model;
+}
+
+void EngineHost::set_tournament(const tournament::Tournament& t, bool on_board) {
+  std::lock_guard<std::mutex> lock(mu_);
+  tournament_ = t;
+  tournament_on_board_ = on_board;
+}
+
 Snapshot EngineHost::snapshot(uint64_t now_ms) {
   std::lock_guard<std::mutex> lock(mu_);
   Snapshot s;
-  s.model = display::make_display_model(engine_, device_);
+  s.model = panel_model(now_ms);
   banners_.update(s.model, now_ms);
   s.banners = banners_;
   s.brightness = display::effective_brightness(brightness_pct_, thermal_.scale(), max_brightness_);
@@ -72,6 +89,7 @@ Snapshot EngineHost::snapshot(uint64_t now_ms) {
     s.pairing_left_s = static_cast<uint32_t>((pairing_until_ms_ - now_ms + 999) / 1000);
     s.pairing_board = pairing_board_;
   }
+  s.tournament = tournament_screen_;
   return s;
 }
 
@@ -183,9 +201,11 @@ void EngineHost::display_state(std::string* screen, std::string* banner) {
     *screen = "pairing";
     return;
   }
-  const display::DisplayModel model = display::make_display_model(engine_, device_);
+  const display::DisplayModel model = panel_model(t);
   banners_.update(model, t);
-  if (model.phase == Phase::MatchOver) {
+  if (tournament_screen_.active()) {
+    *screen = tournament_screen_.name(t);
+  } else if (model.phase == Phase::MatchOver) {
     *screen = "match_over";
   } else if (const display::Banner* b = banners_.current(t)) {
     *screen = "banner";

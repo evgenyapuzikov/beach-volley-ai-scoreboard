@@ -302,6 +302,12 @@ void Session::restore_match() {
 }
 
 voice::ToolResult Session::run_tool(const std::string& name, const JsonValue& args) {
+  if (admin::AdminCore::is_tournament_tool(name)) {  // the tournament's own tools (tools.json "handled_by")
+    voice::ToolResult t;
+    t.json = admin_->tournament_tool(name);
+    t.ok = t.json.rfind(R"({"ok":true)", 0) == 0;
+    return t;
+  }
   const voice::ToolResult r = dispatcher_.call(name, args, now_ms_);
   if (r.ok && changes_match(name)) record_match(name, args);
   if (r.ok && name == "start_match") banners_.clear();
@@ -396,9 +402,11 @@ void Session::display_state(std::string* screen, std::string* banner) {
     *screen = "pairing";
     return;
   }
-  const display::DisplayModel model = display::make_display_model(engine_, device_);
+  const display::DisplayModel model = panel_model(now_ms_);
   banners_.update(model, now_ms_);
-  if (model.phase == Phase::MatchOver) {
+  if (tournament_screen_.active()) {
+    *screen = tournament_screen_.name(now_ms_);
+  } else if (model.phase == Phase::MatchOver) {
     *screen = "match_over";
   } else if (const display::Banner* b = banners_.current(now_ms_)) {
     *screen = "banner";
@@ -691,13 +699,24 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
   return error("unknown cmd \"" + cmd + "\"");
 }
 
+display::DisplayModel Session::panel_model(uint64_t now_ms) {
+  display::DisplayModel model = display::make_display_model(engine_, device_);
+  display::TournamentView view;
+  if (admin_ && admin_->tournament_on_board()) {
+    model.game_label = display::tournament_game_label(admin_->tournament());
+    view = display::make_tournament_view(admin_->tournament(), model.phase == Phase::MatchOver);
+  }
+  tournament_screen_.set(view, now_ms);
+  return model;
+}
+
 std::string Session::frame_response(uint64_t now_ms) {
   display::MemoryCanvas canvas(display::layout::kWidth, display::layout::kHeight);
   const char* screen = "scoreboard";
   std::string banner;
   bool has_banner = false;
 
-  const display::DisplayModel model = display::make_display_model(engine_, device_);
+  const display::DisplayModel model = panel_model(now_ms);
   banners_.update(model, now_ms);  // also when the boot screen covers it: timeouts run out
   const uint32_t pairing_left = admin_ ? admin_->pairing_seconds_left() : 0;
   if (now_ms < boot_until_ms_) {
@@ -707,6 +726,9 @@ std::string Session::frame_response(uint64_t now_ms) {
   } else if (pairing_left > 0) {
     display::render_pairing(canvas, admin::ble::board_name(admin_->board_code()), pairing_left, device_, now_ms);
     screen = "pairing";
+  } else if (tournament_screen_.active()) {
+    tournament_screen_.render(canvas, model, now_ms);
+    screen = tournament_screen_.name(now_ms);
   } else {
     display::render_frame(canvas, model, banners_, now_ms);
     if (model.phase == Phase::MatchOver) {

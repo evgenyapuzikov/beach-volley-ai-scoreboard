@@ -94,14 +94,29 @@ TEST(Banners, SetPointInFirstSetOfBestOfThree) {
   EXPECT_FALSE(r.at(0)->both_teams);
 }
 
-TEST(Banners, BothTeamsOnSetPointWithCap) {
+TEST(Banners, BothTeamsOnMatchPointWithCapIsTheLastPoint) {
   auto c = et::make_config();
   c.point_cap = 23;
   Rig r(c);
   r.play_to(22, 22);
   ASSERT_NE(r.at(0), nullptr);
-  EXPECT_EQ(r.at(0)->kind, BannerKind::MatchPoint);
+  EXPECT_EQ(r.at(0)->kind, BannerKind::LastPoint);
   EXPECT_TRUE(r.at(0)->both_teams);
+}
+
+TEST(Banners, TenTenInAGameToElevenIsTheLastPoint) {
+  auto c = et::make_config();
+  c.win_points = 11;
+  c.win_by_two = false;
+  c.side_switch_at = 6;  // the tournament's rules
+  Rig r(c);
+  r.play_to(10, 9);
+  ASSERT_NE(r.at(0), nullptr);
+  EXPECT_EQ(r.at(0)->kind, BannerKind::MatchPoint);  // game point for the leaders
+  r.play_to(10, 10);
+  ASSERT_NE(r.at(0), nullptr);
+  EXPECT_EQ(r.at(0)->kind, BannerKind::LastPoint);
+  EXPECT_EQ(banner_label(*r.at(0)), "LAST POINT");
 }
 
 TEST(Banners, AceUsesScoringTeam) {

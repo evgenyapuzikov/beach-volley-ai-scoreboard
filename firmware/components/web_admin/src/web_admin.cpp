@@ -41,6 +41,7 @@ bool start(const Deps& deps) {
   static AdminService admin(admin::Ports{&store, &secrets, deps.match, &link, &clock, &random},
                             std::move(options));
   admin.set_pairing_listener(deps.pairing);
+  if (deps.tournament) admin.set_tournament_listener(deps.tournament);
   g_admin.store(&admin);
 
   if (!link.start(admin.saved_networks())) return false;

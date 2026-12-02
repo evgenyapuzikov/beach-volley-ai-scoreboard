@@ -143,6 +143,50 @@ class AdminApiTest(unittest.TestCase):
         _, s = self.c.get("/api/v1/status")
         self.assertEqual(s["status"]["points_until_side_switch"], 5)
 
+    def test_tournament_with_the_real_engine(self):
+        """docs/tournament.md: the board plays each game as a match to 11 and records it."""
+        names = ["Irik", "Misha", "Kirill", "Zhenya", "Volodya"]
+        status, r = self.c.post("/api/v1/tournament", {"names": names})
+        self.assertEqual(status, 200, r)
+        t = r["tournament"]
+        self.assertEqual((t["phase"], t["total"]), ("waiting", 15))
+        self.assertEqual(t["pairing"], {"game": 1, "left": [1, 2], "right": [3, 4], "server": 1, "sits": 5})
+        self.assertEqual(self.c.get("/api/v1/status")[1]["screen"], "tournament_pairing")
+        self.assertEqual(self.c.post("/api/v1/tournament/next")[0], 200)
+        _, s = self.c.get("/api/v1/status")
+        self.assertEqual(s["screen"], "scoreboard")
+        st = s["status"]
+        self.assertEqual(st["teams"], {"A": "Irik+Misha", "B": "Kirill+Zhenya"})
+        self.assertEqual(st["points_until_side_switch"], 6)  # one switch, at 6
+        for _ in range(3):
+            self.c.post("/api/v1/match/point", {"team": "A"})
+        for _ in range(10):
+            self.c.post("/api/v1/match/point", {"team": "B"})
+        self.assertEqual(self.c.get("/api/v1/tournament")[1]["tournament"]["played"], 0)  # 3:10, no two-point lead
+        self.c.post("/api/v1/match/point", {"team": "B"})
+        t = self.c.get("/api/v1/tournament")[1]["tournament"]
+        self.assertEqual(t["games"][0]["score"], [3, 11])
+        self.assertEqual(self.c.get("/api/v1/status")[1]["screen"], "tournament_result")
+        self.assertEqual(t["pairing"]["game"], 2)
+        self.assertEqual(t["pairing"]["server"], 5)  # the player who sat out serves
+        # Undo before "next game" reopens the game; the point again closes it.
+        self.c.post("/api/v1/match/undo")
+        self.assertEqual(self.c.get("/api/v1/tournament")[1]["tournament"]["phase"], "playing")
+        self.c.post("/api/v1/match/point", {"team": "B"})
+        # A correction on the phone, then a restart keeps everything.
+        self.assertEqual(self.c.put("/api/v1/tournament/games/1", {"score": [11, 9]})[0], 200)
+        self.restart()
+        t = self.c.get("/api/v1/tournament")[1]["tournament"]
+        self.assertEqual((t["phase"], t["games"][0]["score"]), ("waiting", [11, 9]))
+        top = {x["name"]: x for x in t["standings"]}
+        self.assertEqual((top["Irik"]["wins"], top["Irik"]["diff"], top["Irik"]["place"]), (1, 2, 1))
+        # An ordinary match takes the board back; "next game" returns to the tournament.
+        self.c.post("/api/v1/match/start", {})
+        self.assertEqual(self.c.get("/api/v1/status")[1]["screen"], "scoreboard")
+        self.assertEqual(self.c.post("/api/v1/tournament/next")[0], 200)
+        _, s = self.c.get("/api/v1/status")
+        self.assertEqual(s["status"]["teams"], {"A": "Volodya+Misha", "B": "Irik+Kirill"})
+
     def test_status_reports_box_climate(self):
         _, s = self.c.get("/api/v1/status")
         self.assertIsNone(s["climate"])

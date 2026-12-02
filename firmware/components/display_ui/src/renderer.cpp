@@ -139,7 +139,8 @@ Rgb banner_color(const DisplayModel& model, const Banner& b) {
     case BannerKind::TimeUp: return colors::kTimeout;
     case BannerKind::Message:
     case BannerKind::Climate: return colors::kMessage;
-    case BannerKind::Break: return colors::kNeutral;
+    case BannerKind::Break:
+    case BannerKind::LastPoint: return colors::kNeutral;
     case BannerKind::Countdown:
     case BannerKind::SetWon:
     case BannerKind::MatchPoint:
@@ -184,7 +185,8 @@ void render_scoreboard(ICanvas& canvas, const DisplayModel& model, uint64_t now_
                 TextStyle::Tiny);
     }
   }
-  const std::string clock = format_clock(match_clock_ms(model, now_ms));
+  const bool label = !model.game_label.empty() && (now_ms / kGameLabelAlternateMs) % 2 == 1;
+  const std::string clock = label ? model.game_label : format_clock(match_clock_ms(model, now_ms));
   draw_text(canvas, clock, (kWidth - text_width(clock, TextStyle::Tiny)) / 2, kBottomY,
             colors::kClock, TextStyle::Tiny);
 
@@ -243,6 +245,12 @@ void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& ban
     // Running line: centred if it fits, otherwise scrolls in from the right.
     draw_marquee(canvas, upper(banner.text), kBannerY, colors::kMessage, TextStyle::Banner,
                  now_ms - banner.start_ms);
+    return;
+  }
+  if (banner.kind == BannerKind::LastPoint) {  // two static 5x14 lines
+    for (const auto& [line, y] : {std::pair<const char*, int>{"LAST", 1}, std::pair<const char*, int>{"POINT", 17}})
+      draw_text(canvas, line, (kWidth - text_width(line, TextStyle::Banner)) / 2, y, colors::kNeutral,
+                TextStyle::Banner);
     return;
   }
   const std::string text = banner_text(banner.kind);

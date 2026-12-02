@@ -187,6 +187,8 @@ AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(
     p_.store->set("board_code", std::to_string(code));
   }
   board_code_ = static_cast<uint16_t>(code);
+  if (p_.store->get("tournament", &text) && !text.empty() && !tour_.from_json(text, &why)) tour_.clear();
+  tour_released_ = p_.store->get("tournament_board", &text) && text == "true";
   if (p_.store->get("watches", &text) && json::parse_json(text, &v, &why) && v.is(JsonValue::Type::Array)) {
     for (const JsonValue& w : v.items) {
       const JsonValue* id = w.get("id");
@@ -305,6 +307,10 @@ void AdminCore::save(const char* key) {
     p_.store->set("llm", std::move(w).str());
   } else if (k == "wifi") {
     p_.store->set("wifi", networks_json());
+  } else if (k == "tournament") {
+    p_.store->set("tournament", tour_.to_json());
+    p_.store->set("tournament_board", tour_released_ ? "true" : "false");
+    ++tour_revision_;
   } else if (k == "history") {
     std::string s = "[";
     for (std::size_t i = 0; i < history_.size(); ++i) s += (i ? "," : "") + history_[i];
@@ -318,6 +324,7 @@ void AdminCore::on_tool_result(const std::string& result_json) {
   JsonValue r;
   std::string why;
   if (!json::parse_json(result_json, &r, &why)) return;
+  sync_tournament(r);
   const JsonValue* ok = r.get("ok");
   const JsonValue* tool = r.get("tool");
   // Settings changed by voice are the same settings as on the admin page.
@@ -621,6 +628,14 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
   }
 
   // ---- protected configuration
+  // The tournament: "next game" is open like the score controls; starting,
+  // reordering, corrections and ending need the PIN.
+  if (head == "tournament") {
+    const bool open = (m == "GET" && parts.size() == 1) || (m == "POST" && parts.size() == 2 && parts[1] == "next");
+    if (!open && !authorized(req)) return error(401, "PIN required");
+    return tournament_api(req, parts, data);
+  }
+
   if (head == "settings" || head == "llm" || head == "wifi" || head == "watch" || head == "watches") {
     if (!authorized(req)) return error(401, "PIN required");
   }
@@ -825,6 +840,214 @@ bool AdminCore::token_ok(const HttpRequest& req, const std::string& query) const
   return diff == 0;
 }
 
+// ---- Tournament (docs/tournament.md) -----------------------------------------------------------
+
+namespace {
+const tournament::Game* find_game(const tournament::Tournament& t, int number) {
+  for (const tournament::Game& g : t.games())
+    if (g.number == number) return &g;
+  return nullptr;
+}
+
+std::string tournament_response(const tournament::Tournament& t) {
+  return R"({"ok":true,"tournament":)" + t.to_json() + "}";
+}
+
+std::string player(int n) { return "player " + std::to_string(n); }
+
+/// "Player 5 with player 2 on the left, player 1 with player 3 on the right.
+/// Player 5 serves. Player 4 sits out."
+std::string pairing_sentence(const tournament::Pairing& p) {
+  std::string s = "P" + player(p.left[0]).substr(1) + " with " + player(p.left[1]) + " on the left, " +
+                  player(p.right[0]) + " with " + player(p.right[1]) + " on the right. Player " +
+                  std::to_string(p.server) + " serves.";
+  if (p.sits) s += " Player " + std::to_string(p.sits) + " sits out.";
+  return s;
+}
+
+std::string wins(int n) { return std::to_string(n) + (n == 1 ? " win" : " wins"); }
+
+/// "Player 3 leads with 2 wins." / "Players 3 and 4 lead with 1 win." / "".
+std::string leader_sentence(const tournament::Tournament& t) {
+  const auto st = t.standings();
+  if (st.empty() || st[0].played == 0) return "";
+  std::vector<int> top;
+  for (const tournament::Standing& s : st)
+    if (s.place == 1) top.push_back(s.player);
+  std::string who;
+  for (std::size_t i = 0; i < top.size(); ++i)
+    who += (i == 0 ? "" : i + 1 == top.size() ? " and " : ", ") + std::to_string(top[i]);
+  return (top.size() == 1 ? "Player " + who + " leads" : "Players " + who + " lead") + " with " + wins(st[0].wins) +
+         ".";
+}
+
+std::string signed_diff(int d) { return (d > 0 ? "+" : "") + std::to_string(d); }
+}  // namespace
+
+std::string AdminCore::tournament_tool(const std::string& name) {
+  using tournament::Phase;
+  auto fail = [&name](const std::string& why) {
+    JsonWriter w;
+    w.begin_object().kv("ok", false).kv("tool", name).kv("error", why).end_object();
+    return std::move(w).str();
+  };
+  std::string text;
+  if (name == "next_game") {
+    std::string why;
+    if (tour_.phase() == Phase::None) return fail("no tournament (start one on the admin page)");
+    if (!next_game(&why)) return fail(why);
+    const tournament::Pairing p = tour_.pairing();
+    text = "Game " + std::to_string(p.game) + ". " + pairing_sentence(p);
+  } else if (name == "tournament_status") {
+    const tournament::Pairing p = tour_.pairing();
+    const std::string of = std::to_string(p.game) + " of " + std::to_string(tour_.games().size());
+    switch (tour_.phase()) {
+      case Phase::None: return fail("no tournament (start one on the admin page)");
+      case Phase::Waiting: text = "Next: game " + of + ". " + pairing_sentence(p); break;
+      case Phase::Playing:
+        text = "Game " + of + " is on.";
+        if (p.sits) text += " Player " + std::to_string(p.sits) + " sits out.";
+        break;
+      case Phase::Finished: text = "Tournament over."; break;
+    }
+    if (tour_.phase() == Phase::Finished) {
+      for (const tournament::Standing& s : tour_.standings())
+        text += " Place " + std::to_string(s.place) + ": " + player(s.player) + ", " + wins(s.wins) + ", " +
+                signed_diff(s.diff) + ".";
+    } else if (const std::string lead = leader_sentence(tour_); !lead.empty()) {
+      text += " " + lead;
+    }
+  } else {
+    return fail("unknown tool");
+  }
+  JsonWriter w;
+  w.begin_object().kv("ok", true).kv("tool", name).kv("announcement", text);
+  w.key("tournament").raw_json(tour_.to_json());
+  w.end_object();
+  return std::move(w).str();
+}
+
+void AdminCore::sync_tournament(const JsonValue& result) {
+  if (tour_.phase() == tournament::Phase::None) return;
+  const JsonValue* tool = result.get("tool");
+  const std::string name = tool && tool->is(JsonValue::Type::String) ? tool->text : "";
+  // An ordinary match on the board (not "next game"), or a reset between
+  // games: the tournament steps aside and records nothing from it.
+  if (!starting_game_ && (name == "start_match" ||
+                          (name == "reset_match" && tour_.phase() != tournament::Phase::Playing))) {
+    const bool changed = tour_.detach();
+    if (changed || !tour_released_) {
+      tour_released_ = true;
+      save("tournament");
+    }
+    return;
+  }
+  if (tour_released_) return;
+  const JsonValue* st = result.get("status");
+  if (!st) return;
+  const JsonValue* phase = st->get("phase");
+  const JsonValue* score = st->get("score");
+  if (!phase || !score) return;
+  long a = 0, b = 0;
+  if (const JsonValue* x = score->get("A")) json_int(*x, &a);
+  if (const JsonValue* x = score->get("B")) json_int(*x, &b);
+  if (tour_.update(phase->text == "match_over", static_cast<int>(a), static_cast<int>(b))) save("tournament");
+}
+
+bool AdminCore::next_game(std::string* error) {
+  if (tour_.phase() != tournament::Phase::Waiting) {
+    if (error) *error = tour_.phase() == tournament::Phase::Playing ? "a game is in progress" : "no game waiting";
+    return false;
+  }
+  JsonValue r;
+  std::string why;
+  starting_game_ = true;
+  const std::string result = p_.match->tool("start_match", tour_.start_match_args());
+  starting_game_ = false;
+  if (!json::parse_json(result, &r, &why) || !r.get("ok") || !r.get("ok")->boolean) {
+    if (error) *error = "the scoreboard did not start the game";
+    return false;
+  }
+  tour_.begin_game();
+  tour_released_ = false;
+  save("tournament");
+  return true;
+}
+
+HttpResponse AdminCore::tournament_api(const HttpRequest& req, const std::vector<std::string>& parts,
+                                       const JsonValue& data) {
+  const std::string& m = req.method;
+  std::string why;
+  if (parts.size() == 1 && m == "GET") return json_response(200, tournament_response(tour_));
+  if (parts.size() == 1 && m == "POST") {  // start
+    tournament::Settings s;
+    const JsonValue* f = data.get("format");
+    if (f && (!f->is(JsonValue::Type::String) || (f->text != "tunis" && f->text != "rounds")))
+      return error(400, "\"format\" must be tunis or rounds");
+    s.format = f && f->text == "rounds" ? tournament::Format::Rounds4 : tournament::Format::Tunis5;
+    const JsonValue* names = data.get("names");
+    if (!names || !names->is(JsonValue::Type::Array)) return error(400, "\"names\" must be a list of player names");
+    for (const JsonValue& n : names->items) {
+      if (!n.is(JsonValue::Type::String)) return error(400, "\"names\" must be strings");
+      s.names.push_back(trim(n.text));
+    }
+    struct IntField {
+      const char* key;
+      int* out;
+    };
+    const IntField int_fields[] = {{"win_points", &s.win_points}, {"switch_at", &s.switch_at}, {"rounds", &s.rounds}};
+    for (const IntField& field : int_fields) {
+      if (const JsonValue* v = data.get(field.key)) {
+        long n = 0;
+        if (!json_int(*v, &n)) return error(400, std::string("\"") + field.key + "\" must be an integer");
+        *field.out = static_cast<int>(n);
+      }
+    }
+    if (!tour_.start(s, &why)) return error(400, why);
+    tour_released_ = false;
+    save("tournament");
+    return json_response(200, tournament_response(tour_));
+  }
+  if (parts.size() == 1 && m == "DELETE") {  // end (standings over the games played)
+    tour_.end();
+    tour_released_ = false;
+    save("tournament");
+    return json_response(200, tournament_response(tour_));
+  }
+  if (parts.size() == 2 && parts[1] == "next" && m == "POST") {
+    if (!next_game(&why)) return error(409, why);
+    return json_response(200, tournament_response(tour_));
+  }
+  if (parts.size() == 2 && parts[1] == "order" && m == "POST") {  // play a given game next
+    long n = 0;
+    const JsonValue* g = data.get("game");
+    if (!g || !json_int(*g, &n)) return error(400, "\"game\" must be a game number");
+    if (!tour_.play_next(static_cast<int>(n), &why)) return error(409, why);
+    tour_released_ = false;
+    save("tournament");
+    return json_response(200, tournament_response(tour_));
+  }
+  if (parts.size() == 3 && parts[1] == "games" && m == "PUT") {  // correct a result
+    char* end = nullptr;
+    const long n = std::strtol(parts[2].c_str(), &end, 10);
+    if (!end || *end) return error(404, "no such game");
+    const JsonValue* unplayed = data.get("unplayed");
+    const bool reset = unplayed && unplayed->is(JsonValue::Type::Bool) && unplayed->boolean;
+    long s0 = 0, s1 = 0;
+    if (!reset) {
+      const JsonValue* sc = data.get("score");
+      if (!sc || !sc->is(JsonValue::Type::Array) || sc->items.size() != 2 || !json_int(sc->items[0], &s0) ||
+          !json_int(sc->items[1], &s1))
+        return error(400, "\"score\" must be [points of the first pair, points of the second pair]");
+    }
+    if (!tour_.correct(static_cast<int>(n), static_cast<int>(s0), static_cast<int>(s1), reset, &why))
+      return error(why == "no such game" ? 404 : 409, why);
+    save("tournament");
+    return json_response(200, tournament_response(tour_));
+  }
+  return error(404, "not found");
+}
+
 // ---- Bluetooth watch link (docs/watch_ble.md) ------------------------------------------------
 
 void AdminCore::llm_config(std::string* provider, std::string* model, std::string* api_key) {
@@ -991,7 +1214,7 @@ AdminCore::BleFrame AdminCore::ble_info(int conn) {
   }
   const auto it = ble_conns_.find(conn);
   const bool paired = it != ble_conns_.end() && it->second.paired;
-  return ble::encode_info(board_code_, pairing_seconds_left() > 0, paired, na, nb);
+  return ble::encode_info(board_code_, pairing_seconds_left() > 0, paired, na, nb, ble::tournament_info(watch_state()));
 }
 
 std::string AdminCore::watches_json() {
@@ -1106,6 +1329,29 @@ std::string AdminCore::watch_state() {
   if (const JsonValue* v = cfg ? cfg->get("side_switch_interval") : nullptr) w.value(int_at(v, -1)); else w.null();
   w.key("pp");
   if (const JsonValue* v = cfg ? cfg->get("players_per_team") : nullptr) w.value(int_at(v, 0)); else w.null();
+  // Tournament (docs/tournament.md): game "7/15", waiting for "next game",
+  // players of team A and team B ("13|25") in the game on the board (or the
+  // next one before it starts). Null outside a tournament.
+  w.key("tg");
+  const bool on = tournament_on_board() && tour_.phase() != tournament::Phase::Finished;
+  if (on) {
+    const tournament::Pairing p = tour_.pairing();
+    w.value(std::to_string(p.game) + "/" + std::to_string(tour_.games().size()));
+    w.kv("tq", tour_.phase() == tournament::Phase::Waiting);
+    std::array<int, 2> a = p.left, b = p.right;
+    const int shown = tour_.phase() == tournament::Phase::Waiting ? tour_.last_finished() : 0;
+    if (const tournament::Game* g = shown ? find_game(tour_, shown) : nullptr) {  // its result is on the board
+      const auto l = static_cast<std::size_t>(g->left_pair);
+      a = g->pairs[l];
+      b = g->pairs[1 - l];
+      if (a[1] == g->first_server) std::swap(a[0], a[1]);
+    }
+    w.kv("tp", std::to_string(a[0]) + std::to_string(a[1]) + "|" + std::to_string(b[0]) + std::to_string(b[1]));
+  } else {
+    w.null();
+    w.key("tq").null();
+    w.key("tp").null();
+  }
   w.end_object();
   return std::move(w).str();
 }
@@ -1132,7 +1378,7 @@ HttpResponse AdminCore::watch_body(const std::string& body) {
   }
   const JsonValue* d = data.get("do");
   if (!d || !d->is(JsonValue::Type::String))
-    return error(400, "\"do\" missing (point, undo, timeout, end_timeout, timer, stop_timer, new_match, settings, sync)");
+    return error(400, "\"do\" missing (point, undo, timeout, end_timeout, timer, stop_timer, new_match, settings, next_game, sync)");
   action = d->text;
   if (const JsonValue* t = data.get("team")) {
     if (!t->is(JsonValue::Type::String) || (t->text != "A" && t->text != "B"))
@@ -1183,8 +1429,10 @@ HttpResponse AdminCore::watch_body(const std::string& body) {
     a.end_object();
     args = std::move(a).str();
     if (args == "{}") return error(400, "\"settings\" needs at least one setting");
+  } else if (action == "next_game") {
+    tool = "next_game";  // tournament: the waiting game starts
   } else if (action != "sync") {
-    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, timer, stop_timer, new_match, settings, sync)");
+    return error(400, "unknown \"do\" \"" + action + "\" (point, undo, timeout, end_timeout, timer, stop_timer, new_match, settings, next_game, sync)");
   }
 
   // A retried request (same or older seq from this watch) is not applied again.
@@ -1195,7 +1443,7 @@ HttpResponse AdminCore::watch_body(const std::string& body) {
     auto it = std::find_if(watch_seqs_.begin(), watch_seqs_.end(), [&id](const WatchSeq& s) { return s.id == id; });
     dup = it != watch_seqs_.end() && static_cast<uint64_t>(seq) <= it->seq;
     if (!dup) {
-      const std::string result = p_.match->tool(tool, args);
+      const std::string result = is_tournament_tool(tool) ? tournament_tool(tool) : p_.match->tool(tool, args);
       JsonValue r;
       std::string perr;
       if (json::parse_json(result, &r, &perr)) {

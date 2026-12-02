@@ -59,6 +59,9 @@ struct DisplayModel {
   bool clock_stopped = false;
   uint64_t clock_stop_ms = 0;
   DeviceStatus device{};
+  /// Tournament game "7/15" (docs/tournament.md); the bottom centre
+  /// alternates it with the match clock. Empty outside a tournament game.
+  std::string game_label;
 
   const TeamView& team(Team t) const { return teams[slot(t)]; }
   Team right_team() const { return other(left_team); }

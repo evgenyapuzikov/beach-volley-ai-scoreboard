@@ -35,7 +35,7 @@ so the board, the simulator and the cloud demo all speak it.
 | `v` | required | protocol version, `1` |
 | `id` | optional | the watch, 1–32 characters (default `"watch"`); each watch has its own `seq` counter |
 | `seq` | required except `sync` | positive integer, +1 per new action. A request whose `seq` is not higher than the last one the board applied for this `id` is **not applied again** (`"dup": true`): retries after a lost reply are safe |
-| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `timer` (break timer, needs `seconds` 10..600), `stop_timer`, `new_match` (0-0 with the same teams and settings; the watch asks first), `settings` (see below), `sync` (state only) |
+| `do` | required | `point` (needs `team`), `undo`, `timeout` (optional `team`: counted, 1 per team per set), `end_timeout`, `timer` (break timer, needs `seconds` 10..600), `stop_timer`, `new_match` (0-0 with the same teams and settings; the watch asks first), `settings` (see below), `next_game` (tournament: starts the game waiting on the board, [tournament.md](tournament.md)), `sync` (state only) |
 | `team` | | `"A"` or `"B"`: the board's team ids. The watch maps "us / them" to these itself (setting "my team") |
 
 The board remembers the last `seq` of up to 8 watches, in memory (a board
@@ -74,6 +74,7 @@ Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
 | `el` | match time in seconds, as the board's clock shows it (stops at the match end), or `null` |
 | `win` | match winner `"A"` / `"B"`, or `null` |
 | `bo`, `si`, `pp` | match settings: best of (1/3/5), side switch interval (`-1` standard 7/5, `0` never, `N`), players per team (`0` = no numbers) |
+| `tg`, `tq`, `tp` | tournament ([tournament.md](tournament.md)), all `null` outside one: game number / total (`"7/15"`; while waiting, the next game); `true` while the board waits for `next_game`; player numbers of team A and team B in the game on the board (`"13\|25"`, server's pair first; while a result is shown, that game's players) |
 
 Short keys keep replies small for watch memory (an Instinct 2 watch app has
 96 KB).
@@ -111,6 +112,8 @@ start, [deploy.md](deploy.md)).
 - One request in flight at a time; queue presses while waiting. On no reply,
   retry the same `seq`; the board will not apply it twice.
 - Show `s` as received; after a failed action show `error` briefly.
+- Tournament: START sends `next_game` while `tq` is true. With the setting
+  "Tournament player #", "us" is the team holding that number in `tp`.
 - With no board URL set, the Garmin app scores standalone (same state
   format, `watch/garmin/source/LocalBoard.mc`); it does not mix the two: with a
   URL, only the board's state counts.

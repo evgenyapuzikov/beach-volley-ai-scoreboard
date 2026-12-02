@@ -155,3 +155,57 @@ TEST(Sides, ReportedInStatusAndStateJson) {
   EXPECT_TRUE(contains(s, R"("left_team":"B")"));
   EXPECT_TRUE(contains(e.to_json(), R"("left_team":"B")"));
 }
+
+// ---- One switch at a team score (tournament games) ------------------------------
+
+TEST(SideSwitchAt, OnceWhenATeamFirstReachesTheScore) {
+  MatchConfig c = make_config({"Anna", "Alex"}, {"Boris", "Bea"}, 11, 1);
+  c.win_by_two = false;
+  c.side_switch_at = 6;
+  auto e = make_engine(c);
+  EXPECT_EQ(e.side_switch_interval(0), 0);
+  EXPECT_EQ(e.points_until_side_switch(), 6);
+  const Team left = e.left_team();
+  add_points(e, Team::A, 5);
+  add_points(e, Team::B, 5);
+  EXPECT_FALSE(e.milestones().side_switch_due);
+  EXPECT_EQ(e.points_until_side_switch(), 1);
+  e.add_point(Team::B);  // 5-6: B is the first to 6
+  EXPECT_TRUE(e.milestones().side_switch_due);
+  EXPECT_NE(e.left_team(), left);  // auto swap
+  EXPECT_EQ(e.points_until_side_switch(), -1);
+  e.add_point(Team::A);  // 6-6: A reaches 6 too, no second switch
+  EXPECT_FALSE(e.milestones().side_switch_due);
+  add_points(e, Team::A, 4);  // 10-6
+  EXPECT_FALSE(e.milestones().side_switch_due);
+  // Undo back over the switch point swaps the board back.
+  for (int i = 0; i < 5; ++i) ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  EXPECT_TRUE(e.milestones().side_switch_due);
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  EXPECT_EQ(e.left_team(), left);
+  EXPECT_FALSE(e.milestones().side_switch_due);
+}
+
+TEST(SideSwitchAt, NoWinByTwoFirstToElevenWins) {
+  MatchConfig c = make_config({"Anna", "Alex"}, {"Boris", "Bea"}, 11, 1);
+  c.win_by_two = false;
+  c.side_switch_at = 6;
+  auto e = make_engine(c);
+  add_points(e, Team::A, 10);
+  add_points(e, Team::B, 10);
+  EXPECT_TRUE(e.milestones().match_point[0]);  // 10:10, the next point wins
+  EXPECT_TRUE(e.milestones().match_point[1]);
+  e.add_point(Team::B);
+  EXPECT_EQ(e.phase(), Phase::MatchOver);
+  EXPECT_EQ(e.match_winner(), Team::B);
+}
+
+TEST(SideSwitchAt, ValidatedAndInTheConfigJson) {
+  MatchConfig c = make_config();
+  c.side_switch_at = 256;
+  MatchEngine e;
+  EXPECT_EQ(e.start_match(c, 0), Status::InvalidConfig);
+  c.side_switch_at = 8;
+  ASSERT_EQ(e.start_match(c, 0), Status::Ok);
+  EXPECT_NE(e.to_json().find(R"("side_switch_at":8)"), std::string::npos);
+}

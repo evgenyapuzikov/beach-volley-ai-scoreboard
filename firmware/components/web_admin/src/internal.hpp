@@ -71,17 +71,26 @@ class AdminService {
   using PairingListener = std::function<void(const std::string& board, uint32_t seconds_left)>;
 
   AdminService(const admin::Ports& ports, admin::AdminOptions options) : core_(ports, std::move(options)) {}
+  using TournamentListener = std::function<void(const tournament::Tournament& t, bool on_board)>;
   void set_pairing_listener(PairingListener listener) { pairing_listener_ = std::move(listener); }
+  void set_tournament_listener(TournamentListener listener) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    tournament_listener_ = std::move(listener);
+    tournament_reported_ = false;
+    report_tournament();
+  }
   admin::HttpResponse handle(const admin::HttpRequest& req) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     admin::HttpResponse r = core_.handle(req);
     report_pairing();
+    report_tournament();
     return r;
   }
   void on_tool_result(const std::string& json) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     core_.on_tool_result(json);
     report_pairing();
+    report_tournament();
   }
   std::vector<admin::SavedNetwork> saved_networks() {
     std::lock_guard<std::recursive_mutex> lock(mu_);
@@ -104,11 +113,24 @@ class AdminService {
     }
   }
 
+  /// Gives the panel a copy of the tournament when it changed (same lock
+  /// order as report_pairing).
+  void report_tournament() {
+    if (!tournament_listener_) return;
+    if (tournament_reported_ && core_.tournament_revision() == tournament_revision_) return;
+    tournament_revision_ = core_.tournament_revision();
+    tournament_reported_ = true;
+    tournament_listener_(core_.tournament(), core_.tournament_on_board());
+  }
+
   // Recursive: a tool run by the API re-enters through on_tool_result.
   std::recursive_mutex mu_;
   admin::AdminCore core_;
   PairingListener pairing_listener_;
   bool pairing_reported_ = false;
+  TournamentListener tournament_listener_;
+  bool tournament_reported_ = false;
+  uint32_t tournament_revision_ = 0;
 };
 
 // ---- network link ----

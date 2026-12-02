@@ -4,6 +4,7 @@
 // with the real engine, by simulator/tests/test_admin_api.py.
 #include <gtest/gtest.h>
 
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -656,3 +657,152 @@ TEST_F(AdminCoreTest, BleWatchesApiPairForgetAndLimit) {
   EXPECT_EQ(req("GET", "/api/v1/watches", "", false).status, 401);
 }
 
+
+// ---- Tournament (docs/tournament.md) -------------------------------------------------------------
+
+namespace {
+std::string engine_result(const char* phase, int a, int b) {
+  return std::string(R"({"ok":true,"tool":"add_point","status":{"phase":")") + phase + R"(","score":{"A":)" +
+         std::to_string(a) + R"(,"B":)" + std::to_string(b) + "}}}";
+}
+const char* kFive = R"({"names":["Irik","Misha","Kirill","Zhenya","Volodya"]})";
+}  // namespace
+
+TEST_F(AdminCoreTest, TournamentStartNeedsPinAndValidNames) {
+  set_pin("4321");
+  cookie.clear();
+  EXPECT_EQ(req("POST", "/api/v1/tournament", kFive).status, 401);
+  EXPECT_EQ(req("GET", "/api/v1/tournament").status, 200);  // open, like the score
+  EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"4321"})").status, 200);
+  EXPECT_EQ(req("POST", "/api/v1/tournament", R"({"names":["A","B"]})").status, 400);
+  EXPECT_EQ(err(req("POST", "/api/v1/tournament", R"({"format":"swiss","names":[]})")),
+            "\"format\" must be tunis or rounds");
+  EXPECT_EQ(req("POST", "/api/v1/tournament", R"({"names":["A","B","C","D","E"],"switch_at":"x"})").status, 400);
+  const JsonValue v = parse(req("POST", "/api/v1/tournament", kFive));
+  const JsonValue* t = v.get("tournament");
+  ASSERT_NE(t, nullptr);
+  EXPECT_EQ(t->get("phase")->text, "waiting");
+  EXPECT_EQ(t->get("games")->items.size(), 15u);
+}
+
+TEST_F(AdminCoreTest, TournamentNextGameRecordsTheResult) {
+  EXPECT_EQ(req("POST", "/api/v1/tournament/next").status, 409);  // no tournament
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  match.calls.clear();
+  ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);
+  ASSERT_EQ(match.calls.size(), 1u);
+  EXPECT_NE(match.calls[0].find(R"(start_match {"win_points":11)"), std::string::npos) << match.calls[0];
+  EXPECT_EQ(core.tournament().phase(), beachref::tournament::Phase::Playing);
+  EXPECT_EQ(req("POST", "/api/v1/tournament/next").status, 409);  // in progress
+
+  core.on_tool_result(engine_result("in_progress", 5, 3));
+  EXPECT_FALSE(core.tournament().games()[0].played);
+  core.on_tool_result(engine_result("match_over", 11, 7));
+  EXPECT_TRUE(core.tournament().games()[0].played);
+  EXPECT_EQ(core.tournament().games()[0].score, (std::array<int, 2>{11, 7}));
+  EXPECT_EQ(core.tournament().current_game(), 2);
+
+  AdminCore reloaded(ports);  // persisted
+  EXPECT_EQ(reloaded.tournament().current_game(), 2);
+  EXPECT_TRUE(reloaded.tournament().games()[0].played);
+}
+
+TEST_F(AdminCoreTest, TournamentFailedStartMatchKeepsWaiting) {
+  ASSERT_EQ(req("POST", "/api/v1/tournament", R"({"names":["bad","Misha","Kirill","Zhenya","Volodya"]})").status, 200);
+  EXPECT_EQ(err(req("POST", "/api/v1/tournament/next")), "the scoreboard did not start the game");
+  EXPECT_EQ(core.tournament().phase(), beachref::tournament::Phase::Waiting);
+}
+
+TEST_F(AdminCoreTest, TournamentOrderCorrectionsAndEnd) {
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  EXPECT_EQ(req("POST", "/api/v1/tournament/order", R"({"game":99})").status, 409);
+  EXPECT_EQ(req("POST", "/api/v1/tournament/order", R"({"game":"x"})").status, 400);
+  ASSERT_EQ(req("POST", "/api/v1/tournament/order", R"({"game":6})").status, 200);
+  EXPECT_EQ(core.tournament().current_game(), 6);
+
+  EXPECT_EQ(req("PUT", "/api/v1/tournament/games/1", R"({"score":[11,4]})").status, 200);
+  EXPECT_EQ(core.tournament().games()[0].score, (std::array<int, 2>{11, 4}));
+  EXPECT_EQ(req("PUT", "/api/v1/tournament/games/1", R"({"score":[5,5]})").status, 409);
+  EXPECT_EQ(req("PUT", "/api/v1/tournament/games/1", R"({"score":11})").status, 400);
+  EXPECT_EQ(req("PUT", "/api/v1/tournament/games/x", R"({"score":[11,4]})").status, 404);
+  EXPECT_EQ(req("PUT", "/api/v1/tournament/games/42", R"({"score":[11,4]})").status, 404);
+  EXPECT_EQ(req("PUT", "/api/v1/tournament/games/1", R"({"unplayed":true})").status, 200);
+  EXPECT_FALSE(core.tournament().games()[0].played);
+
+  const JsonValue v = parse(req("DELETE", "/api/v1/tournament"));
+  EXPECT_EQ(v.get("tournament")->get("phase")->text, "finished");
+}
+
+TEST_F(AdminCoreTest, TournamentStepsAsideForAnOrdinaryMatch) {
+  EXPECT_FALSE(core.tournament_on_board());
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  EXPECT_TRUE(core.tournament_on_board());
+  ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);
+  const uint32_t rev = core.tournament_revision();
+  // Someone starts an ordinary match mid-game (voice "new match", the page).
+  core.on_tool_result(R"({"ok":true,"tool":"start_match","status":{"phase":"in_progress","score":{"A":0,"B":0}}})");
+  EXPECT_FALSE(core.tournament_on_board());
+  EXPECT_GT(core.tournament_revision(), rev);
+  EXPECT_EQ(core.tournament().phase(), beachref::tournament::Phase::Waiting);
+  core.on_tool_result(engine_result("match_over", 11, 0));  // not a tournament game
+  EXPECT_FALSE(core.tournament().games()[0].played);
+  EXPECT_FALSE(AdminCore(ports).tournament_on_board());  // persisted
+
+  ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);  // back to the tournament
+  EXPECT_TRUE(core.tournament_on_board());
+  core.on_tool_result(R"({"ok":true,"tool":"reset_match","status":{"phase":"in_progress","score":{"A":0,"B":0}}})");
+  EXPECT_TRUE(core.tournament_on_board());  // a reset during a game restarts that game
+  core.on_tool_result(engine_result("match_over", 11, 9));
+  EXPECT_TRUE(core.tournament().games()[0].played);
+}
+
+TEST_F(AdminCoreTest, TournamentToolsSpeakWithPlayerNumbers) {
+  JsonValue v;
+  std::string why;
+  ASSERT_TRUE(beachref::json::parse_json(core.tournament_tool("next_game"), &v, &why));
+  EXPECT_FALSE(v.get("ok")->boolean);  // no tournament
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  ASSERT_TRUE(beachref::json::parse_json(core.tournament_tool("tournament_status"), &v, &why));
+  EXPECT_EQ(v.get("announcement")->text,
+            "Next: game 1 of 15. Player 1 with player 2 on the left, player 3 with player 4 on the right. "
+            "Player 1 serves. Player 5 sits out.");
+  ASSERT_TRUE(beachref::json::parse_json(core.tournament_tool("next_game"), &v, &why));
+  ASSERT_TRUE(v.get("ok")->boolean) << why;
+  EXPECT_EQ(v.get("announcement")->text,
+            "Game 1. Player 1 with player 2 on the left, player 3 with player 4 on the right. Player 1 serves. "
+            "Player 5 sits out.");
+  EXPECT_EQ(v.get("tournament")->get("phase")->text, "playing");
+  ASSERT_TRUE(beachref::json::parse_json(core.tournament_tool("next_game"), &v, &why));
+  EXPECT_EQ(v.get("error")->text, "a game is in progress");
+  core.on_tool_result(engine_result("match_over", 7, 11));
+  ASSERT_TRUE(beachref::json::parse_json(core.tournament_tool("tournament_status"), &v, &why));
+  EXPECT_EQ(v.get("announcement")->text,
+            "Next: game 2 of 15. Player 5 with player 2 on the left, player 1 with player 3 on the right. "
+            "Player 5 serves. Player 4 sits out. Players 3 and 4 lead with 1 win.");
+  EXPECT_EQ(req("DELETE", "/api/v1/tournament").status, 200);
+  ASSERT_TRUE(beachref::json::parse_json(core.tournament_tool("tournament_status"), &v, &why));
+  EXPECT_EQ(v.get("announcement")->text.substr(0, 67),
+            "Tournament over. Place 1: player 3, 1 win, +4. Place 1: player 4, 1");
+}
+
+TEST_F(AdminCoreTest, WatchNextGameAndTournamentFields) {
+  auto watch = [this](const std::string& body) { return parse(req("POST", "/watch", body)); };
+  JsonValue r = watch(R"({"v":1,"id":"w1","do":"sync"})");
+  EXPECT_TRUE(r.get("s")->get("tg")->is(JsonValue::Type::Null));  // no tournament
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  r = watch(R"({"v":1,"id":"w1","do":"sync"})");
+  EXPECT_EQ(r.get("s")->get("tg")->text, "1/15");
+  EXPECT_TRUE(r.get("s")->get("tq")->boolean);
+  EXPECT_EQ(r.get("s")->get("tp")->text, "12|34");
+  r = watch(R"({"v":1,"id":"w1","seq":1,"do":"next_game"})");  // the watch's START
+  EXPECT_TRUE(r.get("ok")->boolean);
+  EXPECT_FALSE(r.get("s")->get("tq")->boolean);
+  r = watch(R"({"v":1,"id":"w1","seq":2,"do":"next_game"})");
+  EXPECT_FALSE(r.get("ok")->boolean);
+  EXPECT_EQ(r.get("error")->text, "a game is in progress");
+  core.on_tool_result(engine_result("match_over", 4, 11));  // game 1: 1+2 lost to 3+4
+  r = watch(R"({"v":1,"id":"w1","do":"sync"})");
+  EXPECT_EQ(r.get("s")->get("tg")->text, "2/15");  // waiting for game 2 ...
+  EXPECT_TRUE(r.get("s")->get("tq")->boolean);
+  EXPECT_EQ(r.get("s")->get("tp")->text, "12|34");  // ... while game 1's result is on the board
+}

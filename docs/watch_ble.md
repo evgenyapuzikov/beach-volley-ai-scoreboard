@@ -90,6 +90,7 @@ intents needs a paired watch.
 | `0x16` | stop timer | — | `stop_timer` |
 | `0x17` | new match | — | `new_match` |
 | `0x18` | settings | 4 win points (`0` keep), 5 best of (`0` keep), 6 side switch (`0xFE` keep, `0xFF` standard, `0` never, N), 7 players (`0xFF` keep, `0` no numbers, N); team = first server (`0` keep) | `settings` |
+| `0x19` | next game | — (tournament) | `next_game` |
 
 HELLO and PAIR carry `seq` 0. Every connection starts with HELLO (or PAIR);
 until then, and for an unknown watch id, other ops get `not_paired`.
@@ -135,8 +136,20 @@ team names, which rarely change and are in Info.
 |---|---|
 | 0 | protocol version (`1`) |
 | 1–2 | board code (0..9999) |
-| 3 | flags: bit 0 pairing open, bit 1 this connection's watch is paired |
+| 3 | flags: bit 0 pairing open, bit 1 this connection's watch is paired, bit 2 tournament on the board, bit 3 tournament game waiting for `next game` (`tq`) |
 | 4–19 | team names, ASCII: `na`, a zero byte, `nb` (each cut to 7 characters) |
+
+During a tournament (flag bit 2, [tournament.md](tournament.md)) bytes 4–7
+hold its fields and the names move to 8–19, cut to 5 characters each:
+
+| Byte | |
+|---|---|
+| 4, 5 | game number and total (`tg` `"7/15"`) |
+| 6, 7 | `tp`: team A's two player numbers (high, low nibble), then team B's |
+| 8–19 | `na`, a zero byte, `nb` |
+
+The watch reads Info again after a State notification at 0-0, at the match
+end and during a tournament, so names and tournament fields stay current.
 
 ## Pairing
 

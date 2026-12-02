@@ -130,7 +130,9 @@ bool CommandSet::parse(const std::string& text, CommandSet* out, std::string* er
     } else {
       if (!tool || !tool->is(JsonValue::Type::String)) return fail(error, c.id + ": \"tool\" missing");
       const auto& names = ToolDispatcher::tool_names();
-      if (std::find(names.begin(), names.end(), tool->text) == names.end())
+      const auto& owner = ToolDispatcher::owner_tool_names();
+      if (std::find(names.begin(), names.end(), tool->text) == names.end() &&
+          std::find(owner.begin(), owner.end(), tool->text) == owner.end())
         return fail(error, c.id + ": unknown tool \"" + tool->text + "\"");
       c.tool = tool->text;
       if (const JsonValue* args = item.get("args")) {
@@ -142,12 +144,20 @@ bool CommandSet::parse(const std::string& text, CommandSet* out, std::string* er
         }
         c.args_json = object_text(*args);
       }
+      if (c.tool == "tournament_status") c.say = "standings";
       if (const JsonValue* say = item.get("say")) {
-        if (!say->is(JsonValue::Type::String) ||
-            (say->text != "score" && say->text != "server" && say->text != "sets" && say->text != "time" &&
-             say->text != "timer"))
-          return fail(error, c.id + ": \"say\" must be score, server, sets, time or timer");
-        if (c.tool != "query_status") return fail(error, c.id + ": \"say\" is only for query_status");
+        if (c.tool == "tournament_status") {
+          if (!say->is(JsonValue::Type::String) ||
+              (say->text != "standings" && say->text != "sits" && say->text != "game"))
+            return fail(error, c.id + ": \"say\" must be standings, sits or game");
+        } else {
+          if (!say->is(JsonValue::Type::String) ||
+              (say->text != "score" && say->text != "server" && say->text != "sets" && say->text != "time" &&
+               say->text != "timer"))
+            return fail(error, c.id + ": \"say\" must be score, server, sets, time or timer");
+          if (c.tool != "query_status")
+            return fail(error, c.id + ": \"say\" is only for query_status and tournament_status");
+        }
         c.say = say->text;
       }
       if (const JsonValue* conf = item.get("confirm")) {
@@ -287,6 +297,112 @@ std::vector<std::string> SpokenReply::duration(long seconds) {
   return out;
 }
 
+namespace {
+
+void add_player(std::vector<std::string>* out, long n) {
+  out->push_back("player");
+  for (const std::string& id : SpokenReply::number(n)) out->push_back(id);
+}
+
+long int_at(const JsonValue* v, std::size_t i) {
+  if (!v || !v->is(JsonValue::Type::Array) || i >= v->items.size()) return 0;
+  return std::strtol(v->items[i].text.c_str(), nullptr, 10);
+}
+
+long int_of(const JsonValue* obj, const char* key) {
+  const JsonValue* v = obj ? obj->get(key) : nullptr;
+  return v && v->is(JsonValue::Type::Number) ? std::strtol(v->text.c_str(), nullptr, 10) : 0;
+}
+
+}  // namespace
+
+std::vector<std::string> SpokenReply::tournament(const std::string& tool_json, const std::string& say) {
+  JsonValue root;
+  std::string why;
+  if (!json::parse_json(tool_json, &root, &why)) return {"not_possible"};
+  const JsonValue* t = root.get("tournament");
+  const JsonValue* phase = t ? t->get("phase") : nullptr;
+  if (!phase) return {"not_possible"};
+  std::vector<std::string> out;
+  if (phase->text == "finished" && say != "standings") return {"tournament_over"};
+
+  const JsonValue* p = t->get("pairing");
+  const bool has_pairing = p && p->is(JsonValue::Type::Object);
+  auto pairing = [&]() {  // "player five with player two on the left, ..."
+    const JsonValue* l = p->get("left");
+    const JsonValue* r = p->get("right");
+    add_player(&out, int_at(l, 0));
+    out.push_back("with");
+    add_player(&out, int_at(l, 1));
+    out.push_back("on_the_left");
+    add_player(&out, int_at(r, 0));
+    out.push_back("with");
+    add_player(&out, int_at(r, 1));
+    out.push_back("on_the_right");
+    add_player(&out, int_of(p, "server"));
+    out.push_back("serves");
+    if (const long sits = int_of(p, "sits")) {
+      add_player(&out, sits);
+      out.push_back("sits_out");
+    }
+  };
+  auto game = [&]() {
+    out.push_back("game");
+    for (const std::string& id : number(int_of(p, "game"))) out.push_back(id);
+  };
+
+  if (say == "pairing") {
+    if (!has_pairing) return {"not_possible"};
+    game();
+    pairing();
+    return out;
+  }
+  if (say == "game") {
+    if (!has_pairing) return {"not_possible"};
+    game();
+    out.push_back("of");
+    for (const std::string& id : number(int_of(t, "total"))) out.push_back(id);
+    if (phase->text == "waiting") pairing();
+    return out;
+  }
+  if (say == "sits") {
+    if (!has_pairing) return {"not_possible"};
+    if (const long sits = int_of(p, "sits")) {
+      add_player(&out, sits);
+      out.push_back("sits_out");
+    } else {
+      out.push_back("nobody_sits_out");
+    }
+    return out;
+  }
+  // Standings: the leaders, or every place once the tournament is over.
+  const JsonValue* st = t->get("standings");
+  if (!st || !st->is(JsonValue::Type::Array) || st->items.empty() || int_of(t, "played") == 0) return {"no_results"};
+  auto wins = [&out](long w) {
+    for (const std::string& id : number(w)) out.push_back(id);
+    out.push_back(w == 1 ? "win" : "wins");
+  };
+  if (phase->text == "finished") {
+    out.push_back("tournament_over");
+    for (const JsonValue& s : st->items) {
+      const long place = int_of(&s, "place");
+      if (place >= 1 && place <= 5) out.push_back("place_" + std::to_string(place));
+      add_player(&out, int_of(&s, "player"));
+      wins(int_of(&s, "wins"));
+    }
+    return out;
+  }
+  std::size_t leaders = 0;
+  for (const JsonValue& s : st->items) {
+    if (int_of(&s, "place") != 1) break;
+    if (leaders++) out.push_back("and");
+    add_player(&out, int_of(&s, "player"));
+  }
+  out.push_back(leaders == 1 ? "leads_with" : "lead_with");
+  wins(int_of(&st->items[0], "wins"));
+  return out;
+}
+
 std::vector<std::string> SpokenReply::vocabulary(long max_number) {
   std::set<std::string> ids{"all",       "ace",        "set_point",  "match_point", "switch_sides",
                             "timeout",   "set_over",   "match_over", "undo",        "sides_switched",
@@ -299,7 +415,11 @@ std::vector<std::string> SpokenReply::vocabulary(long max_number) {
                             "seconds",   "no_timeouts", "play_on",   "time_up",     "whistle",
                             "address_shown", "quiet_mode", "talk_more", "trash_talk_on",
                             "brightness", "percent_plain", "second", "break_timer", "no_timer",
-                            "timer_stopped", "who_serves_first", "pairing_open"};
+                            "timer_stopped", "who_serves_first", "pairing_open",
+                            // tournament (SpokenReply::tournament)
+                            "game", "of", "with", "and", "on_the_left", "on_the_right", "sits_out",
+                            "nobody_sits_out", "leads_with", "lead_with", "win", "wins", "no_results",
+                            "tournament_over", "place_1", "place_2", "place_3", "place_4", "place_5"};
   for (long n = -max_number; n <= max_number; ++n)
     for (const std::string& id : number(n)) ids.insert(id);
   return {ids.begin(), ids.end()};
@@ -464,6 +584,8 @@ std::vector<std::string> CommandRouter::reply(const LocalCommand& c, const ToolR
                                                                                     : "talk_more";
     return {level};
   }
+  if (c.tool == "next_game") return SpokenReply::tournament(t.json, "pairing");
+  if (c.tool == "tournament_status") return SpokenReply::tournament(t.json, c.say);
   if (c.tool == "query_status") {
     if (c.say == "server") return SpokenReply::server(engine_);
     if (c.say == "sets") return SpokenReply::sets(engine_);

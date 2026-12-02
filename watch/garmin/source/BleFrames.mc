@@ -37,7 +37,8 @@ module BleFrames {
 
     function opFor(what as String) as Number {
         var ops = {"sync" => 0x10, "point" => 0x11, "undo" => 0x12, "timeout" => 0x13, "end_timeout" => 0x14,
-                   "timer" => 0x15, "stop_timer" => 0x16, "new_match" => 0x17, "settings" => 0x18};
+                   "timer" => 0x15, "stop_timer" => 0x16, "new_match" => 0x17, "settings" => 0x18,
+                   "next_game" => 0x19};
         var op = ops[what];
         return op instanceof Number ? op : 0x10;
     }
@@ -85,8 +86,9 @@ module BleFrames {
     }
 
     //! The State frame as {"s" => compact state, "ack", "result", "error", "counter"}.
-    //! Team names come from Info ("na", "nb" passed in).
-    function decodeState(b as ByteArray, na as String, nb as String) as Dictionary? {
+    //! Team names and the tournament fields come from Info ("na", "nb";
+    //! `tour`: "tg", "tq", "tp" or null).
+    function decodeState(b as ByteArray, na as String, nb as String, tour as Dictionary?) as Dictionary? {
         if (b.size() < 20 || b[0] != 0x01) {
             return null;
         }
@@ -105,19 +107,30 @@ module BleFrames {
             "to" => b[5], "p" => f6 & 7, "pp" => (f6 >> 3) & 7, "win" => win == 0 ? null : teamOf(win - 1),
             "sp" => teams(f7 & 3), "mp" => teams((f7 >> 2) & 3), "ta" => (f7 >> 4) & 3, "tb" => (f7 >> 6) & 3,
             "si" => b[8] == 255 ? -1 : b[8], "tl" => tl == 0 ? null : tl, "bt" => bt == 0 ? null : bt,
-            "el" => el == 0xFFFF ? null : el, "na" => na, "nb" => nb
+            "el" => el == 0xFFFF ? null : el, "na" => na, "nb" => nb,
+            "tg" => tour != null ? tour["tg"] : null, "tq" => tour != null ? tour["tq"] : null,
+            "tp" => tour != null ? tour["tp"] : null
         };
         return {"s" => s, "ack" => u16(b, 14), "result" => b[16], "error" => b[17], "counter" => u16(b, 18)};
     }
 
-    //! The Info frame as {"code", "pairing", "paired", "na", "nb"}.
+    //! The Info frame as {"code", "pairing", "paired", "na", "nb", "tour"}
+    //! ("tour": {"tg", "tq", "tp"} during a tournament, else null).
     function decodeInfo(b as ByteArray) as Dictionary? {
         if (b.size() < 20) {
             return null;
         }
+        var tour = null;
+        var from = 4;
+        if ((b[3] & 4) != 0) {
+            tour = {"tg" => b[4].toString() + "/" + b[5].toString(), "tq" => (b[3] & 8) != 0,
+                    "tp" => (b[6] >> 4).toString() + (b[6] & 0x0F).toString() + "|" +
+                            (b[7] >> 4).toString() + (b[7] & 0x0F).toString()};
+            from = 8;
+        }
         var names = ["", ""];
         var which = 0;
-        for (var i = 4; i < 20; i++) {
+        for (var i = from; i < 20; i++) {
             if (b[i] == 0) {
                 which += 1;
                 if (which > 1) {
@@ -128,7 +141,7 @@ module BleFrames {
             }
         }
         return {"code" => u16(b, 1), "pairing" => (b[3] & 1) != 0, "paired" => (b[3] & 2) != 0,
-                "na" => names[0], "nb" => names[1]};
+                "na" => names[0], "nb" => names[1], "tour" => tour};
     }
 
     //! The /watch "error" text for a State frame error code.

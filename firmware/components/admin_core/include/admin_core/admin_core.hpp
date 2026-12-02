@@ -22,6 +22,12 @@
 #include <utility>
 #include <vector>
 
+#include "tournament/tournament.hpp"
+
+namespace beachref::json {
+class JsonValue;
+}
+
 namespace beachref::admin {
 
 // ---- HTTP -----------------------------------------------------------------------
@@ -199,6 +205,29 @@ class AdminCore {
   /// without spaces.
   bool set_watch_token(const std::string& token);
 
+  /// The tournament (docs/tournament.md), for the owner's panel and voice.
+  const tournament::Tournament& tournament() const { return tour_; }
+  /// The tournament's screens cover the scoreboard (pairing, result, final).
+  /// False without a tournament, or once an ordinary match was started (or
+  /// reset) on the board outside it; "next game", a new tournament, a
+  /// reorder or ending it bring them back.
+  bool tournament_on_board() const { return tour_.phase() != tournament::Phase::None && !tour_released_; }
+  /// Grows on every change of the tournament or of tournament_on_board()
+  /// (the device's display task copies the tournament when it changes).
+  uint32_t tournament_revision() const { return tour_revision_; }
+  /// "Next game" (voice, watch, page): starts the waiting game in the engine
+  /// through start_match. False with a reason if there is none waiting.
+  bool next_game(std::string* error);
+  /// The tournament's own tools (prompts/tools.json, "handled_by":
+  /// "tournament"): next_game and tournament_status. The owner routes them
+  /// here instead of to the ToolDispatcher. Returns the tool result JSON:
+  /// {"ok":true,"tool":...,"announcement":"...","tournament":{...}} or
+  /// {"ok":false,"tool":...,"error":"..."}. Announcements use player numbers.
+  std::string tournament_tool(const std::string& name);
+  static bool is_tournament_tool(const std::string& name) {
+    return name == "next_game" || name == "tournament_status";
+  }
+
   /// The AI referee settings for the owner's voice service (never sent to the
   /// page: the key is write-only there). `model` "" = the provider's default.
   void llm_config(std::string* provider, std::string* model, std::string* api_key);
@@ -250,6 +279,9 @@ class AdminCore {
   /// The watch protocol request body (after the token check), shared by
   /// POST /watch and the BLE link.
   HttpResponse watch_body(const std::string& body);
+  HttpResponse tournament_api(const HttpRequest& req, const std::vector<std::string>& parts,
+                              const json::JsonValue& data);
+  void sync_tournament(const json::JsonValue& result);
   HttpResponse watches_api(const HttpRequest& req, const std::vector<std::string>& parts,
                            const std::string& body_seconds);
   std::string watches_json();
@@ -278,6 +310,10 @@ class AdminCore {
   std::string llm_model_;  // "" = the provider's default model
   std::vector<SavedNetwork> networks_;
   std::vector<std::string> history_;  // summary JSON objects, newest first
+  tournament::Tournament tour_;       // persisted ("tournament")
+  bool tour_released_ = false;        // persisted ("tournament_board")
+  bool starting_game_ = false;        // next_game's own start_match is running
+  uint32_t tour_revision_ = 0;
 
   // memory only
   std::map<std::string, uint64_t> sessions_;  // token -> expiry (monotonic ms)

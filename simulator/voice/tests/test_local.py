@@ -84,6 +84,29 @@ class LocalCommandsOnSimulatorTest(unittest.TestCase):
         self.assertIn("New match. zero all", out)
         self.assertEqual(self.board.status()["score"]["B"], 0)
 
+    def test_tournament_next_game_and_standings(self):
+        """docs/tournament.md: the board speaks the pairing with player numbers."""
+        _, out = self.turn("next game")
+        self.assertIn("Not possible", out)  # no tournament yet
+        r = self.sim.call({"cmd": "http", "method": "POST", "target": "/api/v1/tournament",
+                           "headers": [["Content-Type", "application/json"]],
+                           "body": '{"names":["Irik","Misha","Kirill","Zhenya","Volodya"]}'})
+        self.assertEqual(r["status"], 200, r)
+        _, out = self.turn("who sits out")
+        self.assertIn("player five sits out", out)
+        _, out = self.turn("next game")
+        self.assertIn("game one player one with player two on the left, player three with player four on the right."
+                      " player one serves. player five sits out.", out)
+        self.assertEqual(self.board.status()["teams"], {"A": "Irik+Misha", "B": "Kirill+Zhenya"})
+        for _ in range(11):  # by team: the sides swap at 6
+            self.board.tool("add_point", {"team": "B"})
+        _, out = self.turn("standings")
+        self.assertIn("player three and player four lead with one win.", out)
+        # The LLM gets the same through the tool contract.
+        r = self.board.tool("tournament_status", {})
+        self.assertTrue(r["ok"])
+        self.assertIn("Next: game 2 of 15.", r["announcement"])
+
     def test_unknown_phrase_is_not_handled(self):
         handled, _ = self.turn("roast kirill")
         self.assertFalse(handled)  # goes to the LLM in hybrid mode

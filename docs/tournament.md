@@ -1,7 +1,10 @@
-# Tournaments: "Tunis" for 5 players, rounds for 4 (proposed)
+# Tournaments: "Tunis" for 5 players, rounds for 4
 
-Status: **agreed, not built yet.** This describes what the scoreboard will
-do; the decisions on the open points are in section 12.
+Status: **built** (parts 1–8 of section 11; part 9, the history entry, is
+still to do). The decisions on the open points are in section 12. Code:
+`firmware/components/tournament/` (core), `admin_core` (REST API, owner
+tools, watch fields), `display_ui/tournament_screen.hpp` (panel), the
+Tourney tab of the admin page.
 
 ## 1. What it is
 
@@ -126,10 +129,15 @@ ASCII only (the panel's font has no Cyrillic), names as entered.
 
 | Screen | Content |
 |---|---|
-| Pairing (before a game) | two lines in the two team colours: left pair, right pair (scrolling if too long); a third line: `SITS ZHENYA` (Tunis); a dot or `SRV` marks the server's name |
-| Scoreboard (during a game) | the normal scoreboard; the bottom centre alternates the match clock with the game number (`7/15`) |
-| Result (after a game) | `11:7` big, then short standings scrolling: `1 VOLODYA 6W +14` … |
-| Final | `FINAL`, then the places with names scrolling |
+| Pairing (before a game) | four 5×7 lines: left pair (server first) in team A's colour, right pair in team B's colour, `SITS ZHENYA` (Tunis) or `GAME 2/9` (4 players), and `SERVE IRIK` alternating every 3 s with `GAME 2/15`; a line too long for the panel starts at the left edge and slides to its end |
+| Scoreboard (during a game) | the normal scoreboard; the bottom centre alternates the match clock with the game number (`7/15`) every 3 s; `LAST POINT` banner at 10:10 |
+| Result (after a game) | the final score in the big digits for 5 s (game `1/15` small below), then the top three scroll past once (`1 VOLODYA 6W +14` …), then the next pairing |
+| Final | `FINAL` over all places scrolling |
+
+An ordinary match started on the board (voice "new match", the page) takes
+the board back from the tournament: a game in progress goes back to waiting
+and is not recorded. "Next game", Play next or a new tournament bring the
+tournament screens back.
 
 ## 9. Voice
 
@@ -139,9 +147,13 @@ serves" and "score" work as in any match. New clips: "game", "on the left",
 "on the right", "with", "player", "leads with", "wins", "sits out",
 "tournament over", "place", "first" … "fifth".
 
+Local commands ([local_commands.md](local_commands.md)): `next game`,
+`standings`, `who sits out`, `what game`.
+
 AI referee (online): tools `tournament_status` (schedule, results,
-standings, next game) and `next_game`; starting a tournament stays on the
-phone.
+standings, next game) and `next_game` (tools.json `"handled_by":
+"tournament"`: answered by `AdminCore::tournament_tool`, not the
+ToolDispatcher); starting a tournament stays on the phone.
 
 ## 10. Watch (minimal changes)
 
@@ -158,6 +170,8 @@ The watch keeps scoring through the watch protocol; the board does the rest.
   - START sends `next_game` while the board waits for it (`tq`);
   - the status line shows `G7/15` between the other messages.
 - No tournament in watch-only mode (the logic stays on the board).
+- Bluetooth: op `0x19` next game; the Info frame carries the tournament
+  fields ([watch_ble.md](watch_ble.md)).
 
 ## 11. Parts to build
 

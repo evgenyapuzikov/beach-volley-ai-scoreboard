@@ -13,7 +13,7 @@ set(ADMIN_CORE_SOURCES
 )
 
 if(ESP_PLATFORM)
-  idf_component_register(SRCS ${ADMIN_CORE_SOURCES} INCLUDE_DIRS include REQUIRES match_engine)
+  idf_component_register(SRCS ${ADMIN_CORE_SOURCES} INCLUDE_DIRS include REQUIRES match_engine tournament)
   target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
   return()
 endif()
@@ -21,7 +21,7 @@ endif()
 add_library(admin_core STATIC ${ADMIN_CORE_SOURCES})
 add_library(beachref::admin_core ALIAS admin_core)
 target_include_directories(admin_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(admin_core PUBLIC beachref::match_engine)
+target_link_libraries(admin_core PUBLIC beachref::match_engine beachref::tournament)
 target_compile_features(admin_core PUBLIC cxx_std_17)
 set_target_properties(admin_core PROPERTIES CXX_EXTENSIONS OFF)
 

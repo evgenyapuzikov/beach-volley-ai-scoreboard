@@ -71,7 +71,7 @@ function toast(msg) {
 }
 
 // ---- Tabs -------------------------------------------------------------------------------
-const loaders = { players: loadPlayers, history: loadHistory, settings: loadSettings };
+const loaders = { players: loadPlayers, tourney: loadTourney, history: loadHistory, settings: loadSettings };
 function showTab(name, section) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
@@ -128,7 +128,10 @@ function connect() {
   const es = new EventSource(API + "/events");
   es.onopen = () => $("live").classList.add("on");
   es.onerror = () => $("live").classList.remove("on");
-  es.onmessage = (ev) => showStatus(JSON.parse(ev.data).status);
+  es.onmessage = (ev) => {
+    showStatus(JSON.parse(ev.data).status);
+    if ($("tab-tourney").classList.contains("active")) loadTourneySoon();
+  };
 }
 
 const act = (path, body) => tryApi("POST", "/match/" + path, body || {});
@@ -178,6 +181,104 @@ async function loadHistory() {
     const li = document.createElement("li");
     li.innerHTML = `<div><b>${esc(m.teams[m.winner].name)}</b> beat ${esc(m.teams[m.winner === "A" ? "B" : "A"].name)}
       <div class="meta">${esc(sets)} · ${fmtDuration(m.duration_ms)} · ${esc(when)}</div></div>`;
+    ul.append(li);
+  }
+}
+
+// ---- Tournament (docs/tournament.md) ----------------------------------------------------------------
+let tour = null;
+let tourTimer = 0;
+const loadTourneySoon = () => { clearTimeout(tourTimer); tourTimer = setTimeout(loadTourney, 400); };
+const sign = (n) => (n > 0 ? "+" + n : String(n));
+
+function tourNameInputs() {
+  const n = $("tourForm").format.value === "rounds" ? 4 : 5;
+  $("tourRoundsRow").hidden = n !== 4;
+  const box = $("tourNames");
+  const old = [...box.querySelectorAll("input")].map((i) => i.value);
+  box.innerHTML = "";
+  for (let i = 0; i < n; i++) {
+    box.insertAdjacentHTML("beforeend", `<label>Player ${i + 1} <input maxlength="8" pattern="[A-Za-z0-9 .\-]+" required
+      list="playerNames" value="${esc(old[i] || "")}"></label>`);
+  }
+}
+
+async function loadTourney() {
+  const r = await tryApi("GET", "/tournament");
+  if (!r) return;
+  tour = r.tournament;
+  const on = tour.phase !== "none";
+  $("tourForm").hidden = on;
+  $("tourOn").hidden = !on;
+  if (!on) {
+    if (!$("tourNames").children.length) tourNameInputs();
+    loadPlayers();
+    return;
+  }
+  const nm = (p) => `${p} ${esc(tour.names[p - 1])}`;
+  const pr = (a) => `${nm(a[0])} + ${nm(a[1])}`;
+  const p = tour.pairing;
+  let next;
+  if (!p) {
+    next = `<b>Tournament over</b>${tour.played < tour.total ? ` <span class="hint">(${tour.played} of ${tour.total} games)</span>` : ""}`;
+  } else {
+    next = `<div><b>Game ${p.game}</b>${tour.phase === "playing" ? " · playing now" : " · next"}</div>
+      <div>Left: ${pr(p.left)}</div><div>Right: ${pr(p.right)}</div>
+      <div class="hint">Serves: ${nm(p.server)}${p.sits ? ` · sits out: ${nm(p.sits)}` : ""}</div>`;
+    if (tour.phase === "waiting") next += `<div class="row"><button class="primary" id="tourGo">Next game</button></div>`;
+  }
+  $("tourNext").innerHTML = next;
+  if ($("tourGo")) $("tourGo").onclick = async () => { if (await tryApi("POST", "/tournament/next")) { loadTourney(); showTab("score"); } };
+
+  let t = "<tr><th>#</th><th>Player</th><th>W</th><th>+/-</th><th>G</th></tr>";
+  for (const s of tour.standings)
+    t += `<tr><td>${s.place}</td><td>${nm(s.player)}</td><td>${s.wins}</td><td>${sign(s.diff)}</td><td>${s.played}</td></tr>`;
+  $("tourTable").innerHTML = t;
+  $("tourProgress").textContent = `${tour.played} of ${tour.total} played`;
+
+  // The players' spreadsheet: a row per player, a column per game, each cell
+  // that player's difference (sat out: "-"), the score under each column.
+  const place = {};
+  for (const s of tour.standings) place[s.player] = s;
+  let g = "<tr><th></th>" + tour.games.map((x) => `<th>${x.number}</th>`).join("") + "<th>W</th><th>+/-</th><th>#</th></tr>";
+  tour.names.forEach((name, i) => {
+    const p = i + 1;
+    g += `<tr><th>${p} ${esc(name)}</th>`;
+    for (const x of tour.games) {
+      const side = x.pairs[0].includes(p) ? 0 : x.pairs[1].includes(p) ? 1 : -1;
+      const d = x.diffs[i];
+      const cls = side < 0 ? "out" : !x.played ? "" : d > 0 ? "won" : "lost";
+      g += `<td class="${cls}">${side < 0 ? "-" : x.played ? sign(d) : ""}</td>`;
+    }
+    g += `<td>${place[p].wins}</td><td>${sign(place[p].diff)}</td><td>${place[p].place}</td></tr>`;
+  });
+  g += "<tr><th>score</th>" + tour.games.map((x) => `<td>${x.played ? x.score[0] + ":" + x.score[1] : ""}</td>`).join("") +
+    "<td></td><td></td><td></td></tr>";
+  $("tourGrid").innerHTML = g;
+
+  const ul = $("tourGames");
+  ul.innerHTML = "";
+  for (const g of tour.games) {
+    const cur = p && g.number === p.game;
+    const li = document.createElement("li");
+    const score = g.played ? `<b>${g.score[0]}:${g.score[1]}</b>` : cur && tour.phase === "playing" ? "playing" : "";
+    li.innerHTML = `<div>${g.number}. ${pr(g.pairs[0])} <i>v</i> ${pr(g.pairs[1])} ${score}
+      <div class="meta">${g.sits ? "sits out: " + nm(g.sits) : ""}${cur && !g.played ? (g.sits ? " · " : "") + "next" : ""}</div></div>
+      <div>${!g.played && !cur && tour.phase === "waiting" ? '<button data-act="next">Play next</button> ' : ""}${
+        cur && tour.phase === "playing" ? "" : '<button data-act="edit">Edit</button>'}</div>`;
+    const nb = li.querySelector('[data-act="next"]');
+    if (nb) nb.onclick = async () => { if (await tryApi("POST", "/tournament/order", { game: g.number })) loadTourney(); };
+    const eb = li.querySelector('[data-act="edit"]');
+    if (eb) eb.onclick = async () => {
+      const v = prompt(`Game ${g.number}: ${tour.names[g.pairs[0][0] - 1]}+${tour.names[g.pairs[0][1] - 1]} : ${
+        tour.names[g.pairs[1][0] - 1]}+${tour.names[g.pairs[1][1] - 1]}\nScore like 11:7, or empty = not played`,
+        g.played ? `${g.score[0]}:${g.score[1]}` : "");
+      if (v === null) return;
+      const m = v.trim().match(/^(\d+)\s*[:\-]\s*(\d+)$/);
+      if (v.trim() && !m) return toast("Score like 11:7");
+      const body = m ? { score: [Number(m[1]), Number(m[2])] } : { unplayed: true };
+      if (await tryApi("PUT", "/tournament/games/" + g.number, body)) loadTourney();
+    };
     ul.append(li);
   }
 }
@@ -292,6 +393,20 @@ function wire() {
     };
   });
   $("undo").onclick = () => act("undo");
+  $("tourForm").format.onchange = tourNameInputs;
+  $("tourForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const body = {
+      format: f.format.value, names: [...$("tourNames").querySelectorAll("input")].map((i) => i.value.trim()),
+      win_points: Number(f.win_points.value), switch_at: Number(f.switch_at.value), rounds: Number(f.rounds.value),
+    };
+    if (await tryApi("POST", "/tournament", body)) loadTourney();
+  };
+  $("tourEnd").onclick = async () => {
+    if (confirm("End the tournament? Standings stay over the games played.") && (await tryApi("DELETE", "/tournament")))
+      loadTourney();
+  };
   $("swap").onclick = () => act("swap");
   $("reset").onclick = () => { if (confirm("Reset the match to 0-0?")) act("reset"); };
   $("timerForm").onsubmit = (e) => {
@@ -401,6 +516,6 @@ connect();
 loadClimate();
 setInterval(loadClimate, 30000);
 checkPin();
-// Deep links: /admin/#settings, #players, #history.
+// Deep links: /admin/#settings, #players, #tourney, #history.
 const start = location.hash.slice(1);
 if ($("tab-" + start)) showTab(start);

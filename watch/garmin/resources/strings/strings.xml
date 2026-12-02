@@ -8,6 +8,8 @@
   <string id="TeamTitle">My team</string>
   <string id="TeamA">Team A (first team)</string>
   <string id="TeamB">Team B (second team)</string>
+  <string id="TourPlayerTitle">Tournament player #</string>
+  <string id="TourPlayerNone">None (use My team)</string>
   <string id="VibrateTitle">Vibrate on point</string>
   <string id="ErrorSoundTitle">Sound on errors</string>
   <string id="SyncTitle">Sync interval (seconds)</string>
@@ -15,6 +17,7 @@
   <string id="AlertsTitle">Alerts: switch, set, match end</string>
   <string id="DebugLogTitle">Debug log (to LOGS/&lt;app&gt;.TXT, if the file exists)</string>
   <string id="RecordTitle">Record activity (heart rate, score)</string>
+  <string id="GpsTitle">GPS track in the activity (uses more battery)</string>
   <string id="LocalPointsTitle">Without board: points to win</string>
   <string id="Points21">21</string>
   <string id="Points15">15</string>

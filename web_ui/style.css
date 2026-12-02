@@ -86,3 +86,13 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .err { color: var(--danger); min-height: 1.2em; font-size: 14px; }
 
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 480px; background: var(--text); color: var(--surface); padding: 12px 14px; border-radius: 10px; text-align: center; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 15px; }
+.tbl th, .tbl td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: right; }
+.tbl th:nth-child(2), .tbl td:nth-child(2) { text-align: left; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.grid { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.grid th, .grid td { padding: 4px 5px; border: 1px solid var(--border); text-align: center; }
+.grid th:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+.grid .won { color: #1a7f37; font-weight: 600; }
+.grid .lost { color: #cf222e; }
+.grid .out { color: var(--muted); }

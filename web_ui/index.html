@@ -90,6 +90,34 @@
     <ul id="players" class="list"></ul>
   </section>
 
+  <!-- TOURNAMENT (docs/tournament.md) -->
+  <section id="tab-tourney" class="tab" aria-label="Tournament">
+    <form id="tourForm" class="form" hidden>
+      <label>Format <select name="format">
+        <option value="tunis">Tunis: 5 players, 15 games</option>
+        <option value="rounds">4 players: rounds of 3 games</option></select></label>
+      <div id="tourNames"></div>
+      <div class="row">
+        <label>To <input name="win_points" type="number" min="5" max="25" value="11"></label>
+        <label>Switch at <input name="switch_at" type="number" min="0" max="24" value="6"></label>
+        <label id="tourRoundsRow" hidden>Rounds <input name="rounds" type="number" min="1" max="10" value="3"></label>
+      </div>
+      <p class="hint">Latin letters only, up to 8 characters. Players are numbered in this order. Games have no
+        two-point lead; the serving pair starts on the left.</p>
+      <button class="primary">Start tournament</button>
+    </form>
+    <div id="tourOn" hidden>
+      <div class="card" id="tourNext"></div>
+      <h3>Standings</h3>
+      <table class="tbl" id="tourTable"></table>
+      <h3>Table</h3>
+      <div class="scroll"><table class="grid" id="tourGrid"></table></div>
+      <h3>Games <span class="hint" id="tourProgress"></span></h3>
+      <ul id="tourGames" class="list"></ul>
+      <div class="row"><button id="tourEnd" class="danger">End tournament</button></div>
+    </div>
+  </section>
+
   <!-- HISTORY -->
   <section id="tab-history" class="tab" aria-label="History">
     <ul id="history" class="list"></ul>
@@ -176,6 +204,7 @@
 <nav class="tabs" aria-label="Sections">
   <button data-tab="score" class="active">Score</button>
   <button data-tab="players">Players</button>
+  <button data-tab="tourney">Tourney</button>
   <button data-tab="history">History</button>
   <button data-tab="settings">Settings</button>
 </nav>

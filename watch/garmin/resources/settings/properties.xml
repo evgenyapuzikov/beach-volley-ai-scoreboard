@@ -11,6 +11,9 @@
   <property id="Token" type="string"></property>
   <!-- 0 = team A, 1 = team B: which side "US" is. -->
   <property id="MyTeam" type="number">0</property>
+  <!-- Tournament (docs/tournament.md): the wearer's player number 1..5, 0 = none.
+       When set, "US" follows that player's team game by game. -->
+  <property id="TourPlayer" type="number">0</property>
   <!-- Short vibration when the board confirms a point (off: saves battery). -->
   <property id="Vibrate" type="boolean">false</property>
   <!-- Error tone when an action fails or the board cannot be reached. -->
@@ -24,6 +27,8 @@
   <property id="DebugLog" type="boolean">false</property>
   <!-- Record the match as an activity (heart rate, score) saved to Garmin Connect. -->
   <property id="Record" type="boolean">true</property>
+  <!-- GPS track in the recorded activity (off: saves battery). Watch menu: GPS. -->
+  <property id="Gps" type="boolean">false</property>
   <!-- Standalone scoring (no board URL): points to win, best of 1 / 3, players per team. -->
   <property id="LocalPoints" type="number">21</property>
   <property id="LocalBestOf" type="number">1</property>

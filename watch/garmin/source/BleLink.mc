@@ -43,6 +43,8 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     private var _info as BluetoothLowEnergy.Characteristic? = null;
     private var _na as String = "Team 1";
     private var _nb as String = "Team 2";
+    private var _tour as Dictionary? = null;  // tournament fields from Info
+    private var _lastS as Dictionary? = null;  // last state, re-sent when Info changes
     private var _pending as Dictionary? = null;  // message waiting for its State frame
     private var _hello as Boolean = false;       // HELLO / PAIR waiting for its State frame
     private var _lastCounter as Number = -1;
@@ -200,13 +202,25 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     function onCharacteristicRead(characteristic as BluetoothLowEnergy.Characteristic,
                                   status as BluetoothLowEnergy.Status, value as ByteArray) as Void {
-        if (linkState != SETUP) {
-            return;
-        }
         var info = BleFrames.decodeInfo(value);
         if (info != null) {
             _na = info["na"] as String;
             _nb = info["nb"] as String;
+            _tour = info["tour"] as Dictionary?;
+        }
+        if (linkState != SETUP) {
+            // Re-read while scoring (a new match, a tournament game): fresh
+            // names and tournament fields on the last state.
+            if (linkState == READY && _lastS != null) {
+                var s = _lastS as Dictionary;
+                s["na"] = _na;
+                s["nb"] = _nb;
+                s["tg"] = _tour != null ? _tour["tg"] : null;
+                s["tq"] = _tour != null ? _tour["tq"] : null;
+                s["tp"] = _tour != null ? _tour["tp"] : null;
+                _client.onBlePush(s);
+            }
+            return;
         }
         // 3. HELLO, or PAIR right after Find board.
         _hello = true;
@@ -229,11 +243,18 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     //! State frames: the reply to HELLO / the pending message, or a change
     //! made elsewhere (voice, another watch).
     function onCharacteristicChanged(characteristic as BluetoothLowEnergy.Characteristic, value as ByteArray) as Void {
-        var d = BleFrames.decodeState(value, _na, _nb);
+        var d = BleFrames.decodeState(value, _na, _nb, _tour);
         if (d == null) {
             return;
         }
         var s = d["s"] as Dictionary;
+        _lastS = s;
+        // Names and tournament fields live in Info: read it again when a game
+        // may have changed them (0-0, game over) or during a tournament.
+        var fresh = (s["a"] == 0 && s["b"] == 0) || s["win"] != null || _tour != null;
+        if (!_hello && fresh && linkState == READY) {
+            readInfo();
+        }
         var result = d["result"] as Number;
         var err = d["error"] as Number;
         if (_hello) {

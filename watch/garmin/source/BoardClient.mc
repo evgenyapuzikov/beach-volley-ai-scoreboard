@@ -304,11 +304,31 @@ class BoardClient {
         }
     }
 
-    //! "A" or "B": the team the wearer plays for.
+    //! "A" or "B": the team the wearer plays for. In a tournament with
+    //! "Tournament player #" set: that player's team in this game ("tp"
+    //! "13|25"); if he sits out, the "My team" setting.
     function myTeam() as String {
+        var p = Application.Properties.getValue("TourPlayer");
+        var tp = state != null ? (state as Dictionary)["tp"] : null;
+        if (p instanceof Number && p > 0 && tp instanceof String) {
+            var bar = (tp as String).find("|");
+            var at = (tp as String).find(p.toString());
+            if (bar != null && at != null) {
+                return at < bar ? "A" : "B";
+            }
+        }
         var t = Application.Properties.getValue("MyTeam");
         return (t instanceof Number && t == 1) ? "B" : "A";
     }
+
+    //! Tournament: the board waits for "next game" ("tq").
+    function tournamentWaiting() as Boolean {
+        var tq = state != null ? (state as Dictionary)["tq"] : null;
+        return tq instanceof Boolean ? tq as Boolean : false;
+    }
+
+    //! Tournament: START while the board waits starts the next game.
+    function nextGame() as Void { act("next_game", null, null); }
 
     function setMyTeam(team as String) as Void {
         Application.Properties.setValue("MyTeam", team.equals("B") ? 1 : 0);
