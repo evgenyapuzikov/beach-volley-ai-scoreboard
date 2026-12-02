@@ -1,0 +1,189 @@
+# Watch over Bluetooth LE (design, not built yet)
+
+Status: **planned for phase 4C** (needs the board). This is the product's
+watch link: the watch talks to the board directly, with no phone, no Garmin
+Connect app, no internet and no server in between. HTTPS `POST /watch`
+([watch_protocol.md](watch_protocol.md)) stays for the cloud demo.
+
+## Why BLE, and not a relay or local HTTPS
+
+A Connect IQ app has no network of its own: `makeWebRequest` goes through
+Garmin Connect on the phone, which only accepts **HTTPS with a publicly
+trusted certificate**. A board on a phone hotspot has a private address
+(`192.168.x.x`), for which no such certificate exists. The options were:
+
+| | |
+|---|---|
+| **BLE watch → board** (chosen) | works anywhere, offline, phone in the bag; fast (well under a second); same intents as `/watch` |
+| Relay through a server | needs mobile data, adds 0.3–1 s, and a server we run for every customer. **Rejected**: the board is meant to be sold and must work without servers of ours |
+| Local HTTPS with a real certificate | private IP changes per phone, DNS rebinding protection, 90-day renewal, one private key in every board. Rejected |
+| Plain `http://` through Garmin Connect | may work on some Android versions, never on iPhone, can stop with any app update. Not relied on |
+
+The rest of the product needs no server either: voice on the board, the admin
+page over local Wi-Fi (`http://`, PIN), the AI referee with the customer's own
+API key, firmware updates downloaded from published releases.
+
+## Roles
+
+- **Board:** BLE peripheral (ESP32-S3, NimBLE), up to **3 connections** at a
+  time (both teams' watches plus one spare). Wi-Fi keeps running (one radio,
+  time-shared; fine for a few small messages per rally).
+- **Watch:** BLE central (Connect IQ `Toybox.BluetoothLowEnergy`, API 3.1+,
+  permission `BluetoothLowEnergy`). A test build with the profile below
+  compiles for Instinct 2, Instinct 3, fēnix 6, fēnix 7 and Venu 4; whether
+  each model's firmware runs it is checked on hardware.
+
+The board stays the single source of truth (CLAUDE.md invariant #1): BLE
+carries the same intents and the same compact state as `/watch`, decoded and
+encoded by `admin_core` and applied by `AdminCore::watch`'s rules.
+
+## Board name and advertising
+
+Each board has a **board code** of four digits, from its Bluetooth address
+(low 16 bits, modulo 10000), shown as `BR-4821`: on the panel at start, with
+"show address", in pairing mode, and on the admin page. Advertising packet
+(31 bytes): flags, the 128-bit service UUID, the short name `BR-4821`. Scan
+response: manufacturer data (company id `0xFFFF` until we have our own) with
+one flag byte: bit 0 = pairing open.
+
+## GATT service
+
+Service `c4365b71-24b5-488d-a8cb-335703b9f34a`, three characteristics
+(Connect IQ limits a profile's size; three is safe):
+
+| Characteristic | UUID | Properties | Content |
+|---|---|---|---|
+| Intent | `c4365b72-24b5-488d-a8cb-335703b9f34a` | write (with response) | one intent frame, ≤ 20 bytes |
+| State | `c4365b73-24b5-488d-a8cb-335703b9f34a` | read, notify | the state frame, 20 bytes |
+| Info | `c4365b74-24b5-488d-a8cb-335703b9f34a` | read | board code, version, flags, team names, 20 bytes |
+
+All frames fit **20 bytes** (default ATT MTU 23; Connect IQ does not let the
+app negotiate more). Multi-byte numbers are little-endian. Reading State or
+Info is open to anyone in range (the score is on the panel anyway); writing
+intents needs a paired watch.
+
+### Intent frame (watch → board)
+
+| Byte | |
+|---|---|
+| 0 | op |
+| 1–2 | `seq` (uint16, 1..65535, then wraps to 1). Newer means `(seq - last) mod 65536` in 1..32767; else it is a retry: not applied again, answered as `dup` |
+| 3 | team: `0` none, `1` A, `2` B |
+| 4… | arguments of the op |
+
+| Op | Name | Arguments | Same as `/watch` |
+|---|---|---|---|
+| `0x01` | HELLO | byte 3 = protocol version (`1`); 4–11 watch id (8 bytes) | (identifies the connection) |
+| `0x02` | PAIR | 4–11 watch id; only while pairing is open | — |
+| `0x10` | sync | — | `sync` |
+| `0x11` | point | team | `point` |
+| `0x12` | undo | — | `undo` |
+| `0x13` | timeout | team (optional) | `timeout` |
+| `0x14` | end timeout | — | `end_timeout` |
+| `0x15` | timer | 4–5 seconds (10..600) | `timer` |
+| `0x16` | stop timer | — | `stop_timer` |
+| `0x17` | new match | — | `new_match` |
+| `0x18` | settings | 4 win points (`0` keep), 5 best of (`0` keep), 6 side switch (`0xFE` keep, `0xFF` standard, `0` never, N), 7 players (`0xFF` keep, `0` no numbers, N); team = first server (`0` keep) | `settings` |
+
+HELLO and PAIR carry `seq` 0. Every connection starts with HELLO (or PAIR);
+until then, and for an unknown watch id, other ops get `not_paired`.
+
+### State frame (board → watch: notification, and read)
+
+Sent to every subscribed connection whenever the state changes, and after
+each intent (with that watch's ack).
+
+| Byte | Bits | |
+|---|---|---|
+| 0 | | frame type / version: `0x01` |
+| 1 | | `a`: points of team A in the current set |
+| 2 | | `b` |
+| 3 | 7–4, 3–0 | `sa`, `sb`: sets won |
+| 4 | 2–0 | `set` (1..5) |
+| | 4–3 | `bo`: `0` one set, `1` best of 3, `2` best of 5 |
+| | 5 | `srv`: `0` A, `1` B |
+| | 6 | `left`: `0` A, `1` B |
+| | 7 | `sw`: side switch due |
+| 5 | | `to`: points to win this set |
+| 6 | 2–0 | `p`: serving player's number (`0` none) |
+| | 5–3 | `pp`: players per team (`0` no numbers) |
+| | 7–6 | `win`: `0` none, `1` A, `2` B |
+| 7 | 0, 1 | set point A, B |
+| | 2, 3 | match point A, B |
+| | 5–4, 7–6 | `ta`, `tb`: timeouts taken (capped at 3) |
+| 8 | | `si`: `0` never, `1`..`254` every N, `255` standard (7 / 5) |
+| 9 | | `tl`: timeout seconds left (`0` none) |
+| 10–11 | | `bt`: break timer seconds left (`0` none) |
+| 12–13 | | `el`: match time in seconds (`0xFFFF` unknown) |
+| 14–15 | | ack: the last `seq` from **this** watch (`0` none) |
+| 16 | | result of that intent: `0` ok, `1` dup, `2` error |
+| 17 | | error: `1` match over, `2` nothing to undo, `3` no timeouts left, `4` not possible now (settings, first server), `5` not paired, `6` bad frame, `7` pairing closed, `8` too many watches |
+| 18–19 | | change counter (+1 per state change): a gap tells the watch it missed a notification, so it reads State |
+
+The same fields as `s` in [watch_protocol.md](watch_protocol.md), except the
+team names, which rarely change and are in Info.
+
+### Info (read)
+
+| Byte | |
+|---|---|
+| 0 | protocol version (`1`) |
+| 1–2 | board code (0..9999) |
+| 3 | flags: bit 0 pairing open, bit 1 this connection's watch is paired |
+| 4–19 | team names, ASCII: `na`, a zero byte, `nb` (each cut to 7 characters) |
+
+## Pairing
+
+So that a watch scores only on its own board (two BeachRef boards on
+neighbouring courts) and a stranger's watch cannot:
+
+1. **Board:** open pairing for 2 minutes: voice "pair watch", a button on
+   the admin page, or a long press of the board's button. The panel shows
+   `PAIR BR-4821` with a countdown.
+2. **Watch:** menu → Mode → **Scoreboard (Bluetooth)** → **Find board**: a
+   10 s scan lists the boards found (`BR-4821`, signal strength; "pairing" on
+   the one that is open). Pick it: the watch connects and sends PAIR with its
+   **watch id** (8 random bytes made once and kept on the watch).
+3. **Board:** remembers the id (up to **8 watches**, kept in NVS), shows
+   `WATCH PAIRED`, answers ok. When full: error `too many watches` (forget
+   one on the admin page).
+4. From then on the watch finds the board by its code, connects, sends HELLO
+   and subscribes to State; no pairing again.
+
+Admin page: the board code, "Pair a watch", the list of paired watches
+(id, last seen) with **Forget**.
+
+**Security.** Connect IQ apps cannot bond or encrypt the link, so a watch id
+travels in the clear and someone recording the radio near the court could
+replay it. That is acceptable for a scoreboard (at worst the score is
+tampered with, and the board shows every change) and matches the open
+`/watch` endpoint. A stronger option later: a key the board sends once in
+the PAIR reply and an HMAC on every intent.
+
+## Watch behaviour
+
+- Same queue and `seq` handling as over HTTPS: one intent in flight, retry the
+  same `seq` until the ack arrives (the board never applies it twice), a
+  queue while disconnected.
+- Status line: `SEARCHING`, `BT LOST +n` (n intents waiting), as `OFFLINE +n`
+  today.
+- Reconnect by itself; after reconnecting, read State and compare the change
+  counter.
+- Mode menu: **Scoreboard (Bluetooth)**, **Scoreboard (web)** (the current
+  HTTPS mode, for the demo), **Watch only**.
+
+## Implementation plan
+
+| Part | Where | Testable without the board |
+|---|---|---|
+| Frame codec: intent → the `/watch` request, `s` → state frame, Info | `admin_core` (pure C++17, new `watch_ble` source) | yes: unit tests, golden frames |
+| Pairing list, connection → watch id, pairing window | `admin_core` (store port: key `watches`) | yes |
+| NimBLE peripheral, advertising, notifications | new ESP-IDF component `ble_watch` | compile only (CI); real test on the board |
+| `PAIR BR-4821` screen, `WATCH PAIRED` banner, board code on the address screen | `display_ui` | yes: simulator |
+| Admin page: board code, pair, paired watches, forget | `web_ui` + REST (`/api/v1/watches`) | yes: simulator |
+| Watch: BLE transport, Find board, pairing, reconnect | `watch/garmin` (`BleLink.mc`) | partly: the Connect IQ simulator talks BLE only through a Nordic nRF52 USB dongle |
+
+Open points to check on hardware: Connect IQ BLE on each watch model;
+whether a profile with three characteristics registers everywhere; time to
+reconnect after the watch leaves range; Wi-Fi + BLE together with audio
+running on the board.
