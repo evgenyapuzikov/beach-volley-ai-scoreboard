@@ -77,6 +77,33 @@ TEST(SetsAndMatch, BetweenSetsNextSetsFirstServerIsReported) {
   EXPECT_EQ(e.current_server_name(), "Boris");
 }
 
+TEST(SetsAndMatch, ChoosingTheServerBetweenSetsStartsTheNextSet) {
+  auto e = make_engine(best_of_three());
+  add_points(e, Team::A, 21);
+  ASSERT_EQ(e.phase(), Phase::SetOver);
+  EXPECT_EQ(e.serving_team(), Team::B);  // default: the team that received first
+  // The players say A serves first in set 2 instead.
+  ASSERT_EQ(e.set_first_server(Team::A), Status::Ok);
+  EXPECT_EQ(e.phase(), Phase::InProgress);
+  EXPECT_EQ(e.current_set(), 1);
+  EXPECT_EQ(e.score(Team::A), 0);
+  EXPECT_EQ(e.score(Team::B), 0);
+  EXPECT_EQ(e.serving_team(), Team::A);
+  EXPECT_EQ(e.current_server_name(), "Anna");
+  EXPECT_EQ(e.sets_won(Team::A), 1);
+  e.add_point(Team::A);  // A serves and scores: no side-out
+  EXPECT_FALSE(e.milestones().side_out);
+  EXPECT_EQ(e.score(Team::A), 1);
+  // Changing it again once set 2 has begun is not possible.
+  EXPECT_EQ(e.set_first_server(Team::B), Status::InvalidState);
+  // Undo goes back through set 2 and then to before the set-winning point.
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  EXPECT_EQ(e.serving_team(), Team::A);
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  EXPECT_EQ(e.current_set(), 0);
+  EXPECT_EQ(e.score(Team::A), 20);
+}
+
 TEST(SetsAndMatch, StartNextSetOnlyAllowedWhenSetIsOver) {
   auto e = make_engine(best_of_three());
   EXPECT_EQ(e.start_next_set(), Status::InvalidState);
@@ -87,7 +114,6 @@ TEST(SetsAndMatch, StartNextSetOnlyAllowedWhenSetIsOver) {
 TEST(SetsAndMatch, CanChooseFirstServerOfNextSet) {
   auto e = make_engine(best_of_three());
   win_set(e, Team::A);
-  EXPECT_EQ(e.set_first_server(Team::A), Status::InvalidState);  // still SetOver
   ASSERT_EQ(e.start_next_set(), Status::Ok);
   ASSERT_EQ(e.set_first_server(Team::A, 1), Status::Ok);
   EXPECT_EQ(e.current_server_name(), "Alex");

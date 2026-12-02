@@ -64,9 +64,10 @@ caller's (`display::BannerDirector`), since the engine never reads a clock.
   (`Phase::SetOver`) that is the next set's first server and its first
   player, even though the finished set's score is still shown.
 - **New set:** rotation restarts; the first serving team alternates each set
-  (A, B, A …) unless changed with `set_first_server()` at 0-0. Use
-  `start_next_set()` explicitly if you want to change it; otherwise the next
-  `add_point()` starts the next set automatically.
+  (A, B, A …) unless changed with `set_first_server()` at 0-0 or between sets:
+  during `SetOver` it starts the next set right away (0-0) with that team
+  serving (the voice referee and the watch ask "who serves first?" after each
+  set). Otherwise the next `add_point()` starts the next set automatically.
 - **Side switch:** `side_switch_due` when the set total is a multiple of the
   interval (never on the set-winning point). With `auto_swap_sides` (default
   on) the engine also swaps `left_team()` on that point; the `PointEvent`

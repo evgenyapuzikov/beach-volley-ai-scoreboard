@@ -115,7 +115,7 @@
      "description": "Start again with the same teams and settings. Asks for CONFIRM first.",
      "reply": "Say confirm to start a new match."},
     {"id": "confirm", "phrases": ["CONFIRM"], "control": "confirm",
-     "description": "Confirm the command that asked for it (within 8 s).", "reply": "New match. zero all"},
+     "description": "Confirm the command that asked for it (within 8 s).", "reply": "New match. zero all. Who serves first? Say left serves, or right serves."},
     {"id": "cancel", "phrases": ["CANCEL"], "control": "cancel",
      "description": "Drop a command that is waiting for CONFIRM.", "reply": "Cancelled."}
   ]

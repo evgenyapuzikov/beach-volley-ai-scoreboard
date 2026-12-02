@@ -16,3 +16,6 @@ fenix7pronowifi.resourcePath = $(fenix7pronowifi.resourcePath);resources-icon40
 fenix7xpronowifi.resourcePath = $(fenix7xpronowifi.resourcePath);resources-icon40
 instinct3amoled45mm.resourcePath = $(instinct3amoled45mm.resourcePath);resources-icon60
 instinct3amoled50mm.resourcePath = $(instinct3amoled50mm.resourcePath);resources-icon60
+venu441mm.resourcePath = $(venu441mm.resourcePath);resources-icon54
+venu445mm.resourcePath = $(venu445mm.resourcePath);resources-icon65
+venux1.resourcePath = $(venux1.resourcePath);resources-icon65

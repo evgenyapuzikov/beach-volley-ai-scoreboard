@@ -228,9 +228,12 @@ bool at_set_start(const MatchState& s) {
 }  // namespace
 
 Status MatchEngine::set_first_server(Team team, int player_index) {
-  if (!at_set_start(state_)) return Status::InvalidState;
   const int n = team_size(team);
   if (player_index < 0 || player_index >= std::max(n, 1)) return Status::InvalidArgument;
+  // Between sets: choosing the server starts the next set (0-0) right away,
+  // instead of the default (the team that received first in the last set).
+  if (state_.phase == Phase::SetOver) begin_set(state_.current_set + 1, team, state_.last_event_ms);
+  if (!at_set_start(state_)) return Status::InvalidState;
 
   state_.sets[state_.current_set].first_server = team;
   if (state_.total_points == 0) config_.first_server = team;  // kept by update_config()

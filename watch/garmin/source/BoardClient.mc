@@ -83,6 +83,11 @@ class BoardClient {
         return _local != null;
     }
 
+    //! Undo steps kept on the watch (watch only mode), for diagnostics.
+    function undoSteps() as Number {
+        return _local != null ? (_local as LocalBoard).eventCount() : 0;
+    }
+
     //! Board URL set but "Watch only" chosen.
     function watchOnly() as Boolean {
         return !setting("UseBoard", true);
@@ -194,6 +199,18 @@ class BoardClient {
     function startBreak(seconds as Number) as Void { act("timer", null, {"seconds" => seconds}); }
     function stopBreak() as Void { act("stop_timer", null, null); }
     function newMatch() as Void { act("new_match", null, null); }
+    //! Who serves first, at 0-0 or between sets (then the next set starts).
+    //! The board takes it as "settings" with only the team (first_server_team).
+    function setServer(team as String) as Void {
+        if (_local != null) {
+            act("serve", team, null);
+        } else {
+            act("settings", team, null);
+        }
+    }
+
+    //! The set just ended (the match did not): the screen asks who serves next.
+    var askServe as Boolean = false;
 
     // ---- Match settings (watch menu) ---------------------------------------------
 
@@ -274,20 +291,24 @@ class BoardClient {
             board.save();
             publish(board.snapshot());
             if (r["ok"] == true) {
+                Diag.log(what + (team != null ? " " + team : "") + " ok, steps " + board.eventCount().toString());
                 if (what.equals("point")) {
                     confirm();
                 }
             } else {
                 var e = r["error"];
+                Diag.error(what + ": " + (e instanceof String ? e : "failed"));
                 showError(shortError(e instanceof String ? e : "failed"));
             }
             WatchUi.requestUpdate();
             return;
         }
         if (_queue.size() >= MAX_QUEUE) {
+            Diag.error("queue full, " + what + " dropped");
             showError("TOO MANY QUEUED");
             return;
         }
+        Diag.log("send " + what + (team != null ? " " + team : "") + ", queued " + (_queue.size() + 1).toString());
         _seq += 1;
         Application.Storage.setValue("seq", _seq);
         var msg = {"v" => PROTOCOL, "id" => _id, "seq" => _seq, "do" => what};
@@ -345,20 +366,24 @@ class BoardClient {
                     }
                 } else {
                     var e = data["error"];
+                    Diag.error("board: " + (e instanceof String ? e : "failed"));
                     showError(shortError(e instanceof String ? e : "failed"));
                 }
             }
         } else if (code == 401) {
+            Diag.error("HTTP 401 (token)");
             if (status != TOKEN) {
                 errorTone();
             }
             status = TOKEN;          // wait for new settings
         } else if (code >= 400 && code < 500 && isAction(msg)) {
+            Diag.error("HTTP " + code.toString() + ", dropped");
             _queue.remove(msg as Dictionary);  // the board will never accept it: drop
             showError("REJECTED " + code);
             status = ONLINE;
         } else {
             if (status != OFFLINE) {
+                Diag.error("offline (HTTP " + code.toString() + ")");
                 errorTone();         // once when the board goes away, not on every retry
             }
             status = OFFLINE;        // network error or 5xx: retry the same seq
@@ -372,6 +397,7 @@ class BoardClient {
 
     function onTick() as Void {
         var now = nowS();
+        Diag.sample();
         breakAlert(now);
         if (_local != null) {
             if (state != null && (state["tl"] != null || state["bt"] != null)) {
@@ -411,11 +437,14 @@ class BoardClient {
     //! A distinct buzz (and tone) when a point makes a side switch due, wins a
     //! set or ends the match. Only for a new point, not on undo or a new match.
     private function alertFor(prev as Dictionary, next as Dictionary) as Void {
+        var setsBefore = num(prev, "sa") + num(prev, "sb");
+        var setsAfter = num(next, "sa") + num(next, "sb");
+        if (setsAfter > setsBefore && next["win"] == null) {
+            askServe = true;  // ScoreView asks "First serve" for the next set
+        }
         if (!setting("Alerts", true)) {
             return;
         }
-        var setsBefore = num(prev, "sa") + num(prev, "sb");
-        var setsAfter = num(next, "sa") + num(next, "sb");
         var pointsBefore = num(prev, "a") + num(prev, "b") + setsBefore * 1000;
         var pointsAfter = num(next, "a") + num(next, "b") + setsAfter * 1000;
         if (next["win"] != null && prev["win"] == null) {

@@ -26,6 +26,9 @@
   <setting propertyKey="@Properties.Alerts" title="@Strings.AlertsTitle">
     <settingConfig type="boolean"/>
   </setting>
+  <setting propertyKey="@Properties.DebugLog" title="@Strings.DebugLogTitle">
+    <settingConfig type="boolean"/>
+  </setting>
   <setting propertyKey="@Properties.Record" title="@Strings.RecordTitle">
     <settingConfig type="boolean"/>
   </setting>

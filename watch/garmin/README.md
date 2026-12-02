@@ -8,6 +8,8 @@ activity. A Connect IQ **watch app** for button watches:
 - **Instinct 3 AMOLED, fēnix 6 / 7** (all sizes, Pro, no-Wi-Fi): round colour
   screens without a subscreen. Same information, centred; "SERVE #2" in green
   under the serving team's score, alerts in yellow, errors in red.
+- **Venu 4 (41 / 45 mm), Venu X1**: the same round colour layout; touch
+  watches with two buttons, so points are **taps** (see Buttons).
 
 `ScoreView` picks the layout by `WatchUi.getSubscreen()` and computes every
 position from the screen size. The colour launcher icons for these models
@@ -53,7 +55,16 @@ stops at the match end), the watch's own in standalone mode.
 | DOWN | +1 us |
 | START | sync now |
 | BACK | undo (asks "Undo?") |
-| hold UP (MENU) | timeout us / them, end timeout, **break timer** (1-10 min; "stop break" while one runs), new match (asks first; same teams and settings, 0-0), **mode** (scoreboard / watch only), **match settings**, my team, pause / resume recording, save & exit, discard & exit (asks first) |
+| hold UP (MENU) | timeout us / them, end timeout, **break timer** (1-10 min; "stop break" while one runs), new match (asks first; same teams and settings, 0-0; then "first serve: us / them"), **mode** (scoreboard / watch only), **match settings**, my team, **diagnostics**, **debug log** (on / off), pause / resume recording, save & exit, discard & exit (asks first) |
+
+**Touch watches with two buttons** (Venu 4, Venu X1): **tap the left half**
+of the screen for us, **the right half** for them (where the two scores are);
+a second tap within half a second is ignored. **Long-press** the screen for the
+menu. START syncs, BACK undoes (asks first). Swipes up / down do nothing, so a
+brushed screen does not score (a swipe right from the edge is BACK: it asks
+"Undo?"). Wet or sandy fingers make any touchscreen less reliable: try it in
+real play first. On the fēnix 7 / Instinct 3 AMOLED (touch, but with UP / DOWN)
+the buttons score as above.
 
 **Mode** (menu, or "Use scoreboard" in the phone app): *Scoreboard* uses the
 board; *Watch only* scores on the watch and never contacts the board, while the
@@ -77,6 +88,36 @@ on errors", on by default). The app syncs every 20 s
 by default ("Sync interval", 5 to 600 s, or 0 = only with START), so points
 scored by voice or on the board show up too; every own action returns the
 board's state at once. A running timeout is counted down between syncs.
+
+**First serve:** after "New match" (and confirming it) the watch asks "First
+serve: Us / Them". In a match of more than one set it asks again as soon as a
+set ends ("Next set: serve"); the choice starts the next set at 0-0. BACK keeps
+the default (the team that received first in the last set). With a board this
+is the `settings` intent with `team`; in watch only mode an undoable step.
+
+## Diagnostics and logs
+
+Menu → **Diagnostics**: app version, mode, memory in use / available and the
+peak, undo steps kept, the last error (works with Debug log off).
+
+To send a log after a problem, connect the watch to a computer by USB:
+
+1. **Crash report** (the "IQ!" screen): `GARMIN/APPS/LOGS/CIQ_LOG.YML` (some
+   models: `CIQ_LOG.TXT`). The watch writes it by itself; it names the error
+   and the line in the app.
+2. **App log** (one line per action, with memory), **off by default**: turn
+   on **Debug log** (watch menu, or the phone app's settings). Find the app's
+   file in `GARMIN/APPS` (`<NAME>.PRG`, e.g. `A1B2C3D4.PRG`; the newest one if
+   there are several), create an **empty** text file
+   `GARMIN/APPS/LOGS/<NAME>.TXT`, unplug, play, and copy that file back. The
+   watch only writes to it when it exists, and never rotates or trims it
+   (about 45 bytes per action, ~7 KB per long match): delete it afterwards and
+   turn Debug log off again. Lines look like `14:05:09 44/91K point A ok, steps 21`.
+
+Watch only mode keeps undo as a list of small steps replayed from the match
+start (version 1.2.0). The first version kept a full copy of the match per
+point and ran out of the Instinct 2's 96 KB at about 25 points ("Out Of
+Memory" in `LocalBoard.save`); 1.2.0 deletes that old history on start.
 
 ## Settings (Connect IQ phone app → BeachRef → Settings)
 

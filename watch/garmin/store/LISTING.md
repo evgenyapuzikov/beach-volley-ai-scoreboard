@@ -10,7 +10,7 @@ by a Pillow script from the icon and a screenshot). Package: `../bin/beachref.iq
 
 **App type:** Watch App · **Category:** Sports (or the closest category the form offers)
 
-**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition; Instinct 3 (Solar 45 mm, AMOLED 45 / 50 mm); fēnix 6 / 6S / 6 Pro / 6S Pro / 6X Pro; fēnix 7 / 7S / 7X / Pro (the store reads the list from the .iq)
+**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition; Instinct 3 (Solar 45 mm, AMOLED 45 / 50 mm); fēnix 6 / 6S / 6 Pro / 6S Pro / 6X Pro; fēnix 7 / 7S / 7X / Pro; Venu 4 (41 / 45 mm), Venu X1: tap to score (the store reads the list from the .iq)
 
 **Short description:**
 Beach volleyball scoring from your wrist: with a BeachRef scoreboard or on its own, recorded with heart rate.
@@ -38,7 +38,7 @@ With a BeachRef scoreboard: it must be reachable over HTTPS, and the Garmin
 Connect app runs on your phone. Set the scoreboard address, its token and your
 team in the app settings (Connect IQ app → BeachRef → Settings).
 
-**What's new:** Instinct 3 and fēnix 6 / 7 support (colour layout for round screens); break timer (menu, BREAK m:ss, buzz at the end).
+**What's new (1.2.0):** fixes a crash in watch only mode after about 25 points (out of memory); asks who serves first after "New match" and before each set; Diagnostics screen (memory, last error) and an optional debug log; Venu 4 / X1 support (tap left / right to score); Instinct 3 and fēnix 6 / 7 support; break timer (menu, BREAK m:ss, buzz at the end).
 
 **Privacy policy URL:**
 https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/blob/main/watch/garmin/store/PRIVACY.md

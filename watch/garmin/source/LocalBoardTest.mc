@@ -36,6 +36,20 @@ class T {
         return d[key] as Object?;
     }
 
+    //! The key fields of a state, to compare positions.
+    static function key(b as LocalBoard) as String {
+        var keys = ["a", "b", "sa", "sb", "set", "srv", "p", "left", "ta", "tb", "win", "sw", "over"];
+        var out = "";
+        for (var i = 0; i < keys.size(); i++) {
+            out += str(at(b.state, keys[i] as String)) + ",";
+        }
+        return out;
+    }
+
+    static function isTrue(v as Object?) as Boolean {
+        return v instanceof Boolean && v;
+    }
+
     static function str(v as Object?) as String {
         return v == null ? "null" : (v as Object).toString();
     }
@@ -194,5 +208,61 @@ function localBreakTimer(logger as Logger) as Boolean {
     T.expect(T.at(b.snapshot(), "tl") != null, true);
     b.startBreak(120);                               // and a break replaces a timeout
     T.expect(T.at(b.snapshot(), "tl"), null);
+    return true;
+}
+
+(:test)
+function localUndoReplaysEveryStepOfALongMatch(logger as Logger) as Boolean {
+    var b = T.fresh(21, 3, 2);
+    var seen = [] as Array<String>;
+    var pattern = ["A", "B", "B", "A", "A", "A", "B"];
+    var n = 0;
+    while (T.at(b.state, "win") == null && n < 400) {
+        seen.add(T.key(b));
+        if (n % 37 == 5 && !T.isTrue(T.at(b.state, "over"))) {
+            b.apply("timeout", n % 2 == 0 ? "A" : "B");  // counted timeouts are undo steps too
+        } else {
+            var t = pattern[n % pattern.size()] as String;
+            if ((T.at(b.state, "set") as Number) == 2) {  // B wins set 2: three sets
+                t = t.equals("A") ? "B" : "A";
+            }
+            b.apply("point", t);
+        }
+        n++;
+    }
+    T.expect(T.at(b.state, "win") != null, true);
+    T.expect(b.eventCount() > 100, true);  // three sets
+    // Undo every step: each earlier position comes back exactly.
+    for (var i = seen.size() - 1; i >= 0; i--) {
+        if (T.isTrue(T.at(b.apply("undo", null), "ok"))) {
+            T.expect(T.key(b), seen[i]);
+        }
+    }
+    T.expect(T.at(b.state, "a"), 0);
+    T.expect(T.at(b.state, "set"), 1);
+    T.expect(T.at(b.apply("undo", null), "error"), "nothing_to_undo");
+    return true;
+}
+
+(:test)
+function localServeAtStartAndBetweenSets(logger as Logger) as Boolean {
+    var b = T.fresh(21, 3, 2);
+    T.expect(T.at(b.apply("serve", "B"), "ok"), true);  // at 0-0
+    T.expect(T.at(b.state, "srv"), "B");
+    T.scoreTimes(b, "A", 21);                           // A wins set 1
+    T.expect(T.at(b.state, "over"), true);
+    T.expect(T.at(b.state, "srv"), "A");                // default: A received first in set 1
+    T.expect(T.at(b.apply("serve", "B"), "ok"), true);  // they choose B: set 2 starts now
+    T.expect(T.at(b.state, "set"), 2);
+    T.expect(T.at(b.state, "over"), false);
+    T.expect(T.at(b.state, "a"), 0);
+    T.expect(T.at(b.state, "srv"), "B");
+    T.expect(T.at(b.state, "p"), 1);
+    b.apply("point", "A");
+    T.expect(T.at(b.apply("serve", "B"), "ok"), false);  // not after the first point
+    b.apply("undo", null);
+    b.apply("undo", null);                              // the choice is an undo step
+    T.expect(T.at(b.state, "set"), 1);
+    T.expect(T.at(b.state, "over"), true);
     return true;
 }
