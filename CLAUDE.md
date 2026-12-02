@@ -132,6 +132,7 @@ Must implement complete, deterministic beach volleyball logic:
   - **Climate screen on request** (`show_climate`): static `BOX 41C` / `RH 30%` for 8 s, never on the scoreboard. **Overheat dimming** (`display::ThermalGovernor`): panel dims from 55 °C box temperature to 10 % at 65 °C (red status pixel), recovering 3 °C lower; panel brightness = Kconfig level × admin day/sunset % × overheat factor.
 
 ### C. `voice_agent/` & `prompts/` (Voice AI Pipeline)
+Where speech recognition and speech output run, and why the ESP32-S3 stays (cloud for free speech, on-board fixed commands): [`docs/hardware_voice.md`](docs/hardware_voice.md).
 - **Preferred Architecture (Turn-Based, Low Cost & Wind-Resilient):**
   - Local `ESP-SR` wake word (e.g., *"Hey Ref"*) → play short local chime → capture 3–5 s audio clip via ES7210 AEC → send to Cloud AI (**Gemini Flash native audio** or **STT → LLM → TTS**) with tool calling → execute tool on `MatchEngine` → update P5 display → play spoken response.
 - **Optional Realtime Mode:** Support swappable transport for **Gemini Live / OpenAI Realtime WebSocket** (auto-close after ~15 s silence to avoid burning idle audio tokens).
