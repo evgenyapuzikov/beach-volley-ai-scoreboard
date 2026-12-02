@@ -10,8 +10,14 @@ score from rules.
 
 The Garmin app lives in [`watch/garmin/`](../watch/garmin/README.md).
 
-Transport now: HTTPS (`POST /watch`, through Garmin Connect on the phone).
-Later the same messages go over BLE (phase 4C); only the transport changes.
+Transports:
+
+- **HTTPS** (`POST /watch`, this document): through Garmin Connect on the
+  phone. Used by the cloud demo; needs a publicly trusted certificate, so it
+  cannot reach a board on a phone hotspot directly.
+- **Bluetooth LE** ([watch_ble.md](watch_ble.md), planned for phase 4C): the
+  product's link, watch straight to the board, no phone or server; the same
+  intents and state in 20-byte binary frames, plus pairing.
 
 Implemented once in `firmware/components/admin_core` (`AdminCore::watch`),
 so the board, the simulator and the cloud demo all speak it.
@@ -90,7 +96,7 @@ sends `{"do": "settings", "team": ...}` after "New match" and after each set
 ## Token
 
 The endpoint is open because a watch cannot log in.
-On a public URL (cloud demo, future relay) set a **token** on the admin page
+On a public URL (cloud demo) set a **token** on the admin page
 (`PUT /api/v1/watch {"token": "..."}`, PIN; write-only, kept as a secret).
 Then `/watch` needs it, as header
 `X-BeachRef-Token: <token>` or query `?token=<token>` (for apps that can only
