@@ -64,6 +64,16 @@ class Recognizer:
         self.grammar = json.dumps([p.lower() for p in self.phrases] + ["[unk]"])
         self._vosk = vosk
 
+    def transcribe(self, wav_bytes: bytes) -> str:
+        """Free speech to text (no phrase list), for AI providers that take text."""
+        with wave.open(io.BytesIO(wav_bytes), "rb") as w:
+            if w.getframerate() != self.RATE or w.getnchannels() != 1 or w.getsampwidth() != 2:
+                raise ValueError("expected 16 kHz mono 16-bit audio")
+            pcm = w.readframes(w.getnframes())
+        rec = self._vosk.KaldiRecognizer(self.model, self.RATE)
+        rec.AcceptWaveform(pcm)
+        return json.loads(rec.FinalResult()).get("text", "")
+
     def recognize(self, wav_bytes: bytes) -> tuple[str | None, float, str]:
         """(command id or None, confidence 0..1, heard text)."""
         with wave.open(io.BytesIO(wav_bytes), "rb") as w:

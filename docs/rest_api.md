@@ -115,8 +115,12 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
 ## LLM (PIN)
 
 `GET /llm` → `{provider, model, api_key_set}`.
-`PUT /llm {provider?, model?, api_key?}`: `provider` is `gemini` / `openai` /
-`groq`; `model` is 1–64 chars; `api_key` is write-only, and `""` removes it.
+`PUT /llm {provider?, model?, api_key?}`: `provider` is `gemini` / `openrouter`
+/ `openai` / `anthropic` / `groq`; `model` is 0–64 chars, `""` = the
+provider's default (a new provider without a model resets it to `""`);
+`api_key` is write-only, and `""` removes it. The simulator's voice service
+uses these (provider, model, key) when a key is set
+([simulator/voice/README.md](../simulator/voice/README.md), "AI providers").
 
 ## Wi-Fi (PIN)
 

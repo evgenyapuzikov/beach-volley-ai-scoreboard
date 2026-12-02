@@ -57,11 +57,14 @@ def make_provider(args):
         for _ in range(1000):
             fake.add(Reply(text="(fake provider) I heard you, but I am only a test double."))
         return fake
-    from provider_gemini import Gemini
-    key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if not key or key == "your-gemini-api-key":
-        sys.exit("No Gemini API key: set GEMINI_API_KEY or create simulator/voice/.env "
+    import providers
+    key = providers.env_key(args.llm)
+    if not key:
+        sys.exit(f"No {args.llm} API key: set {providers.ENV_KEYS[args.llm]} or put it in simulator/voice/.env "
                  "(see .env.example), or use --fake.")
+    if args.llm != "gemini":
+        return providers.make(args.llm, key, args.llm_model)
+    from provider_gemini import Gemini
     split = lambda v: [m.strip() for m in v.split(",") if m.strip()]
     return Gemini(api_key=key, models=split(args.model), tts_models=split(args.tts_model),
                   timeout_s=args.timeout)
@@ -110,6 +113,11 @@ def main() -> None:
                     help="seconds before a Gemini request is abandoned (then retried / next model)")
     ap.add_argument("--no-tts", action="store_true", help="print replies instead of speaking them")
     ap.add_argument("--fake", action="store_true", help="offline test double instead of Gemini")
+    ap.add_argument("--llm", choices=["gemini", "openrouter", "openrouter_audio", "openai", "anthropic", "groq"], default="gemini",
+                    help="AI provider (key: GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY / "
+                         "ANTHROPIC_API_KEY / GROQ_API_KEY, or simulator/voice/.env); all but gemini get a "
+                         "Vosk transcript of the spoken request and no speech output")
+    ap.add_argument("--llm-model", default="", help="model for --llm other than gemini (default: the provider's)")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--local", action="store_true",
                       help="local commands only (docs/local_commands.md): no LLM, no API key")
@@ -140,7 +148,13 @@ def main() -> None:
             except RuntimeError as e:
                 sys.exit(f"{e}. Or type commands: --text")
     provider = None if args.local else make_provider(args)
-    referee = Referee(board, provider, persona) if provider else None
+    transcriber = None
+    if provider is not None and not getattr(provider, "hears_audio", True) and not args.text:
+        # A text-only model hears the clip through a free Vosk transcript.
+        from local_asr import Recognizer
+        asr = recognizer if isinstance(recognizer, Recognizer) else Recognizer(model_path=args.vosk_model)
+        transcriber = asr.transcribe
+    referee = Referee(board, provider, persona, transcriber=transcriber) if provider else None
     speak = not (args.no_tts or args.fake)
     if not args.text or speak:
         import audio

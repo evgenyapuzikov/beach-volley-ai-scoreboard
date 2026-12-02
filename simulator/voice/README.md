@@ -50,6 +50,33 @@ python simulator/voice/harness.py --fake --text     # no LLM at all (wiring chec
 Model names change often. If Google renames them, pass the current ones
 (see the Gemini models page) rather than editing code.
 
+## AI providers
+
+Gemini is the default; the others work the same way through the tool contract:
+
+| `--llm` | Key (environment or `.env`) | Default model(s) | Audio |
+|---|---|---|---|
+| `gemini` | `GEMINI_API_KEY` | as `--model` above | hears the clip itself; speech output (TTS) |
+| `openrouter` | `OPENROUTER_API_KEY` | `openrouter/free`, then free tool-capable fallbacks (`provider_openai.py`) | transcript |
+| `openrouter_audio` | `OPENROUTER_API_KEY` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` (the free audio + tools model) | hears the clip itself; **OpenRouter requires a balance of at least $0.50 for audio input**, free model or not (else HTTP 402) |
+| `openai` | `OPENAI_API_KEY` | `gpt-6-luna` | transcript |
+| `anthropic` | `ANTHROPIC_API_KEY` (needs `pip install anthropic`) | `claude-opus-5-5`, effort `low`, server-side refusal fallback on | transcript |
+| `groq` | `GROQ_API_KEY` | `openai/gpt-oss-120b` | transcript |
+
+`--llm-model` picks another model (the defaults stay as fallbacks). "Transcript"
+means the player's clip goes through Vosk free speech recognition first
+(on the PC only: Vosk does not run on the board, which has no free
+speech-to-text, so the board needs a provider that hears the clip: Gemini or
+`openrouter_audio`)
+(`local_asr.Recognizer.transcribe`) and the model gets the text; the reply is
+printed (harness) or spoken by the browser (page). Free OpenRouter models change
+often and are rate-limited; a busy one is retried once, then the next is tried.
+
+On the simulator page (`server.py --voice`), the admin page's **Settings → AI
+referee** (provider, model, write-only key) wins over `--llm` and the
+environment as soon as a key is set there, and a change takes effect at the next
+request; the key never goes back to the browser.
+
 **Busy models:** Gemini models are often overloaded (HTTP 503/504; the full
 Flash models were unusable when this was written while Flash-Lite answered
 in ~1 s). Each request times out after `--timeout` seconds, is retried once,

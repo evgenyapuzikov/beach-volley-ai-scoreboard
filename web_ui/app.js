@@ -211,7 +211,10 @@ async function loadSettings() {
   const llm = await tryApi("GET", "/llm");
   if (llm) {
     const lf = $("llmForm");
-    fillSelect(lf.elements.provider, opts.providers, { gemini: "Google Gemini", openai: "OpenAI", groq: "Groq" });
+    fillSelect(lf.elements.provider, opts.providers, {
+      gemini: "Google Gemini", openrouter: "OpenRouter", openrouter_audio: "OpenRouter (hears audio)", openai: "OpenAI (ChatGPT)", anthropic: "Anthropic (Claude)", groq: "Groq",
+    });
+    lf.elements.provider.onchange = () => { lf.elements.model.value = ""; };  // that provider's default
     lf.elements.provider.value = llm.provider;
     lf.elements.model.value = llm.model;
     lf.elements.api_key.value = "";

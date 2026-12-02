@@ -199,6 +199,10 @@ class AdminCore {
   /// without spaces.
   bool set_watch_token(const std::string& token);
 
+  /// The AI referee settings for the owner's voice service (never sent to the
+  /// page: the key is write-only there). `model` "" = the provider's default.
+  void llm_config(std::string* provider, std::string* model, std::string* api_key);
+
   // ---- Bluetooth LE watch link (docs/watch_ble.md) ---------------------------------
   // The NimBLE peripheral (component ble_watch) calls these with the bytes of
   // the GATT characteristics; the rules are the same as POST /watch.
@@ -271,7 +275,7 @@ class AdminCore {
     std::string brightness_mode = "day";
   } settings_;
   std::string llm_provider_ = "gemini";
-  std::string llm_model_ = "gemini-3.5-flash-lite";
+  std::string llm_model_;  // "" = the provider's default model
   std::vector<SavedNetwork> networks_;
   std::vector<std::string> history_;  // summary JSON objects, newest first
 

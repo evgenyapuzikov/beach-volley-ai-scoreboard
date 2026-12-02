@@ -441,9 +441,13 @@ def main() -> None:
                     help="set this admin PIN at startup if none is set yet ($BEACHREF_ADMIN_PIN)")
     v = ap.add_argument_group("voice control on the page (needs: pip install -r simulator/voice/requirements.txt)")
     v.add_argument("--voice", action="store_true", help="turn on /api/voice and the page's talk button")
-    v.add_argument("--llm", choices=["gemini", "fake", "none"], default="gemini",
-                   help="referee for anything that is not a local command (gemini needs GEMINI_API_KEY "
-                        "or simulator/voice/.env; default: gemini)")
+    v.add_argument("--llm", choices=["gemini", "openrouter", "openrouter_audio", "openai", "anthropic", "groq", "fake", "none"],
+                   default=os.environ.get("BEACHREF_LLM", "gemini"),
+                   help="AI referee for anything that is not a local command, when no key is set on the admin "
+                        "page; the key comes from GEMINI_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY / "
+                        "ANTHROPIC_API_KEY / GROQ_API_KEY or simulator/voice/.env (default: gemini)")
+    v.add_argument("--llm-model", default=os.environ.get("BEACHREF_LLM_MODEL", ""),
+                   help="model for --llm (default: the provider's)")
     v.add_argument("--no-local", action="store_true", help="skip local commands (Vosk)")
     v.add_argument("--vosk-model", default=os.environ.get("BEACHREF_VOSK_MODEL") or None,
                    help="Vosk model directory (default: download the small English one)")
@@ -462,14 +466,13 @@ def main() -> None:
         sys.path.insert(0, str(VOICE_DIR))
         from harness import load_dotenv
         import web_voice
+        import providers
         load_dotenv(VOICE_DIR / ".env")
-        key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if key == "your-gemini-api-key":
-            key = None
+        key = providers.env_key(args.llm) if args.llm in providers.NAMES else None
         voice_factory = lambda s: web_voice.build(  # noqa: E731
             s, local=not args.no_local, llm=args.llm, vosk_model=args.vosk_model, persona=args.persona,
             commentary=args.commentary, per_minute=args.voice_per_minute, llm_per_day=args.llm_per_day,
-            max_seconds=args.max_seconds, api_key=key)
+            max_seconds=args.max_seconds, api_key=key, model=args.llm_model)
 
     sim = shlex.split(args.sim_cmd, posix=os.name != "nt") if args.sim_cmd else find_sim(args.sim)
     httpd, sim = serve(sim, args.host, args.port, args.state, args.pin, voice_factory,

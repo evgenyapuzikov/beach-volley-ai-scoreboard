@@ -92,7 +92,7 @@ if(BEACHREF_BUILD_SIMULATOR)
              COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/simulator/voice/commands_doc.py --check)
     # Desktop voice harness with the scripted fake LLM (no network, no SDK).
     add_test(NAME voice_harness_python
-             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_referee test_local test_web_voice
+             COMMAND ${Python3_EXECUTABLE} -m unittest -v test_referee test_local test_web_voice test_providers
              WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/simulator/voice/tests)
     set_tests_properties(voice_harness_python PROPERTIES
       ENVIRONMENT "BEACHREF_SIM=$<TARGET_FILE:beachref_sim>"

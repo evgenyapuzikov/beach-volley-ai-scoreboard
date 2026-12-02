@@ -83,14 +83,19 @@ def score_violations(text: str, status: dict, extra_pairs: list[tuple[int, int]]
 class TurnResult:
     text: str  # what to say (may be "")
     tool_calls: list[dict] = field(default_factory=list)  # [{"name", "args", "result"}]
+    heard: str = ""  # the transcript, when the provider needed one (text-only models)
     guarded: bool = False  # the LLM's reply was replaced by the engine's announcement
     rounds: int = 0
 
 
 class Referee:
-    def __init__(self, board, provider: Provider, persona: dict, language: str = "English"):
+    def __init__(self, board, provider: Provider, persona: dict, language: str = "English",
+                 transcriber=None):
         self.board = board
         self.provider = provider
+        # Speech to text for providers that take text only (hears_audio False):
+        # wav bytes -> text (local_asr.Recognizer.transcribe).
+        self.transcriber = transcriber
         self.persona = persona
         self.language = language
         self.tools = load_tools()
@@ -99,6 +104,14 @@ class Referee:
     def turn(self, text: str | None = None, audio_wav: bytes | None = None) -> TurnResult:
         if not text and not audio_wav:
             raise ValueError("need text or audio")
+        heard = ""
+        if audio_wav and not text and not getattr(self.provider, "hears_audio", True):
+            if self.transcriber is None:
+                raise RuntimeError("this AI provider takes text: speech to text (Vosk) is needed")
+            text = heard = (self.transcriber(audio_wav) or "").strip()
+            audio_wav = None
+            if not text:
+                return TurnResult(text="")  # nothing understood: the caller says "say again"
         status = self.board.status()
         conv = self.provider.start(system_prompt(self.persona, status, self.language), self.tools)
 
@@ -111,7 +124,7 @@ class Referee:
                        "The player's spoken request is attached as audio.")
         reply: Reply = conv.send_user("\n".join(context), audio_wav)
 
-        result = TurnResult(text="")
+        result = TurnResult(text="", heard=heard)
         announcement = None
         set_pairs: list[tuple[int, int]] = []
         while reply.calls and result.rounds < MAX_TOOL_ROUNDS:

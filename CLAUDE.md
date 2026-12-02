@@ -160,7 +160,7 @@ Must implement complete, deterministic beach volleyball logic:
 - **Admin Access:** Advertise `http://beachref.local` via mDNS and briefly show the IP on the LED matrix on connect. The address screen alternates with a **QR code** of `HTTP://<ip>` (21×21 modules; `display_ui/qr.hpp`), since `.local` names do not resolve in many Android browsers. Protect configuration endpoints with a configurable PIN/password (no default PIN; score controls stay open). The REST contract is [`docs/rest_api.md`](docs/rest_api.md), implemented once in pure C++17 by `firmware/components/admin_core` (`AdminCore::handle`: request in, response out; platform access through ports). The simulator runs it inside `beachref_sim`; the firmware serves it via `esp_http_server`.
 - **Admin UI Features (<50 KB gzipped mobile-first SPA, embedded gzipped in the firmware so the setup page is never missing):**
   - Wi-Fi hotspot manager.
-  - LLM provider selector (`Gemini` / `OpenAI` / `Groq`) + API key entry (write-only masked field).
+  - LLM provider selector (`Gemini` / `OpenRouter` / `OpenRouter (hears audio)` / `OpenAI` / `Anthropic` / `Groq`) + model (empty = provider default) + API key entry (write-only masked field). Gemini and OpenRouter-audio models hear the clip itself (what the board needs: ESP-SR has no free speech-to-text); the others get a Vosk transcript, in the simulator only (`simulator/voice/providers.py`).
   - Referee persona selector, language, commentary frequency (*Silent / Helpful / Trash-Talk*), speech speed.
   - Speaker volume & LED brightness sliders (daylight vs. sunset).
   - Live manual scoreboard controls (`+A`, `+B`, `Undo`, `Swap Sides`, `New Match`) and match history viewer.

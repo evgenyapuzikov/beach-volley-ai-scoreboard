@@ -300,8 +300,17 @@ TEST_F(AdminCoreTest, LlmKeyIsWriteOnlyAndSecret) {
   EXPECT_EQ(secrets.m.at("llm_api_key"), "sk-secret");
   for (const auto& kv : store.m) EXPECT_EQ(kv.second.find("sk-secret"), std::string::npos) << kv.first;
 
-  EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"provider":"acme"})")), "\"provider\" must be one of gemini, openai, groq");
-  EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"model":""})")), "\"model\" must be a string of 1..64 characters");
+  EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"provider":"acme"})")), "\"provider\" must be one of gemini, openrouter, openrouter_audio, openai, anthropic, groq");
+  // "" = the provider's default model; another provider without a model resets it.
+  EXPECT_EQ(parse(req("PUT", "/api/v1/llm", R"({"model":"my-model"})")).get("model")->text, "my-model");
+  EXPECT_EQ(parse(req("PUT", "/api/v1/llm", R"({"provider":"openrouter"})")).get("model")->text, "");
+  EXPECT_EQ(parse(req("PUT", "/api/v1/llm", R"({"provider":"anthropic","model":"claude-opus-5-5"})")).get("model")->text,
+            "claude-opus-5-5");
+  EXPECT_EQ(err(req("PUT", "/api/v1/llm", "{\"model\":\"" + std::string(65, 'm') + "\"}")),
+            "\"model\" must be a string of 0..64 characters (\"\" = the provider's default)");
+  std::string provider, model, key;
+  core.llm_config(&provider, &model, &key);
+  EXPECT_EQ(provider + "/" + model + "/" + key, "anthropic/claude-opus-5-5/sk-secret");  // for the voice service
   EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"key":"x"})")), "unknown field \"key\"");
 
   EXPECT_FALSE(parse(req("PUT", "/api/v1/llm", R"({"api_key":""})")).get("api_key_set")->boolean);
