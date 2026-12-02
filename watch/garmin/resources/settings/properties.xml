@@ -3,6 +3,10 @@
   <property id="ServerUrl" type="string"></property>
   <!-- false = "Watch only": score on the watch, never contact the board (URL and token stay saved). -->
   <property id="UseBoard" type="boolean">true</property>
+  <!-- Bluetooth straight to the board (docs/watch_ble.md) instead of the URL. -->
+  <property id="UseBle" type="boolean">false</property>
+  <!-- The board's four-digit code (BR-4821 -> 4821); -1 = none (watch menu: Find board). -->
+  <property id="BoardCode" type="number">-1</property>
   <!-- Webhook token set on the board's admin page (empty if none). -->
   <property id="Token" type="string"></property>
   <!-- 0 = team A, 1 = team B: which side "US" is. -->

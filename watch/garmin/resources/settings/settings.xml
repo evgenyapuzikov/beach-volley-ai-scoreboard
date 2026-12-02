@@ -2,6 +2,12 @@
   <setting propertyKey="@Properties.ServerUrl" title="@Strings.UrlTitle">
     <settingConfig type="alphaNumeric"/>
   </setting>
+  <setting propertyKey="@Properties.UseBle" title="@Strings.UseBleTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.BoardCode" title="@Strings.BoardCodeTitle">
+    <settingConfig type="numeric" min="-1" max="9999"/>
+  </setting>
   <setting propertyKey="@Properties.UseBoard" title="@Strings.UseBoardTitle">
     <settingConfig type="boolean"/>
   </setting>

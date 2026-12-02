@@ -3,8 +3,10 @@
 Status: **in progress.** Done (host-tested, simulator): the frame codec and
 the link logic (pairing, seq, REST) in `admin_core`; the panel's pairing
 screen and address QR code; the `pair_watch` tool and "pair watch" voice
-command; the admin page section. Waiting for the board: the NimBLE peripheral.
-Next: the watch side. This is the product's
+command; the admin page section; the watch side (`watch/garmin`: `BleFrames.mc`
+with unit tests against the board's bytes, `BleLink.mc`, Mode / Find board),
+checked in the Connect IQ simulator without a radio. Waiting for the board:
+the NimBLE peripheral, and a first test of the whole link. This is the product's
 watch link: the watch talks to the board directly, with no phone, no Garmin
 Connect app, no internet and no server in between. HTTPS `POST /watch`
 ([watch_protocol.md](watch_protocol.md)) stays for the cloud demo.
@@ -188,7 +190,7 @@ the PAIR reply and an HMAC on every intent.
 | Voice "pair watch" / tool `pair_watch` | **done** | yes |
 | Admin page: board code, pair, paired watches, forget | **done**: `web_ui` (Settings → Bluetooth watches) | yes: simulator |
 | Simulator `ble` command (frames without a radio) | **done** | yes |
-| Watch: BLE transport, Find board, pairing, reconnect | `watch/garmin` (`BleLink.mc`) | partly: the Connect IQ simulator talks BLE only through a Nordic nRF52 USB dongle |
+| Watch: BLE transport, Find board, pairing, reconnect | **done**: `watch/garmin` (`BleFrames.mc`, `BleLink.mc`); untested against a board | partly: frames unit-tested; the Connect IQ simulator talks BLE only through a Nordic nRF52 USB dongle |
 
 Open points to check on hardware: Connect IQ BLE on each watch model;
 whether a profile with three characteristics registers everywhere; time to

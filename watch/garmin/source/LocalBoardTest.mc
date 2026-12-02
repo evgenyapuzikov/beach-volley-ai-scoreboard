@@ -50,6 +50,14 @@ class T {
         return v instanceof Boolean && v;
     }
 
+    static function hex(b as ByteArray) as String {
+        var out = "";
+        for (var i = 0; i < b.size(); i++) {
+            out += (b[i] as Number).format("%02x");
+        }
+        return out;
+    }
+
     static function str(v as Object?) as String {
         return v == null ? "null" : (v as Object).toString();
     }

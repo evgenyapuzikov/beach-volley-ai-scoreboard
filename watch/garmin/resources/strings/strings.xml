@@ -2,6 +2,8 @@
   <string id="AppName">BeachRef</string>
   <string id="UrlTitle">Scoreboard URL (…/watch)</string>
   <string id="TokenTitle">Watch token</string>
+  <string id="UseBleTitle">Bluetooth to the board (no phone needed)</string>
+  <string id="BoardCodeTitle">Board code (BR-4821: 4821; watch menu: Find board)</string>
   <string id="UseBoardTitle">Use scoreboard (off = watch only)</string>
   <string id="TeamTitle">My team</string>
   <string id="TeamA">Team A (first team)</string>
