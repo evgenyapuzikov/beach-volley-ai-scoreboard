@@ -1,0 +1,432 @@
+// SPDX-License-Identifier: MIT
+//
+// Bluetooth LE link to the board (docs/watch_ble.md): scan for "BR-xxxx",
+// connect, subscribe to State, say HELLO (or PAIR after Find board), then
+// carry the watch protocol's messages as 20-byte frames. BoardClient sees the
+// same replies as over HTTPS ({"ok", "dup", "error", "s"} through onReceive),
+// so its queue, seq retries, alerts and recording work unchanged.
+//
+// Connect IQ allows one GATT operation at a time; the setup is a chain of
+// callbacks (descriptor write -> Info read -> HELLO write -> State
+// notification) and the client sends one message at a time.
+
+import Toybox.Application;
+import Toybox.BluetoothLowEnergy;
+import Toybox.Lang;
+import Toybox.Math;
+import Toybox.Time;
+import Toybox.Timer;
+
+class BleLink extends BluetoothLowEnergy.BleDelegate {
+    enum {
+        IDLE,
+        SCANNING,    // looking for the chosen board
+        CONNECTING,
+        SETUP,       // subscribing, reading Info, HELLO / PAIR
+        READY,
+        FINDING,     // Find board: collecting the boards in range
+    }
+
+    const REPLY_MS = 3000;   // no State ack by then: the client retries
+    const RESCAN_MS = 3000;  // after a lost connection
+    const FIND_MS = 8000;
+
+    var linkState as Number = IDLE;
+    var lastError as String? = null;  // "not paired", "pairing closed", ...
+
+    private var _client as BoardClient;
+    private var _code as Number = -1;
+    private var _pair as Boolean = false;  // send PAIR instead of HELLO (after Find board)
+    private var _device as BluetoothLowEnergy.Device? = null;
+    private var _intent as BluetoothLowEnergy.Characteristic? = null;
+    private var _state as BluetoothLowEnergy.Characteristic? = null;
+    private var _info as BluetoothLowEnergy.Characteristic? = null;
+    private var _na as String = "Team 1";
+    private var _nb as String = "Team 2";
+    private var _pending as Dictionary? = null;  // message waiting for its State frame
+    private var _hello as Boolean = false;       // HELLO / PAIR waiting for its State frame
+    private var _lastCounter as Number = -1;
+    private var _timer as Timer.Timer = new Timer.Timer();
+    private var _timerFor as Symbol? = null;  // :reply, :rescan, :find
+    private var _found as Dictionary = {};     // Find board: name -> pairing open
+    private var _onFound as Method? = null;
+    private var _registered as Boolean = false;
+
+    function initialize(client as BoardClient) {
+        BleDelegate.initialize();
+        _client = client;
+    }
+
+    static function supported() as Boolean {
+        return Toybox has :BluetoothLowEnergy;
+    }
+
+    // ---- Control -----------------------------------------------------------------
+
+    //! Connect to board `code`; `pair` sends PAIR (the board must be in pairing).
+    function start(code as Number, pair as Boolean) as Void {
+        stop();
+        _code = code;
+        _pair = pair;
+        lastError = null;
+        if (!prepare()) {
+            return;
+        }
+        linkState = SCANNING;
+        scan(true);
+        Diag.log("ble: searching " + BleFrames.boardName(code) + (pair ? " (pair)" : ""));
+    }
+
+    function stop() as Void {
+        stopTimer();
+        if (linkState == SCANNING || linkState == FINDING) {
+            scan(false);
+        }
+        if (_device != null) {
+            try {
+                BluetoothLowEnergy.unpairDevice(_device as BluetoothLowEnergy.Device);
+            } catch (e) {
+                // already gone
+            }
+        }
+        _device = null;
+        _intent = null;
+        _state = null;
+        _info = null;
+        _pending = null;
+        _hello = false;
+        linkState = IDLE;
+    }
+
+    function isReady() as Boolean {
+        return linkState == READY;
+    }
+
+    //! Find board: scan for FIND_MS, then onFound(found as Dictionary name -> pairing open).
+    function find(onFound as Method) as Void {
+        stop();
+        if (!prepare()) {
+            onFound.invoke({});
+            return;
+        }
+        _found = {};
+        _onFound = onFound;
+        linkState = FINDING;
+        scan(true);
+        startTimer(:find, FIND_MS);
+    }
+
+    //! One watch protocol message. False if the link is not ready (the
+    //! client then counts it as offline and retries later).
+    function send(msg as Dictionary) as Boolean {
+        if (linkState != READY || _intent == null) {
+            return false;
+        }
+        _pending = msg;
+        try {
+            (_intent as BluetoothLowEnergy.Characteristic).requestWrite(BleFrames.encodeIntent(msg),
+                {:writeType => BluetoothLowEnergy.WRITE_TYPE_WITH_RESPONSE});
+        } catch (e) {
+            _pending = null;
+            return false;
+        }
+        startTimer(:reply, REPLY_MS);
+        return true;
+    }
+
+    // ---- BleDelegate ---------------------------------------------------------------
+
+    function onScanResults(results as BluetoothLowEnergy.Iterator) as Void {
+        for (var r = results.next(); r != null; r = results.next()) {
+            var result = r as BluetoothLowEnergy.ScanResult;
+            if (!hasService(result)) {
+                continue;
+            }
+            var name = result.getDeviceName();
+            if (!(name instanceof String)) {
+                continue;
+            }
+            if (linkState == FINDING) {
+                var data = result.getManufacturerSpecificData(BleFrames.COMPANY);
+                _found[name] = data != null && data.size() > 0 && (data[0] & 1) != 0;
+            } else if (linkState == SCANNING && name.equals(BleFrames.boardName(_code))) {
+                scan(false);
+                linkState = CONNECTING;
+                try {
+                    _device = BluetoothLowEnergy.pairDevice(result);
+                } catch (e) {
+                    Diag.error("ble: connect failed");
+                    retryLater();
+                }
+                return;
+            }
+        }
+    }
+
+    function onConnectedStateChanged(device as BluetoothLowEnergy.Device,
+                                     state as BluetoothLowEnergy.ConnectionState) as Void {
+        if (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
+            var service = device.getService(BluetoothLowEnergy.stringToUuid(BleFrames.SERVICE));
+            if (service == null) {
+                Diag.error("ble: no BeachRef service");
+                retryLater();
+                return;
+            }
+            _intent = service.getCharacteristic(BluetoothLowEnergy.stringToUuid(BleFrames.INTENT));
+            _state = service.getCharacteristic(BluetoothLowEnergy.stringToUuid(BleFrames.STATE));
+            _info = service.getCharacteristic(BluetoothLowEnergy.stringToUuid(BleFrames.INFO));
+            if (_intent == null || _state == null || _info == null) {
+                Diag.error("ble: characteristics missing");
+                retryLater();
+                return;
+            }
+            linkState = SETUP;
+            // 1. Notifications on State.
+            var cccd = (_state as BluetoothLowEnergy.Characteristic).getDescriptor(BluetoothLowEnergy.cccdUuid());
+            if (cccd != null) {
+                cccd.requestWrite([0x01, 0x00]b);
+            } else {
+                readInfo();
+            }
+        } else {
+            Diag.log("ble: disconnected");
+            lost();
+        }
+    }
+
+    function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, status as BluetoothLowEnergy.Status) as Void {
+        readInfo();  // 2.
+    }
+
+    function onCharacteristicRead(characteristic as BluetoothLowEnergy.Characteristic,
+                                  status as BluetoothLowEnergy.Status, value as ByteArray) as Void {
+        if (linkState != SETUP) {
+            return;
+        }
+        var info = BleFrames.decodeInfo(value);
+        if (info != null) {
+            _na = info["na"] as String;
+            _nb = info["nb"] as String;
+        }
+        // 3. HELLO, or PAIR right after Find board.
+        _hello = true;
+        try {
+            (_intent as BluetoothLowEnergy.Characteristic).requestWrite(BleFrames.encodeHello(_pair, watchId()),
+                {:writeType => BluetoothLowEnergy.WRITE_TYPE_WITH_RESPONSE});
+        } catch (e) {
+            retryLater();
+        }
+        startTimer(:reply, REPLY_MS);
+    }
+
+    function onCharacteristicWrite(characteristic as BluetoothLowEnergy.Characteristic,
+                                   status as BluetoothLowEnergy.Status) as Void {
+        if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
+            fail();  // the client retries the same seq
+        }
+    }
+
+    //! State frames: the reply to HELLO / the pending message, or a change
+    //! made elsewhere (voice, another watch).
+    function onCharacteristicChanged(characteristic as BluetoothLowEnergy.Characteristic, value as ByteArray) as Void {
+        var d = BleFrames.decodeState(value, _na, _nb);
+        if (d == null) {
+            return;
+        }
+        var s = d["s"] as Dictionary;
+        var result = d["result"] as Number;
+        var err = d["error"] as Number;
+        if (_hello) {
+            _hello = false;
+            stopTimer();
+            if (result == BleFrames.RESULT_ERROR) {
+                lastError = BleFrames.errorText(err);
+                Diag.error("ble: " + lastError);
+                linkState = SETUP;  // connected but may not score
+                _client.onBleProblem(lastError as String);
+                return;
+            }
+            if (_pair) {
+                _pair = false;
+                Application.Storage.setValue("blePaired", _code);
+            }
+            linkState = READY;
+            lastError = null;
+            Diag.log("ble: ready " + BleFrames.boardName(_code));
+            _lastCounter = d["counter"] as Number;
+            _client.onBleReady(s);
+            return;
+        }
+        var msg = _pending;
+        if (msg != null) {
+            var seq = msg["seq"];
+            var isAck = !(seq instanceof Number) || (d["ack"] as Number) == BleFrames.seq16(seq as Number);
+            if (isAck) {
+                _pending = null;
+                stopTimer();
+                _lastCounter = d["counter"] as Number;
+                _client.onReceive(200, {"ok" => result != BleFrames.RESULT_ERROR, "dup" => result == BleFrames.RESULT_DUP,
+                                        "error" => BleFrames.errorText(err), "s" => s});
+                return;
+            }
+        }
+        if ((d["counter"] as Number) != _lastCounter) {
+            _lastCounter = d["counter"] as Number;
+            _client.onBlePush(s);
+        }
+    }
+
+    function onProfileRegister(uuid as BluetoothLowEnergy.Uuid, status as BluetoothLowEnergy.Status) as Void {
+        _registered = status == BluetoothLowEnergy.STATUS_SUCCESS;
+    }
+
+    // ---- Helpers ---------------------------------------------------------------------
+
+    private function prepare() as Boolean {
+        if (!supported()) {
+            lastError = "no bluetooth";
+            return false;
+        }
+        BluetoothLowEnergy.setDelegate(self);
+        if (!_registered) {
+            try {
+                BluetoothLowEnergy.registerProfile({
+                    :uuid => BluetoothLowEnergy.stringToUuid(BleFrames.SERVICE),
+                    :characteristics => [
+                        {:uuid => BluetoothLowEnergy.stringToUuid(BleFrames.INTENT)},
+                        {:uuid => BluetoothLowEnergy.stringToUuid(BleFrames.STATE),
+                         :descriptors => [BluetoothLowEnergy.cccdUuid()]},
+                        {:uuid => BluetoothLowEnergy.stringToUuid(BleFrames.INFO)}
+                    ]
+                });
+                _registered = true;
+            } catch (e) {
+                lastError = "ble profile";
+                Diag.error("ble: profile not registered");
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function scan(on as Boolean) as Void {
+        try {
+            BluetoothLowEnergy.setScanState(on ? BluetoothLowEnergy.SCAN_STATE_SCANNING
+                                               : BluetoothLowEnergy.SCAN_STATE_OFF);
+        } catch (e) {
+            Diag.error("ble: scan");
+        }
+    }
+
+    private function hasService(r as BluetoothLowEnergy.ScanResult) as Boolean {
+        var want = BluetoothLowEnergy.stringToUuid(BleFrames.SERVICE);
+        var uuids = r.getServiceUuids();
+        for (var u = uuids.next(); u != null; u = uuids.next()) {
+            if ((u as BluetoothLowEnergy.Uuid).equals(want)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function readInfo() as Void {
+        try {
+            (_info as BluetoothLowEnergy.Characteristic).requestRead();
+        } catch (e) {
+            retryLater();
+        }
+    }
+
+    //! The pending message got no answer: tell the client (it retries).
+    private function fail() as Void {
+        stopTimer();
+        if (_pending != null) {
+            _pending = null;
+            _client.onReceive(-1, null);
+        }
+    }
+
+    private function lost() as Void {
+        var hadPending = _pending != null;
+        _device = null;
+        _intent = null;
+        _state = null;
+        _info = null;
+        _pending = null;
+        _hello = false;
+        if (linkState != IDLE && linkState != FINDING) {
+            linkState = SCANNING;
+            startTimer(:rescan, RESCAN_MS);
+        }
+        _client.onBleLost(hadPending);
+    }
+
+    private function retryLater() as Void {
+        if (_device != null) {
+            try {
+                BluetoothLowEnergy.unpairDevice(_device as BluetoothLowEnergy.Device);
+            } catch (e) {
+                // ignore
+            }
+        }
+        lost();
+    }
+
+    private function startTimer(what as Symbol, ms as Number) as Void {
+        _timer.stop();
+        _timerFor = what;
+        _timer.start(method(:onTimer), ms, false);
+    }
+
+    private function stopTimer() as Void {
+        _timer.stop();
+        _timerFor = null;
+    }
+
+    function onTimer() as Void {
+        var what = _timerFor;
+        _timerFor = null;
+        if (what == :reply) {
+            if (_hello) {
+                _hello = false;
+                Diag.error("ble: no answer to hello");
+                retryLater();
+            } else {
+                fail();
+            }
+        } else if (what == :rescan) {
+            if (linkState == SCANNING) {
+                scan(true);
+            }
+        } else if (what == :find) {
+            scan(false);
+            linkState = IDLE;
+            var cb = _onFound;
+            _onFound = null;
+            if (cb != null) {
+                cb.invoke(_found);
+            }
+        }
+    }
+
+    //! This watch's 8-byte id (random, made once, kept on the watch).
+    static function watchId() as ByteArray {
+        var saved = Application.Storage.getValue("bleId");
+        var out = []b;
+        if (saved instanceof Array && saved.size() == 8) {
+            for (var i = 0; i < 8; i++) {
+                out.add(saved[i] as Number);
+            }
+            return out;
+        }
+        Math.srand(Time.now().value());
+        var list = [] as Array<Number>;
+        for (var i = 0; i < 8; i++) {
+            var b = Math.rand() % 256;
+            list.add(b);
+            out.add(b);
+        }
+        Application.Storage.setValue("bleId", list as Array<Application.Storage.ValueType>);
+        return out;
+    }
+}

@@ -7,7 +7,7 @@
 //   tap left half +1 us  tap right half +1 them (as the scores are drawn)
 //   long-press the screen (or the system's menu hold): menu
 //   swipes do nothing (a brushed screen must not score); START sync, BACK undo
-//   hold UP: menu (timeouts, break timer, new match (then: first serve), mode, match settings, my team, pause /
+//   hold UP: menu (timeouts, break timer, new match (then: first serve), mode, find board, match settings, my team, pause /
 //            resume recording, save & exit, discard & exit)
 
 import Toybox.Graphics;
@@ -106,7 +106,11 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
             menu.addItem(new WatchUi.MenuItem("Break timer", "1-10 min", :startBreak, null));
         }
         menu.addItem(new WatchUi.MenuItem("New match", "same teams, 0-0", :newMatch, null));
-        menu.addItem(new WatchUi.MenuItem("Mode", _client.watchOnly() ? "Watch only" : "Scoreboard", :mode, null));
+        menu.addItem(new WatchUi.MenuItem("Mode", modeLabel(_client.mode()), :mode, null));
+        if (_client.mode() == BoardClient.MODE_BLE) {
+            var code = _client.boardCode();
+            menu.addItem(new WatchUi.MenuItem("Find board", code >= 0 ? BleFrames.boardName(code) : "none yet", :findBoard, null));
+        }
         menu.addItem(new WatchUi.MenuItem("Match settings", _client.isLocal() ? "this watch" : "the board", :settings, null));
         menu.addItem(new WatchUi.MenuItem("My team", teamLabel(), :myTeam, null));
         menu.addItem(new WatchUi.MenuItem("Diagnostics", Diag.memoryText(), :diag, null));
@@ -165,7 +169,7 @@ class NewMatchView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, "NEW MATCH?", "same teams, 0-0");
+        drawQuestion(dc, "NEW MATCH?", "same teams, 0-0", "START: yes", "BACK: no");
     }
 }
 
@@ -198,7 +202,7 @@ class DiscardView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, "DISCARD?", "activity is lost");
+        drawQuestion(dc, "DISCARD?", "activity is lost", "START: yes", "BACK: no");
     }
 }
 
@@ -259,11 +263,20 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.requestUpdate();
             return;  // stay in the menu to see the change
         } else if (id == :mode) {
-            var toBoard = _client.watchOnly();
-            _client.setUseBoard(toBoard);
-            item.setSubLabel(toBoard ? "Scoreboard" : "Watch only");
+            // Bluetooth -> web -> watch only -> Bluetooth (web needs a URL,
+            // Bluetooth a watch that can use it).
+            var next = (_client.mode() + 1) % 3;
+            if (next == BoardClient.MODE_BLE && !BleLink.supported()) {
+                next = BoardClient.MODE_WEB;
+            }
+            _client.setMode(next);
+            item.setSubLabel(modeLabel(next));
             WatchUi.requestUpdate();
-            return;  // stay in the menu to see the change
+            return;  // stay in the menu (Find board shows after reopening it)
+        } else if (id == :findBoard) {
+            WatchUi.switchToView(new SearchView(), new SearchDelegate(), WatchUi.SLIDE_LEFT);
+            _client.findBoards(new FoundHandler(_client).method(:onFound));
+            return;
         } else if (id == :debugLog) {
             Diag.setEnabled(!Diag.enabled);
             item.setSubLabel(Diag.enabled ? "On" : "Off");
@@ -311,14 +324,14 @@ class BreakChoiceDelegate extends WatchUi.Menu2InputDelegate {
 
 //! A yes/no question below the subscreen (positions designed on 176x176,
 //! scaled to the screen).
-function drawQuestion(dc as Graphics.Dc, title as String, line as String) as Void {
+function drawQuestion(dc as Graphics.Dc, title as String, line as String, yes as String, no as String) as Void {
     var x = dc.getWidth() / 2;
     var h = dc.getHeight();
     var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
     dc.drawText(x, h * 84 / 176, Graphics.FONT_SMALL, title, c);
     dc.drawText(x, h * 110 / 176, Graphics.FONT_XTINY, line, c);
-    dc.drawText(x, h * 140 / 176, Graphics.FONT_XTINY, "START: yes", c);
-    dc.drawText(x, h * 158 / 176, Graphics.FONT_XTINY, "BACK: no", c);
+    dc.drawText(x, h * 140 / 176, Graphics.FONT_XTINY, yes, c);
+    dc.drawText(x, h * 158 / 176, Graphics.FONT_XTINY, no, c);
 }
 
 //! "Us" / "Them": who serves first (after "New match" and after each set).
@@ -341,6 +354,73 @@ class FirstServeDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var us = _client.myTeam();
         _client.setServer((item.getId() as Number) == 0 ? us : other(us));
+        WatchUi.popView(WatchUi.SLIDE_RIGHT);
+    }
+}
+
+function modeLabel(m as Number) as String {
+    return m == BoardClient.MODE_BLE ? "Bluetooth" : (m == BoardClient.MODE_WEB ? "Web (phone)" : "Watch only");
+}
+
+//! Find board: "SEARCHING" while the watch scans (8 s).
+class SearchView extends WatchUi.View {
+    function initialize() {
+        View.initialize();
+    }
+
+    function onUpdate(dc as Graphics.Dc) as Void {
+        drawQuestion(dc, "SEARCHING", "boards nearby", "", "");
+    }
+}
+
+class SearchDelegate extends WatchUi.BehaviorDelegate {
+    function initialize() {
+        BehaviorDelegate.initialize();
+    }
+
+    function onBack() as Boolean {
+        return true;  // the list follows in a few seconds
+    }
+}
+
+//! The boards found: pick one to pair with ("pairing" = its window is open).
+class FoundHandler {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        _client = client;
+    }
+
+    function onFound(found as Dictionary) as Void {
+        var menu = new WatchUi.Menu2({:title => "Boards"});
+        var names = found.keys();
+        for (var i = 0; i < names.size(); i++) {
+            var name = names[i] as String;
+            menu.addItem(new WatchUi.MenuItem(name, found[name] == true ? "pairing open" : "say: pair watch", name, null));
+        }
+        if (names.size() == 0) {
+            menu.addItem(new WatchUi.MenuItem("None found", "board on? in range?", :none, null));
+        }
+        WatchUi.switchToView(menu, new BoardChoiceDelegate(_client), WatchUi.SLIDE_LEFT);
+    }
+}
+
+class BoardChoiceDelegate extends WatchUi.Menu2InputDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        Menu2InputDelegate.initialize();
+        _client = client;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var id = item.getId();
+        if (id instanceof String && id.length() == 7) {  // "BR-4821"
+            var code = id.substring(3, 7);
+            if (code != null && code.toNumber() != null) {
+                _client.chooseBoard(code.toNumber() as Number);
+            }
+        }
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
     }
 }

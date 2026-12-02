@@ -66,10 +66,25 @@ brushed screen does not score (a swipe right from the edge is BACK: it asks
 real play first. On the fēnix 7 / Instinct 3 AMOLED (touch, but with UP / DOWN)
 the buttons score as above.
 
-**Mode** (menu, or "Use scoreboard" in the phone app): *Scoreboard* uses the
-board; *Watch only* scores on the watch and never contacts the board, while the
-URL and token stay saved. Switching back syncs with the board at once; the
-watch-only match is kept for next time.
+**Mode** (menu; each press moves on): *Bluetooth* talks straight to the board
+(no phone needed, [docs/watch_ble.md](../../docs/watch_ble.md)); *Web (phone)*
+uses the board URL through Garmin Connect on the phone (the cloud demo);
+*Watch only* scores on the watch and never contacts a board, while the URL,
+token and board code stay saved. Switching back syncs with the board at once;
+the watch-only match is kept for next time.
+
+**Find board** (menu, in Bluetooth mode): first open pairing on the board (say
+"pair watch", or Settings → Bluetooth watches → Pair a watch on the admin
+page; the panel shows `PAIR BR-4821`). The watch scans for 8 s and lists the
+boards in range ("pairing open" on the one waiting); pick yours and the watch
+pairs and connects. From then on it reconnects by itself whenever it is in
+range. Status line: `SEARCHING` (looking for the board), `BT LOST +n` (n
+actions waiting, sent after reconnecting with the same seq), `NOT PAIRED`
+(the board forgot this watch: Find board again), `FIND BOARD` (Bluetooth chosen
+but no board yet; the watch scores on its own meanwhile). The board code can
+also be typed in the phone app's settings. Not yet tried with a real board
+(phase 4C); the frames are unit-tested against the board's
+(`source/BleFramesTest.mc`).
 
 **Match settings** (menu): points to win (21 / 15 / 11 / 25), sets (one / best
 of 3), switch sides (standard 7 / 5, every 3 to 10, never), players per team

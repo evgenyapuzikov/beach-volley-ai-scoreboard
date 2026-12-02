@@ -43,5 +43,5 @@ team in the app settings (Connect IQ app → BeachRef → Settings).
 **Privacy policy URL:**
 https://github.com/evgenyapuzikov/beach-volley-ai-scoreboard/blob/main/watch/garmin/store/PRIVACY.md
 
-**Permissions:** Communications (sends scores to the scoreboard you configure);
+**Permissions:** Communications (sends scores to the scoreboard you configure); BluetoothLowEnergy (talks straight to a BeachRef board nearby);
 Fit and FitContributor (records the activity with the score).

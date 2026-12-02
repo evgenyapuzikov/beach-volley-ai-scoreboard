@@ -151,7 +151,7 @@ class ScoreView extends WatchUi.View {
 
     private function isFine() as Boolean {
         var st = _client.status;
-        return st == BoardClient.ONLINE || st == BoardClient.LOCAL ||
+        return st == BoardClient.ONLINE || (st == BoardClient.LOCAL && !_client.needBoard) ||
                (st == BoardClient.SYNCING && _client.pending() == 0);
     }
 
@@ -243,8 +243,13 @@ class ScoreView extends WatchUi.View {
         switch (_client.status) {
             case BoardClient.NO_URL: return "NO URL";
             case BoardClient.TOKEN: return "BAD TOKEN";
-            case BoardClient.LOCAL: return "LOCAL";
-            case BoardClient.OFFLINE: return n > 0 ? "OFFLINE +" + n.toString() : "OFFLINE";
+            case BoardClient.NOT_PAIRED: return "NOT PAIRED";
+            case BoardClient.LOCAL: return _client.needBoard ? "FIND BOARD" : "LOCAL";
+            case BoardClient.OFFLINE:
+                if (_client.isBle()) {
+                    return n > 0 ? "BT LOST +" + n.toString() : "SEARCHING";
+                }
+                return n > 0 ? "OFFLINE +" + n.toString() : "OFFLINE";
             case BoardClient.SYNCING: return n > 0 ? "SENDING " + n.toString() : "SYNC";
             default: return "ONLINE";
         }

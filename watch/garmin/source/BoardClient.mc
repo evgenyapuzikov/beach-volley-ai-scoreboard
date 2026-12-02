@@ -9,6 +9,11 @@
 //
 // Every new state goes through publish(): alerts for a side switch, a set
 // won and the match end, and the activity recording's score fields.
+//
+// Transports (docs/watch_ble.md): Bluetooth straight to the board (BleLink,
+// "Scoreboard (Bluetooth)"), or HTTPS through the phone ("Scoreboard (web)",
+// the cloud demo). Both answer through onReceive with the same reply.
+
 
 import Toybox.Application;
 import Toybox.Attention;
@@ -28,6 +33,14 @@ class BoardClient {
         OFFLINE,   // no answer: retrying
         TOKEN,     // 401: wrong or missing token
         LOCAL,     // no board URL: standalone scoring on the watch
+        NOT_PAIRED,  // Bluetooth: the board does not know this watch (Find board)
+    }
+
+    // Menu "Mode".
+    enum {
+        MODE_BLE,    // Scoreboard (Bluetooth)
+        MODE_WEB,    // Scoreboard (web)
+        MODE_LOCAL,  // Watch only
     }
 
     const PROTOCOL = 1;
@@ -55,6 +68,10 @@ class BoardClient {
     private var _syncEveryS as Number = 20;  // 0 = no automatic sync
     private var _nextRetryS as Number = 0;
     private var _local as LocalBoard? = null;
+    private var _ble as BleLink? = null;
+    private var _bleCode as Number = -1;   // board the link was started for
+    private var _onFound as Method? = null;
+    var needBoard as Boolean = false;      // Bluetooth chosen, no board yet: "FIND BOARD"
     private var _breakBuzzedAt as Number = 0;  // end time of the break already buzzed
     private var _recorder as Recorder?;
 
@@ -69,7 +86,7 @@ class BoardClient {
         _id = watchId();
         loadSettings();
         var savedFor = Application.Storage.getValue("stateUrl");
-        if (!(savedFor instanceof String) || !savedFor.equals(_url)) {
+        if (!(savedFor instanceof String) || !savedFor.equals(stateKey())) {
             state = null;  // saved for another board (or before this setting)
         }
     }
@@ -88,7 +105,7 @@ class BoardClient {
         return _local != null ? (_local as LocalBoard).eventCount() : 0;
     }
 
-    //! Board URL set but "Watch only" chosen.
+    //! "Watch only" chosen (board URL or code stay saved).
     function watchOnly() as Boolean {
         return !setting("UseBoard", true);
     }
@@ -108,8 +125,110 @@ class BoardClient {
             (_local as LocalBoard).save();
         } else if (state != null) {
             Application.Storage.setValue("state", state as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
-            Application.Storage.setValue("stateUrl", _url);
+            Application.Storage.setValue("stateUrl", stateKey());
         }
+        if (_ble != null) {
+            (_ble as BleLink).stop();  // frees the board's connection slot
+        }
+    }
+
+    //! Which board the saved state belongs to.
+    private function stateKey() as String {
+        return _ble != null ? "ble:" + _bleCode.toString() : _url;
+    }
+
+    // ---- Mode and board choice (menu) ---------------------------------------------
+
+    function mode() as Number {
+        if (!setting("UseBoard", true)) {
+            return MODE_LOCAL;
+        }
+        return setting("UseBle", false) ? MODE_BLE : MODE_WEB;
+    }
+
+    function setMode(m as Number) as Void {
+        Application.Properties.setValue("UseBoard", m != MODE_LOCAL);
+        if (m != MODE_LOCAL) {
+            Application.Properties.setValue("UseBle", m == MODE_BLE);
+        }
+        loadSettings();
+        sync();
+        WatchUi.requestUpdate();
+    }
+
+    function isBle() as Boolean {
+        return _ble != null;
+    }
+
+    function boardCode() as Number {
+        return intSetting("BoardCode", -1);
+    }
+
+    //! Find board: scan, then onFound(found as Dictionary "BR-xxxx" -> pairing open).
+    function findBoards(onFound as Method) as Void {
+        if (_ble == null) {
+            _ble = new BleLink(self);
+        }
+        _onFound = onFound;
+        (_ble as BleLink).find(method(:onFindDone));
+    }
+
+    function onFindDone(found as Dictionary) as Void {
+        _bleCode = -1;  // restart the link as the settings say
+        loadSettings();
+        var cb = _onFound;
+        _onFound = null;
+        if (cb != null) {
+            cb.invoke(found);
+        }
+    }
+
+    //! Use this board from now on; pair with it on the next connection.
+    function chooseBoard(code as Number) as Void {
+        Application.Properties.setValue("BoardCode", code);
+        Application.Properties.setValue("UseBoard", true);
+        Application.Properties.setValue("UseBle", true);
+        Application.Storage.setValue("blePairPending", code);
+        _bleCode = -1;
+        loadSettings();
+        WatchUi.requestUpdate();
+    }
+
+    // ---- Bluetooth callbacks (BleLink) ----------------------------------------------
+
+    function onBleReady(s as Dictionary) as Void {
+        Application.Storage.deleteValue("blePairPending");
+        publish(s);
+        status = ONLINE;
+        _nextSyncS = nowS() + _syncEveryS;
+        pump();
+        WatchUi.requestUpdate();
+    }
+
+    //! A change made elsewhere (voice, the board, another watch).
+    function onBlePush(s as Dictionary) as Void {
+        publish(s);
+        WatchUi.requestUpdate();
+    }
+
+    function onBleLost(hadPending as Boolean) as Void {
+        if (hadPending) {
+            _inFlight = null;  // retried with the same seq after reconnecting
+        }
+        if (status != OFFLINE) {
+            Diag.error("ble: lost");
+            errorTone();
+        }
+        status = OFFLINE;
+        _nextRetryS = nowS() + RETRY_EVERY_S;
+        WatchUi.requestUpdate();
+    }
+
+    function onBleProblem(text as String) as Void {
+        status = NOT_PAIRED;
+        showError(text.toUpper());
+        errorTone();
+        WatchUi.requestUpdate();
     }
 
     function loadSettings() as Void {
@@ -129,7 +248,35 @@ class BoardClient {
             _syncEveryS = _syncEveryS < SYNC_MIN_S ? SYNC_MIN_S : (_syncEveryS > SYNC_MAX_S ? SYNC_MAX_S : _syncEveryS);
         }
         _nextSyncS = nowS() + (_syncEveryS > 0 ? _syncEveryS : 0);
-        if (_url.length() == 0 || !useBoard) {
+        var useBle = useBoard && setting("UseBle", false) && BleLink.supported();
+        var code = intSetting("BoardCode", -1);
+        needBoard = useBle && code < 0;
+        if (useBle && code >= 0) {
+            // Scoreboard (Bluetooth): straight to board "BR-<code>".
+            if (_local != null) {
+                (_local as LocalBoard).save();
+                _local = null;
+            }
+            if (_ble == null) {
+                _ble = new BleLink(self);
+            }
+            if (_bleCode != code) {
+                if (_bleCode >= 0) {
+                    state = null;  // another board
+                }
+                _bleCode = code;
+                var pending = Application.Storage.getValue("blePairPending");
+                (_ble as BleLink).start(code, pending instanceof Number && pending == code);
+                status = OFFLINE;
+            }
+            return;
+        }
+        if (_ble != null) {
+            (_ble as BleLink).stop();
+            _ble = null;
+            _bleCode = -1;
+        }
+        if (_url.length() == 0 || !useBoard || needBoard) {
             // No board, or "Watch only" mode: standalone scoring with the
             // "Without board" settings; the board is never contacted.
             _queue = [] as Array<Dictionary>;  // nothing waits to be sent to the board later
@@ -333,6 +480,17 @@ class BoardClient {
     }
 
     private function send(msg as Dictionary) as Void {
+        if (_ble != null) {
+            _inFlight = msg;
+            status = SYNCING;
+            if (!(_ble as BleLink).send(msg)) {
+                // Not connected (yet): retried by onTick, or when the link is ready.
+                _inFlight = null;
+                status = OFFLINE;
+                _nextRetryS = nowS() + RETRY_EVERY_S;
+            }
+            return;
+        }
         if (_url.length() == 0) {
             status = NO_URL;
             return;
