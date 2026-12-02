@@ -8,7 +8,10 @@ The browser records a short clip (hold-to-talk), converts it to 16 kHz mono
      MultiNet, the C++ CommandRouter in beachref_sim runs the command, and the
      reply is a list of pre-recorded clip ids (the page plays /clips/<id>.wav);
   2. anything else goes to the LLM referee (referee.py) with the tool
-     contract; its reply text is spoken by the browser;
+     contract; its reply text is spoken by the browser. The provider, model
+     and key come from the admin page (Settings -> AI referee) when a key is
+     set there, else from server.py --llm and the environment (providers.py);
+     text-only providers get a Vosk transcript of the clip;
   3. without an LLM, an unknown request gets the "say again" clip.
 
 Limits (a public demo must not run up an LLM bill): a global number of voice
@@ -143,8 +146,13 @@ class VoiceService:
     def max_body(self) -> int:
         return int(self.max_seconds + 1) * RATE * 2 + 1024
 
+    def current_referee(self):
+        """The referee for this turn: a fixed one, or a selector's choice (admin settings)."""
+        r = self.referee
+        return r() if callable(r) and not hasattr(r, "turn") else r
+
     def info(self) -> dict:
-        return {"ok": True, "local": self.recognizer is not None, "llm": self.referee is not None,
+        return {"ok": True, "local": self.recognizer is not None, "llm": self.current_referee() is not None,
                 "max_seconds": self.max_seconds, "per_minute": self.limits.per_minute,
                 "llm_per_day": self.limits.per_day, "llm_used_today": self.limits.used_today()}
 
@@ -189,17 +197,22 @@ class VoiceService:
                     return {"path": "local", "heard": heard, "command": cid, "confidence": round(conf, 2),
                             "kind": r["kind"], "tool": r.get("tool") or None,
                             **self._clips_reply(r.get("clips") or [])}
-        if self.referee is None:
+        referee = self.current_referee()
+        if referee is None:
             return {"path": "none", "heard": heard, **self._clips_reply(["say_again"])}
         if not self.limits.take_day():
             return {"path": "none", "heard": heard, "limit": True,
                     **self._clips_reply(["say_again"]),
                     "note": "daily limit of AI referee requests reached: local commands still work"}
         try:
-            result = self.referee.turn(audio_wav=wav)
+            result = referee.turn(audio_wav=wav)
         except Exception as e:  # network / provider errors: keep the server alive
             self.log(f"voice: referee failed: {type(e).__name__}: {e}")
             return {"ok": False, "path": "llm", "error": "the AI referee is not reachable right now"}
+        if result.heard:
+            heard = result.heard  # the free transcript a text-only provider got
+        if not result.text and not result.tool_calls and not result.heard:
+            return {"path": "llm", "heard": heard, **self._clips_reply(["say_again"])}  # nothing understood
         return {"path": "llm", "heard": heard, "text": result.text, "guarded": result.guarded,
                 "tools": [{"name": c["name"], "args": c["args"], "ok": bool(c["result"].get("ok"))}
                           for c in result.tool_calls]}
@@ -208,8 +221,15 @@ class VoiceService:
 def build(sim, *, local: bool = True, llm: str = "gemini", vosk_model: str | None = None,
           persona: str = "classic", commentary: str | None = None, per_minute: int = 20,
           llm_per_day: int = 300, max_seconds: float = 6.0, api_key: str | None = None,
-          log=print) -> VoiceService:
-    """VoiceService wired to Vosk and the referee as configured (server.py --voice)."""
+          model: str = "", log=print) -> VoiceService:
+    """VoiceService wired to Vosk and the referee as configured (server.py --voice).
+
+    `llm` / `api_key` / `model` are the fallback; a key set on the admin page
+    (its provider and model) wins, and a change there takes effect at the next
+    turn."""
+    import hashlib
+
+    import providers
     from referee import Referee, load_persona
     persona_spec = load_persona(persona)
     level = commentary or persona_spec.get("default_commentary", "helpful")
@@ -220,21 +240,46 @@ def build(sim, *, local: bool = True, llm: str = "gemini", vosk_model: str | Non
         from local_asr import Recognizer
         log("voice: loading Vosk (the first run downloads ~40 MB)...")
         recognizer = Recognizer(model_path=vosk_model)
+    transcriber = recognizer.transcribe if recognizer else None
 
-    provider = None
-    if llm == "gemini":
-        if api_key:
-            from provider_gemini import Gemini
-            provider = Gemini(api_key=api_key)
-        else:
-            log("voice: no GEMINI_API_KEY: local commands only")
-    elif llm == "fake":
+    if llm == "fake":
         from llm import Reply
         from provider_fake import FakeProvider
-        provider = FakeProvider()
+        fake = FakeProvider()
         for _ in range(1000):
-            provider.add(Reply(text="I am a test referee: I heard you, but I only know local commands."))
-    referee = Referee(SimBoard(sim), provider, persona_spec) if provider else None
+            fake.add(Reply(text="I am a test referee: I heard you, but I only know local commands."))
+        referee = Referee(SimBoard(sim), fake, persona_spec)
+        log(f"voice: local commands {'on' if recognizer else 'off'}, AI referee fake")
+        return VoiceService(sim, recognizer, referee, per_minute, llm_per_day, max_seconds, log=log)
+
+    cache: dict = {"key": None, "referee": None}
+
+    def select():
+        """(provider, model, key) from the admin page if a key is set there, else the fallback."""
+        cfg = sim.call({"cmd": "llm_config"})
+        if cfg.get("ok") and cfg.get("api_key"):
+            name, chosen_model, key = cfg.get("provider", "gemini"), cfg.get("model", ""), cfg["api_key"]
+        elif llm in providers.NAMES and api_key:
+            name, chosen_model, key = llm, model, api_key
+        else:
+            return None
+        fingerprint = (name, chosen_model, hashlib.sha256(key.encode()).hexdigest())
+        if cache["key"] != fingerprint:
+            cache["key"] = fingerprint
+            cache["referee"] = None
+            try:
+                provider = providers.make(name, key, chosen_model, log=log)
+                if not getattr(provider, "hears_audio", True) and transcriber is None:
+                    log(f"voice: {name} takes text and local speech recognition is off (--no-local): AI off")
+                else:
+                    cache["referee"] = Referee(SimBoard(sim), provider, persona_spec, transcriber=transcriber)
+                    log(f"voice: AI referee {name}" + (f" ({chosen_model})" if chosen_model else ""))
+            except Exception as e:  # missing SDK, bad name: local commands keep working
+                log(f"voice: AI referee {name} unavailable: {e}")
+        return cache["referee"]
+
+    service = VoiceService(sim, recognizer, select, per_minute, llm_per_day, max_seconds, log=log)
     log(f"voice: local commands {'on' if recognizer else 'off'}, AI referee "
-        f"{llm if referee else 'off'}, persona {persona}, commentary {level}")
-    return VoiceService(sim, recognizer, referee, per_minute, llm_per_day, max_seconds, log=log)
+        f"{'on' if service.current_referee() else 'off (set a key on the admin page or in .env)'}, "
+        f"persona {persona}, commentary {level}")
+    return service

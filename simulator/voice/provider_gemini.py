@@ -95,6 +95,8 @@ class GeminiConversation:
 
 
 class Gemini:
+    hears_audio = True  # the clip goes to the model as audio (no separate speech to text)
+
     def __init__(self, api_key: str | None = None, models: list[str] | None = None,
                  tts_models: list[str] | None = None, timeout_s: float = DEFAULT_TIMEOUT_S,
                  client=None, log=print):

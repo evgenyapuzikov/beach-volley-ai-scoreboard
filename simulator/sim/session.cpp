@@ -640,6 +640,16 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     return std::move(w).str();
   }
 
+  // The AI referee settings for server.py's voice service (internal: not in the
+  // browser's command list, because it carries the write-only API key).
+  if (cmd == "llm_config") {
+    std::string provider, model, key;
+    admin_->llm_config(&provider, &model, &key);
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("provider", provider).kv("model", model).kv("api_key", key).end_object();
+    return std::move(w).str();
+  }
+
   if (cmd == "set_climate") {
     const JsonValue* t = req.get("temperature_c");
     const JsonValue* h = req.get("humidity_pct");

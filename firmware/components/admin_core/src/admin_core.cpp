@@ -24,7 +24,7 @@ namespace {
 
 const std::vector<std::string> kLanguages{"en"};
 const std::vector<std::string> kCommentary{"silent", "helpful", "trash_talk"};
-const std::vector<std::string> kProviders{"gemini", "openai", "groq"};
+const std::vector<std::string> kProviders{"gemini", "openrouter", "openrouter_audio", "openai", "anthropic", "groq"};
 const std::vector<std::string> kBrightnessModes{"day", "sunset"};
 
 // ---- small helpers -------------------------------------------------------------------
@@ -709,12 +709,13 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     if (const JsonValue* v = data.get("provider")) {
       if (!v->is(JsonValue::Type::String) || !contains(kProviders, v->text))
         return error(400, "\"provider\" must be one of " + join(kProviders));
+      if (v->text != provider) model.clear();  // another provider: its default model unless one is given
       provider = v->text;
     }
     if (const JsonValue* v = data.get("model")) {
-      if (!v->is(JsonValue::Type::String) || v->text.empty() || v->text.size() > 64)
-        return error(400, "\"model\" must be a string of 1..64 characters");
-      model = v->text;
+      if (!v->is(JsonValue::Type::String) || v->text.size() > 64)
+        return error(400, "\"model\" must be a string of 0..64 characters (\"\" = the provider's default)");
+      model = trim(v->text);
     }
     if (const JsonValue* v = data.get("api_key")) {
       if (!v->is(JsonValue::Type::String) || v->text.size() > 256)
@@ -825,6 +826,12 @@ bool AdminCore::token_ok(const HttpRequest& req, const std::string& query) const
 }
 
 // ---- Bluetooth watch link (docs/watch_ble.md) ------------------------------------------------
+
+void AdminCore::llm_config(std::string* provider, std::string* model, std::string* api_key) {
+  *provider = llm_provider_;
+  *model = llm_model_;
+  if (!p_.secrets->get("llm_api_key", api_key)) api_key->clear();
+}
 
 void AdminCore::set_board_code(uint16_t code) {
   board_code_ = static_cast<uint16_t>(code % 10000);

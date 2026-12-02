@@ -118,9 +118,11 @@
       <summary>AI referee</summary>
       <form id="llmForm" class="form">
         <label>Provider <select name="provider"></select></label>
-        <label>Model <input name="model" maxlength="64"></label>
+        <label>Model <input name="model" maxlength="64" placeholder="default"></label>
         <label>API key <input name="api_key" type="password" autocomplete="off" placeholder="not set"></label>
-        <p class="hint">The key is write-only: it is never shown again.</p>
+        <p class="hint">The key is write-only: it is never shown again. Empty model = the provider's
+          default (OpenRouter: free models). Gemini and OpenRouter (hears audio) take the clip itself, which the board needs; the others get a
+          transcript (simulator only).</p>
         <div class="row"><button class="primary">Save</button><button type="button" id="clearKey" class="danger">Remove key</button></div>
       </form>
     </details>
