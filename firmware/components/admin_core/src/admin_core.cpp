@@ -991,12 +991,16 @@ HttpResponse AdminCore::tournament_api(const HttpRequest& req, const std::vector
       if (!n.is(JsonValue::Type::String)) return error(400, "\"names\" must be strings");
       s.names.push_back(trim(n.text));
     }
-    for (auto [key, out] : {std::make_pair("win_points", &s.win_points), std::make_pair("switch_at", &s.switch_at),
-                            std::make_pair("rounds", &s.rounds)}) {
-      if (const JsonValue* v = data.get(key)) {
+    struct IntField {
+      const char* key;
+      int* out;
+    };
+    const IntField int_fields[] = {{"win_points", &s.win_points}, {"switch_at", &s.switch_at}, {"rounds", &s.rounds}};
+    for (const IntField& field : int_fields) {
+      if (const JsonValue* v = data.get(field.key)) {
         long n = 0;
-        if (!json_int(*v, &n)) return error(400, std::string("\"") + key + "\" must be an integer");
-        *out = static_cast<int>(n);
+        if (!json_int(*v, &n)) return error(400, std::string("\"") + field.key + "\" must be an integer");
+        *field.out = static_cast<int>(n);
       }
     }
     if (!tour_.start(s, &why)) return error(400, why);

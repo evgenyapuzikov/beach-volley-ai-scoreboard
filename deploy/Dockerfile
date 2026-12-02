@@ -20,6 +20,7 @@ COPY CMakeLists.txt ./
 COPY firmware/components/match_engine firmware/components/match_engine
 COPY firmware/components/display_ui firmware/components/display_ui
 COPY firmware/components/voice_core firmware/components/voice_core
+COPY firmware/components/tournament firmware/components/tournament
 COPY firmware/components/admin_core firmware/components/admin_core
 COPY simulator/CMakeLists.txt simulator/CMakeLists.txt
 COPY simulator/sim simulator/sim
