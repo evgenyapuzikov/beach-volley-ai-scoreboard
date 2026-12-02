@@ -250,6 +250,7 @@ void AdminCore::load() {
   // History: a JSON array of summary objects. Re-split it into items by
   // tracking bracket depth (strings are escaped JSON, so braces inside them
   // are inside quotes).
+  match_in_history_ = p_.store->get("history_open", &text) && text == "true";
   if (p_.store->get("history", &text) && json::parse_json(text, &v, &why) && v.is(JsonValue::Type::Array)) {
     history_.clear();
     int depth = 0;
@@ -311,19 +312,31 @@ void AdminCore::save(const char* key) {
     p_.store->set("tournament", tour_.to_json());
     p_.store->set("tournament_board", tour_released_ ? "true" : "false");
     ++tour_revision_;
+    sync_tournament_history();
   } else if (k == "history") {
     std::string s = "[";
     for (std::size_t i = 0; i < history_.size(); ++i) s += (i ? "," : "") + history_[i];
     p_.store->set("history", s + "]");
+    p_.store->set("history_open", match_in_history_ ? "true" : "false");
   }
 }
 
 void AdminCore::save_players() { p_.store->set("players", p_.match->players_json()); }
 
+std::string mark_match_reopened(const std::string& result_json) {
+  const std::size_t close = result_json.rfind('}');
+  if (close == std::string::npos) return result_json;
+  const bool empty = result_json.find_first_not_of(" \t\r\n", result_json.find('{') + 1) == close;
+  return result_json.substr(0, close) + (empty ? "" : ",") + "\"match_reopened\":true" + result_json.substr(close);
+}
+
 void AdminCore::on_tool_result(const std::string& result_json) {
   JsonValue r;
   std::string why;
   if (!json::parse_json(result_json, &r, &why)) return;
+  // A tournament game is kept in the tournament's own history entry, not as
+  // a match of its own (the player registry still counts it).
+  const bool tournament_game = tournament_on_board() && tour_.phase() == tournament::Phase::Playing;
   sync_tournament(r);
   const JsonValue* ok = r.get("ok");
   const JsonValue* tool = r.get("tool");
@@ -354,9 +367,35 @@ void AdminCore::on_tool_result(const std::string& result_json) {
       return;
     }
   }
+  if (ok && ok->boolean && tool && (tool->text == "start_match" || tool->text == "reset_match") &&
+      match_in_history_) {
+    match_in_history_ = false;
+    save("history");
+  }
+  // An undo of the winning point reopened the match (the owner took it back
+  // from the player registry): its entry goes until it is won again.
+  const JsonValue* reopened = r.get("match_reopened");
+  if (reopened && reopened->boolean) {
+    if (match_in_history_) {
+      // The newest match entry (a tournament entry may have come after it).
+      for (auto it = history_.begin(); it != history_.end(); ++it)
+        if (it->rfind(R"({"type":"tournament",)", 0) != 0) {
+          history_.erase(it);
+          break;
+        }
+      match_in_history_ = false;
+      save("history");
+    }
+    save_players();
+    return;
+  }
   const JsonValue* events = r.get("events");
   const JsonValue* won = events ? events->get("match_won") : nullptr;
   if (!ok || !ok->boolean || !won || !won->boolean) return;
+  if (tournament_game) {
+    save_players();
+    return;
+  }
   std::string summary = p_.match->summary_json();
   const std::size_t close = summary.rfind('}');
   if (close == std::string::npos || close < 1) return;
@@ -365,6 +404,7 @@ void AdminCore::on_tool_result(const std::string& result_json) {
                             std::to_string(p_.clock->unix_seconds()));
   history_.insert(history_.begin(), summary);
   if (history_.size() > kMaxHistory) history_.resize(kMaxHistory);
+  match_in_history_ = true;
   save("history");
   save_players();
 }
@@ -591,6 +631,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     if (m == "DELETE") {
       if (!authorized(req)) return error(401, "PIN required");
       history_.clear();
+      match_in_history_ = false;
       save("history");
       return ok_empty();
     }
@@ -954,6 +995,39 @@ void AdminCore::sync_tournament(const JsonValue& result) {
   if (tour_.update(phase->text == "match_over", static_cast<int>(a), static_cast<int>(b))) save("tournament");
 }
 
+int AdminCore::tournament_history_index() const {
+  if (tour_.phase() == tournament::Phase::None) return -1;
+  const std::string type = R"({"type":"tournament",)";
+  const std::string at = "\"started_at\":" + std::to_string(tour_.settings().started_at) + ",";
+  for (std::size_t i = 0; i < history_.size(); ++i)
+    if (history_[i].compare(0, type.size(), type) == 0 && history_[i].find(at) != std::string::npos)
+      return static_cast<int>(i);
+  return -1;
+}
+
+void AdminCore::sync_tournament_history() {
+  int played = 0;
+  for (const tournament::Game& g : tour_.games()) played += g.played ? 1 : 0;
+  const bool keep = tour_.phase() == tournament::Phase::Finished && played > 0;
+  const int at = tournament_history_index();
+  if (!keep && at < 0) return;
+  if (!keep) {
+    history_.erase(history_.begin() + at);
+  } else {
+    // {"type":"tournament", <the tournament JSON>, "finished_at": ...}
+    const std::string t = tour_.to_json();
+    std::string entry = R"({"type":"tournament",)" + t.substr(1, t.size() - 2) +
+                        ",\"finished_at\":" + std::to_string(p_.clock->unix_seconds()) + "}";
+    if (at >= 0) {
+      history_[static_cast<std::size_t>(at)] = std::move(entry);  // a correction: same place
+    } else {
+      history_.insert(history_.begin(), std::move(entry));
+      if (history_.size() > kMaxHistory) history_.resize(kMaxHistory);
+    }
+  }
+  save("history");
+}
+
 bool AdminCore::next_game(std::string* error) {
   if (tour_.phase() != tournament::Phase::Waiting) {
     if (error) *error = tour_.phase() == tournament::Phase::Playing ? "a game is in progress" : "no game waiting";
@@ -1003,7 +1077,18 @@ HttpResponse AdminCore::tournament_api(const HttpRequest& req, const std::vector
         *field.out = static_cast<int>(n);
       }
     }
-    if (!tour_.start(s, &why)) return error(400, why);
+    // Names its history entry: unique even when the clock is not set yet
+    // (or within one second), so a new tournament never replaces an old entry.
+    s.started_at = static_cast<uint64_t>(std::max<int64_t>(0, p_.clock->unix_seconds()));
+    if (tour_.phase() != tournament::Phase::None)
+      s.started_at = std::max(s.started_at, tour_.settings().started_at + 1);
+    tournament::Tournament next;
+    if (!next.start(s, &why)) return error(400, why);
+    if (tour_.phase() == tournament::Phase::Waiting || tour_.phase() == tournament::Phase::Playing) {
+      tour_.end();  // replaced before its end: its games played stay in history
+      sync_tournament_history();
+    }
+    tour_ = std::move(next);
     tour_released_ = false;
     save("tournament");
     return json_response(200, tournament_response(tour_));

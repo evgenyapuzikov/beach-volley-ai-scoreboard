@@ -1,7 +1,6 @@
 # Tournaments: "Tunis" for 5 players, rounds for 4
 
-Status: **built** (parts 1–8 of section 11; part 9, the history entry, is
-still to do). The decisions on the open points are in section 12. Code:
+Status: **built** (all parts of section 11). The decisions on the open points are in section 12. Code:
 `firmware/components/tournament/` (core), `admin_core` (REST API, owner
 tools, watch fields), `display_ui/tournament_screen.hpp` (panel), the
 Tourney tab of the admin page.
@@ -202,7 +201,9 @@ The watch keeps scoring through the watch protocol; the board does the rest.
 7. **Watch protocol and app:** section 10.
 8. **Simulator:** all of it on the simulator page and the cloud demo.
 9. **History:** a finished tournament is kept as one history entry (table and
-   standings); the player registry counts its games.
+   standings; also one ended with games played), and its games get no
+   entries of their own; the player registry counts each game as a match
+   (`GET /history`, [rest_api.md](rest_api.md)).
 
 Order of work: 1 → 2 → 3 → 4 (usable from the phone and the simulator), then
 5, 6, 7.

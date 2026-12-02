@@ -110,6 +110,7 @@ class EngineHost : public admin::MatchBackend {
   voice::ToolDispatcher dispatcher_{engine_, &policy_};
   display::BannerDirector banners_;
   PlayerRegistry players_;
+  bool match_counted_ = false;  // the match on the board is in players_ (won)
   display::DeviceStatus device_;
   static constexpr uint64_t kAddressScreenMs = 15000;  // show_address tool
   std::string boot_text_;

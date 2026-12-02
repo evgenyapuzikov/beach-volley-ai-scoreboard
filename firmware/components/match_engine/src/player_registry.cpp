@@ -121,6 +121,19 @@ Status PlayerRegistry::record_match(const MatchEngine& match, uint64_t now_ms) {
   return result;
 }
 
+void PlayerRegistry::unrecord_match(const MatchEngine& match, Team winner) {
+  std::vector<uint32_t> counted;  // as in record_match: a name listed twice counts once
+  for (Team t : {Team::A, Team::B}) {
+    for (const std::string& raw : match.config().team(t).players) {
+      Player* p = find_mutable(normalize_name(raw));
+      if (!p || std::find(counted.begin(), counted.end(), p->id) != counted.end()) continue;
+      counted.push_back(p->id);
+      if (p->matches_played > 0) --p->matches_played;
+      if (t == winner && p->matches_won > 0) --p->matches_won;
+    }
+  }
+}
+
 std::string PlayerRegistry::to_json() const {
   json::JsonWriter w;
   w.begin_object();

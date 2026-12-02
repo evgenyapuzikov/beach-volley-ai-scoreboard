@@ -58,6 +58,12 @@ class PlayerRegistry {
   /// non-Ok status; the others are still recorded.
   Status record_match(const MatchEngine& match, uint64_t now_ms);
 
+  /// Takes back a record_match() of `match` that `winner` had won, when an
+  /// undo of the winning point reopens it: played -1, won -1 for the winners
+  /// (never below 0). Names stay in the registry. Call before the match is
+  /// recorded again, so a re-won match counts once.
+  void unrecord_match(const MatchEngine& match, Team winner);
+
   /// {"version":1,"next_id":N,"players":[{id,name,matches_played,...}]}
   std::string to_json() const;
   /// Replaces the registry with the parsed content. On any error the

@@ -756,6 +756,125 @@ TEST_F(AdminCoreTest, TournamentStepsAsideForAnOrdinaryMatch) {
   EXPECT_TRUE(core.tournament().games()[0].played);
 }
 
+namespace {
+/// The winning point of a game, as the engine reports it.
+std::string won_result(int a, int b) {
+  return std::string(R"({"ok":true,"tool":"add_point","events":{"match_won":true},"status":{"phase":"match_over",)") +
+         R"("score":{"A":)" + std::to_string(a) + R"(,"B":)" + std::to_string(b) + "}}}";
+}
+}  // namespace
+
+TEST_F(AdminCoreTest, FinishedTournamentIsOneHistoryEntry) {
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  const std::size_t games = core.tournament().games().size();
+  for (std::size_t i = 0; i < games; ++i) {
+    ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200) << i;
+    core.on_tool_result(won_result(11, static_cast<int>(i % 10)));
+    if (i + 1 < games) EXPECT_TRUE(parse(req("GET", "/api/v1/history")).get("history")->items.empty()) << i;
+  }
+  ASSERT_EQ(core.tournament().phase(), beachref::tournament::Phase::Finished);
+  JsonValue h = parse(req("GET", "/api/v1/history"));
+  ASSERT_EQ(h.get("history")->items.size(), 1u);
+  const JsonValue& e = h.get("history")->items[0];
+  EXPECT_EQ(e.get("type")->text, "tournament");
+  EXPECT_EQ(e.get("format")->text, "tunis");
+  EXPECT_EQ(e.get("played")->text, "15");
+  EXPECT_EQ(e.get("standings")->items.size(), 5u);
+  EXPECT_EQ(e.get("started_at")->text, "1700000000");
+  EXPECT_EQ(e.get("finished_at")->text, "1700000000");
+  EXPECT_EQ(e.get("games")->items[14].get("score")->items[0].text, "11");
+
+  // Undo of the last winning point reopens the tournament: the entry goes.
+  core.on_tool_result(engine_result("in_progress", 10, 4));
+  EXPECT_EQ(core.tournament().phase(), beachref::tournament::Phase::Playing);
+  EXPECT_TRUE(parse(req("GET", "/api/v1/history")).get("history")->items.empty());
+  core.on_tool_result(won_result(11, 4));  // won again: one entry, not two
+  ASSERT_EQ(parse(req("GET", "/api/v1/history")).get("history")->items.size(), 1u);
+
+  // A correction updates the entry in place, after a newer ordinary match.
+  core.on_tool_result(R"({"ok":true,"tool":"start_match","status":{"phase":"in_progress","score":{"A":0,"B":0}}})");
+  core.on_tool_result(won_result(21, 15));
+  ASSERT_EQ(req("PUT", "/api/v1/tournament/games/1", R"({"score":[2,11]})").status, 200);
+  h = parse(req("GET", "/api/v1/history"));
+  ASSERT_EQ(h.get("history")->items.size(), 2u);
+  EXPECT_EQ(h.get("history")->items[0].get("type"), nullptr);  // the ordinary match, newest
+  EXPECT_EQ(h.get("history")->items[1].get("games")->items[0].get("score")->items[0].text, "2");
+
+  // Persisted; a new tournament gets an entry of its own.
+  AdminCore reloaded(ports);
+  HttpRequest get;
+  get.method = "GET";
+  get.target = "/api/v1/history";
+  EXPECT_EQ(reloaded.handle(get).body, req("GET", "/api/v1/history").body);
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  EXPECT_EQ(parse(req("GET", "/api/v1/history")).get("history")->items.size(), 2u);
+}
+
+TEST_F(AdminCoreTest, UndoOfTheWinningPointTakesTheMatchOutOfHistory) {
+  const std::string undone =
+      R"({"ok":true,"tool":"undo_last_point","status":{"phase":"in_progress","score":{"A":20,"B":20}}})";
+  const std::string reopened = beachref::admin::mark_match_reopened(undone);
+  EXPECT_NE(reopened.find(R"(,"match_reopened":true})"), std::string::npos) << reopened;
+  EXPECT_EQ(beachref::admin::mark_match_reopened("{}"), R"({"match_reopened":true})");
+  auto history_size = [this] { return parse(req("GET", "/api/v1/history")).get("history")->items.size(); };
+
+  core.on_tool_result(won_result(21, 15));  // an older match stays
+  core.on_tool_result(R"({"ok":true,"tool":"start_match","status":{"phase":"in_progress","score":{"A":0,"B":0}}})");
+  core.on_tool_result(reopened);  // nothing of this match in history
+  EXPECT_EQ(history_size(), 1u);
+  core.on_tool_result(won_result(21, 19));
+  ASSERT_EQ(history_size(), 2u);
+  core.on_tool_result(undone);  // an undo the owner did not mark changes nothing
+  ASSERT_EQ(history_size(), 2u);
+  core.on_tool_result(reopened);  // reopened: its entry goes
+  EXPECT_EQ(history_size(), 1u);
+  core.on_tool_result(reopened);  // the older match is not touched
+  EXPECT_EQ(history_size(), 1u);
+  core.on_tool_result(won_result(22, 20));  // won again: counted once
+  EXPECT_EQ(history_size(), 2u);
+
+  // After a restart (the simulator restores the match): still known.
+  AdminCore reloaded(ports);
+  reloaded.on_tool_result(reopened);
+  HttpRequest get;
+  get.method = "GET";
+  get.target = "/api/v1/history";
+  JsonValue v;
+  std::string why;
+  ASSERT_TRUE(beachref::json::parse_json(reloaded.handle(get).body, &v, &why));
+  EXPECT_EQ(v.get("history")->items.size(), 1u);
+}
+
+TEST_F(AdminCoreTest, EndedTournamentIsKeptOnlyWithGamesPlayed) {
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  ASSERT_EQ(req("DELETE", "/api/v1/tournament").status, 200);  // nothing played: no entry
+  EXPECT_TRUE(parse(req("GET", "/api/v1/history")).get("history")->items.empty());
+
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  for (int i = 0; i < 2; ++i) {
+    ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);
+    core.on_tool_result(won_result(11, 6));
+  }
+  ASSERT_EQ(req("DELETE", "/api/v1/tournament").status, 200);
+  JsonValue h = parse(req("GET", "/api/v1/history"));
+  ASSERT_EQ(h.get("history")->items.size(), 1u);
+  EXPECT_EQ(h.get("history")->items[0].get("played")->text, "2");
+  EXPECT_EQ(h.get("history")->items[0].get("total")->text, "15");
+
+  // Replaced by a new one mid-way: the old one's games are kept too (a bad
+  // new start changes nothing).
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);
+  core.on_tool_result(won_result(11, 3));
+  EXPECT_EQ(req("POST", "/api/v1/tournament", R"({"names":["A","B"]})").status, 400);
+  EXPECT_EQ(parse(req("GET", "/api/v1/history")).get("history")->items.size(), 1u);
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  h = parse(req("GET", "/api/v1/history"));
+  ASSERT_EQ(h.get("history")->items.size(), 2u);
+  EXPECT_EQ(h.get("history")->items[0].get("played")->text, "1");
+  EXPECT_EQ(core.tournament().phase(), beachref::tournament::Phase::Waiting);
+}
+
 TEST_F(AdminCoreTest, TournamentToolsSpeakWithPlayerNumbers) {
   JsonValue v;
   std::string why;

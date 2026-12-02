@@ -3,6 +3,7 @@
 
 #include <cstdio>
 
+#include "admin_core/admin_core.hpp"
 #include "display_ui/renderer.hpp"
 #include "esp_timer.h"
 
@@ -28,11 +29,21 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
   const bool real = external_control_.load();
   {
     std::lock_guard<std::mutex> lock(mu_);
-    const voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
+    const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
+    voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
     if (r.ok && name == "start_match") banners_.clear();
-    // Remember who played once a match is decided (stats + name suggestions).
-    if (real && r.ok && name == "add_point" && engine_.milestones().match_won)
+    // Remember who played once a match is decided (stats + name suggestions);
+    // an undo of the winning point takes it back, so a re-won match counts once.
+    if (r.ok && (name == "start_match" || name == "reset_match")) match_counted_ = false;
+    if (r.ok && name == "undo_last_point" && match_counted_ && !engine_.is_match_over()) {
+      players_.unrecord_match(engine_, winner);
+      match_counted_ = false;
+      r.json = admin::mark_match_reopened(r.json);  // the admin history drops the match too
+    }
+    if (real && r.ok && name == "add_point" && engine_.milestones().match_won) {
       players_.record_match(engine_, now_ms);
+      match_counted_ = true;
+    }
     if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms);
     if (r.show_climate)
       banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms);

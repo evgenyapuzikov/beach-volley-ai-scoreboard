@@ -228,7 +228,9 @@ TEST(Tournament, FinishedTournamentReopensWhenAResultIsCleared) {
 }
 
 TEST(Tournament, JsonRoundTrip) {
-  Tournament t = started();
+  Settings s = tunis();
+  s.started_at = 1700000123;  // names the tournament's history entry
+  Tournament t = started(s);
   play(t, 11, 6);
   ASSERT_TRUE(t.begin_game());
   const std::string text = t.to_json();
@@ -238,6 +240,8 @@ TEST(Tournament, JsonRoundTrip) {
   EXPECT_EQ(back.to_json(), text);
   EXPECT_EQ(back.phase(), Phase::Playing);
   EXPECT_TRUE(has(text, R"("standings":[)"));
+  EXPECT_TRUE(has(text, R"("started_at":1700000123,)"));
+  EXPECT_EQ(back.settings().started_at, 1700000123u);
   EXPECT_TRUE(has(text, R"("pairing":{"game":2)"));
   EXPECT_TRUE(has(text, R"("score":[11,6],"order":1,"first_server":1,"left_pair":0,"diffs":[5,5,-5,-5,0])"));
   Tournament none;
