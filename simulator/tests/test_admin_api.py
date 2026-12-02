@@ -169,6 +169,11 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(self.c.get("/api/v1/status")[1]["screen"], "tournament_result")
         self.assertEqual(t["pairing"]["game"], 2)
         self.assertEqual(t["pairing"]["server"], 5)  # the player who sat out serves
+        # Part 9: the game counts in the player registry, not as a history match.
+        self.assertEqual(self.c.get("/api/v1/history")[1]["history"], [])
+        played = {p["name"]: (p["matches_played"], p["matches_won"]) for p in self.c.get("/api/v1/players")[1]["players"]}
+        self.assertEqual((played["Kirill"], played["Irik"]), ((1, 1), (1, 0)))
+        self.assertNotIn("Volodya", played)  # sat out
         # Undo before "next game" reopens the game; the point again closes it.
         self.c.post("/api/v1/match/undo")
         self.assertEqual(self.c.get("/api/v1/tournament")[1]["tournament"]["phase"], "playing")
@@ -186,6 +191,11 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(self.c.post("/api/v1/tournament/next")[0], 200)
         _, s = self.c.get("/api/v1/status")
         self.assertEqual(s["status"]["teams"], {"A": "Volodya+Misha", "B": "Irik+Kirill"})
+        # Ended early: one history entry with the table and standings.
+        self.assertEqual(self.c.delete("/api/v1/tournament")[0], 200)
+        h = self.c.get("/api/v1/history")[1]["history"]
+        self.assertEqual([(e["type"], e["played"], e["total"]) for e in h], [("tournament", 1, 15)])
+        self.assertEqual(h[0]["standings"][0]["name"], "Irik")
 
     def test_status_reports_box_climate(self):
         _, s = self.c.get("/api/v1/status")
@@ -211,6 +221,19 @@ class AdminApiTest(unittest.TestCase):
         self.restart()
         self.assertEqual(len(self.c.get("/api/v1/history")[1]["history"]), 1)
         self.assertEqual(len(self.c.get("/api/v1/players")[1]["players"]), 2)
+        # Undo of the winning point (after the restart too) takes the match
+        # back; won again, it counts once, for the new winner.
+        self.assertEqual(self.c.post("/api/v1/match/undo")[0], 200)
+        self.assertEqual(self.c.get("/api/v1/history")[1]["history"], [])
+        names = {x["name"]: x for x in self.c.get("/api/v1/players")[1]["players"]}
+        self.assertEqual((names["Olga"]["matches_played"], names["Olga"]["matches_won"]), (0, 0))
+        for _ in range(22):
+            self.c.post("/api/v1/match/point", {"team": "A"})
+        h = self.c.get("/api/v1/history")[1]["history"]
+        self.assertEqual([e["winner"] for e in h], ["A"])
+        names = {x["name"]: x for x in self.c.get("/api/v1/players")[1]["players"]}
+        self.assertEqual((names["Kirill"]["matches_played"], names["Kirill"]["matches_won"]), (1, 1))
+        self.assertEqual((names["Olga"]["matches_played"], names["Olga"]["matches_won"]), (1, 0))
 
     def test_points_from_the_simulator_page_also_reach_history(self):
         for _ in range(21):

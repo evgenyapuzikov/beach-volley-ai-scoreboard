@@ -336,6 +336,7 @@ std::string Tournament::to_json() const {
   for (const std::string& n : settings_.names) w.value(n);
   w.end_array();
   w.kv("win_points", settings_.win_points).kv("switch_at", settings_.switch_at).kv("rounds", settings_.rounds);
+  w.kv("started_at", settings_.started_at);
   w.kv("current", current_).kv("last_finished", last_finished_);
   w.kv("played", played_count()).kv("total", static_cast<int>(games_.size()));
   w.key("games").begin_array();
@@ -395,6 +396,7 @@ bool Tournament::from_json(const std::string& text, std::string* error) {
   s.win_points = static_cast<int>(int_of(v.get("win_points"), 11));
   s.switch_at = static_cast<int>(int_of(v.get("switch_at"), 6));
   s.rounds = static_cast<int>(int_of(v.get("rounds"), 3));
+  if (const JsonValue* at = v.get("started_at")) at->as_u64(&s.started_at);
   Tournament t;
   if (!t.start(s, error)) return false;  // rebuilds the schedule, then the stored results
   const JsonValue* games = v.get("games");

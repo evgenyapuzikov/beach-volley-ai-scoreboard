@@ -166,6 +166,9 @@ struct AdminOptions {
   std::vector<std::string> personas{"classic"};  // prompts/personas/*.json names
 };
 
+/// `result_json` with `"match_reopened": true` added (see on_tool_result).
+std::string mark_match_reopened(const std::string& result_json);
+
 class AdminCore {
  public:
   static constexpr const char* kSessionCookie = "beachref_session";
@@ -193,6 +196,9 @@ class AdminCore {
 
   /// Call with every tool result, whatever triggered it (LED page, voice,
   /// demo, this API): a won match is added to history and players are saved.
+  /// An owner that took a won match back from the player registry because an
+  /// undo reopened it adds `"match_reopened": true` to that undo result: the
+  /// match's history entry is removed until it is won again.
   void on_tool_result(const std::string& result_json);
 
   bool pin_set() const { return !pin_json_.empty(); }
@@ -282,6 +288,11 @@ class AdminCore {
   HttpResponse tournament_api(const HttpRequest& req, const std::vector<std::string>& parts,
                               const json::JsonValue& data);
   void sync_tournament(const json::JsonValue& result);
+  /// Keeps the tournament's one history entry in step with it: added when it
+  /// is finished (or ended with games played), updated on corrections,
+  /// removed when an undo or a correction reopens it.
+  void sync_tournament_history();
+  int tournament_history_index() const;  // -1 = not in history
   HttpResponse watches_api(const HttpRequest& req, const std::vector<std::string>& parts,
                            const std::string& body_seconds);
   std::string watches_json();
@@ -310,6 +321,7 @@ class AdminCore {
   std::string llm_model_;  // "" = the provider's default model
   std::vector<SavedNetwork> networks_;
   std::vector<std::string> history_;  // summary JSON objects, newest first
+  bool match_in_history_ = false;     // the newest match entry is the match on the board ("history_open")
   tournament::Tournament tour_;       // persisted ("tournament")
   bool tour_released_ = false;        // persisted ("tournament_board")
   bool starting_game_ = false;        // next_game's own start_match is running

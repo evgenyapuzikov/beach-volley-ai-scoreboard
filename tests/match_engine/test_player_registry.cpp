@@ -142,6 +142,34 @@ TEST(PlayerRegistry, RecordFinishedMatch) {
   EXPECT_EQ(r.find("Anna")->last_played_ms, 9000u);
 }
 
+TEST(PlayerRegistry, UnrecordTakesBackAWinUndone) {
+  PlayerRegistry r;
+  auto e = make_engine(make_config({"Anna", "Anna"}, {"Boris"}));  // a name twice counts once
+  add_points(e, Team::B, 21);
+  r.record_match(e, 5000);
+  ASSERT_EQ(r.find("Boris")->matches_won, 1u);
+  // The winning point is undone, then the other team comes back and wins.
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  r.unrecord_match(e, Team::B);
+  EXPECT_EQ(r.find("Boris")->matches_played, 0u);
+  EXPECT_EQ(r.find("Boris")->matches_won, 0u);
+  EXPECT_EQ(r.find("Anna")->matches_played, 0u);
+  EXPECT_EQ(r.size(), 2u);  // names stay
+  add_points(e, Team::A, 22);  // 22-20
+  ASSERT_TRUE(e.is_match_over());
+  r.record_match(e, 6000);
+  EXPECT_EQ(r.find("Anna")->matches_played, 1u);
+  EXPECT_EQ(r.find("Anna")->matches_won, 1u);
+  EXPECT_EQ(r.find("Boris")->matches_played, 1u);
+  EXPECT_EQ(r.find("Boris")->matches_won, 0u);
+  // Never below zero; unknown names are ignored.
+  r.unrecord_match(make_engine(make_config({"Zed"}, {"Boris"})), Team::B);
+  r.unrecord_match(make_engine(make_config({"Zed"}, {"Boris"})), Team::B);
+  EXPECT_EQ(r.find("Boris")->matches_played, 0u);
+  EXPECT_EQ(r.find("Boris")->matches_won, 0u);
+  EXPECT_EQ(r.find("Zed"), nullptr);
+}
+
 TEST(PlayerRegistry, RecordAbandonedMatchCountsPlayedOnly) {
   PlayerRegistry r;
   auto e = make_engine(make_config({"X"}, {"Y"}));

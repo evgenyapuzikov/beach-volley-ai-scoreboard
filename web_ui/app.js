@@ -176,11 +176,20 @@ async function loadHistory() {
   const ul = $("history");
   ul.innerHTML = r.history.length ? "" : '<li class="empty">No finished matches yet</li>';
   for (const m of r.history) {
-    const sets = m.sets.map((s) => `${s.score.A}-${s.score.B}`).join(", ");
     const when = m.finished_at ? new Date(m.finished_at * 1000).toLocaleString() : "";
     const li = document.createElement("li");
-    li.innerHTML = `<div><b>${esc(m.teams[m.winner].name)}</b> beat ${esc(m.teams[m.winner === "A" ? "B" : "A"].name)}
-      <div class="meta">${esc(sets)} · ${fmtDuration(m.duration_ms)} · ${esc(when)}</div></div>`;
+    if (m.type === "tournament") {
+      // One entry per tournament: the standings, then games played.
+      const places = m.standings.map((s) => `${s.place}. ${esc(s.name)} ${s.wins}W ${sign(s.diff)}`).join(" · ");
+      const games = m.played === m.total ? `${m.total} games` : `ended after ${m.played} of ${m.total} games`;
+      const kind = m.format === "rounds" ? "4 players" : "Tunis, 5 players";
+      li.innerHTML = `<div><b>Tournament</b> (${kind}): ${places}
+        <div class="meta">${esc(games)} · ${esc(when)}</div></div>`;
+    } else {
+      const sets = m.sets.map((s) => `${s.score.A}-${s.score.B}`).join(", ");
+      li.innerHTML = `<div><b>${esc(m.teams[m.winner].name)}</b> beat ${esc(m.teams[m.winner === "A" ? "B" : "A"].name)}
+        <div class="meta">${esc(sets)} · ${fmtDuration(m.duration_ms)} · ${esc(when)}</div></div>`;
+    }
     ul.append(li);
   }
 }

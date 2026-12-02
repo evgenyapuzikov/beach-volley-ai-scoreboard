@@ -298,6 +298,7 @@ void Session::restore_match() {
   const uint64_t elapsed_ms = elapsed_s > 0 ? static_cast<uint64_t>(elapsed_s) * 1000u : 0u;
   clock_offset_ms_ = elapsed_ms > last_t ? elapsed_ms : last_t;
   now_ms_ = clock_offset_ms_;
+  match_counted_ = engine_.is_match_over();  // counted when it was won, before the restart
   std::fprintf(stderr, "beachref_sim: match restored (%zu of %zu actions)\n", replayed, ops->items.size());
 }
 
@@ -308,11 +309,22 @@ voice::ToolResult Session::run_tool(const std::string& name, const JsonValue& ar
     t.ok = t.json.rfind(R"({"ok":true)", 0) == 0;
     return t;
   }
-  const voice::ToolResult r = dispatcher_.call(name, args, now_ms_);
+  const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
+  voice::ToolResult r = dispatcher_.call(name, args, now_ms_);
   if (r.ok && changes_match(name)) record_match(name, args);
   if (r.ok && name == "start_match") banners_.clear();
-  // Remember who played once a match is decided (stats + name suggestions).
-  if (r.ok && name == "add_point" && engine_.milestones().match_won) players_.record_match(engine_, now_ms_);
+  // Remember who played once a match is decided (stats + name suggestions);
+  // an undo of the winning point takes it back, so a re-won match counts once.
+  if (r.ok && (name == "start_match" || name == "reset_match")) match_counted_ = false;
+  if (r.ok && name == "undo_last_point" && match_counted_ && !engine_.is_match_over()) {
+    players_.unrecord_match(engine_, winner);
+    match_counted_ = false;
+    r.json = admin::mark_match_reopened(r.json);  // the admin history drops the match too
+  }
+  if (r.ok && name == "add_point" && engine_.milestones().match_won) {
+    players_.record_match(engine_, now_ms_);
+    match_counted_ = true;
+  }
   if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms_);
   if (r.show_climate)
     banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms_);

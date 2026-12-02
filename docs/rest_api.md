@@ -92,11 +92,20 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
 - `GET /history` → `{history: [summary…]}`, newest first, at most 50.
   Each entry is the engine's post-match summary plus `finished_at` (Unix
   seconds), added automatically when a match is won, whatever scored the
-  last point. `DELETE /history` (PIN).
+  last point. An undo of the winning point takes the match out of history
+  and the player stats again until it is won again, so it counts once.
+  `DELETE /history` (PIN).
+- A tournament is **one** entry, not one per game: `{"type": "tournament",
+  …the tournament JSON (`GET /tournament`: format, names, `started_at`,
+  `played`, `total`, games with scores and `diffs`, standings)…,
+  "finished_at"}`. It is added when the tournament finishes, or is ended or
+  replaced by a new one with games played, updated in place by a correction, and removed again when an
+  undo or a correction reopens it. Match entries have no `type`.
 - `GET /players` → the `PlayerRegistry` JSON (`players: [{id, name,
   matches_played, matches_won, last_played_ms}]`). `POST /players {name}` →
   `{id}` (idempotent, case-insensitive). `PUT /players/{id} {name}` and
-  `DELETE /players/{id}` need the PIN. Finished matches update the stats.
+  `DELETE /players/{id}` need the PIN. Finished matches update the stats;
+  each tournament game counts as a match for its four players.
 
 ## Tournament
 
@@ -120,7 +129,7 @@ Every reply is `{ok, tournament}`:
 
 ```json
 {"phase": "waiting", "format": "tunis", "names": ["Irik", "Misha", "Kirill", "Zhenya", "Volodya"],
- "win_points": 11, "switch_at": 6, "rounds": 3, "current": 2, "last_finished": 1, "played": 1, "total": 15,
+ "win_points": 11, "switch_at": 6, "rounds": 3, "started_at": 1764691200, "current": 2, "last_finished": 1, "played": 1, "total": 15,
  "games": [{"number": 1, "pairs": [[1, 2], [3, 4]], "sits": 5, "played": true, "score": [3, 11],
             "order": 1, "first_server": 1, "left_pair": 0}, "…"],
  "pairing": {"game": 2, "left": [5, 2], "right": [1, 3], "server": 5, "sits": 4},

@@ -27,6 +27,7 @@ struct Settings {
   int win_points = 11;             // first to this wins (no two-point lead)
   int switch_at = 6;               // one side switch at this team score; 0 = none
   int rounds = 3;                  // 4-player format only
+  uint64_t started_at = 0;         // Unix seconds, set by the owner (0 = unknown); names its history entry
 };
 
 /// One scheduled game: two pairs of player numbers.

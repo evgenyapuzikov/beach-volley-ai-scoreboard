@@ -179,6 +179,7 @@ class Session : private admin::MatchBackend,
   display::BannerDirector banners_;
   display::TournamentScreen tournament_screen_;  // pairing / result / final (docs/tournament.md)
   PlayerRegistry players_;
+  bool match_counted_ = false;  // the match on the board is in players_ (won)
   display::DeviceStatus device_;
   static constexpr uint64_t kAddressScreenMs = 15000;  // show_address tool
   std::string boot_text_ = "beachref.local 192.168.4.1";
