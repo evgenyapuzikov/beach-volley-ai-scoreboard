@@ -369,6 +369,8 @@ class SearchView extends WatchUi.View {
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();  // else the menu below shows through
         drawQuestion(dc, "SEARCHING", "boards nearby", "", "");
     }
 }
