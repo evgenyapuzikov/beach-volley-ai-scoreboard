@@ -89,7 +89,7 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         if (_client.tournamentWaiting()) {
             _client.nextGame();
         } else if (_client.matchOver()) {
-            WatchUi.pushView(newMatchMenu(), new NewMatchServeDelegate(_client), WatchUi.SLIDE_UP);
+            WatchUi.pushView(newMatchMenu(), new NewMatchServeDelegate(_client, 1), WatchUi.SLIDE_UP);
         } else {
             _client.sync();
         }
@@ -137,7 +137,7 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         if (!over) {
             menu.addItem(newMatch);
         }
-        menu.addItem(new WatchUi.MenuItem("Match settings", settingsWhere(), :settings, null));
+        menu.addItem(new WatchUi.MenuItem("Match settings", settingsWhere(_client), :settings, null));
         menu.addItem(new WatchUi.MenuItem("Setup", null, :setup, null));
         if (rec) {
             menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? "Pause recording" : "Resume recording",
@@ -149,13 +149,15 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         if (rec) {
             menu.addItem(new WatchUi.MenuItem("Discard & exit", null, :discard, null));
         }
-        WatchUi.pushView(menu, new MainMenuDelegate(_client, _recorder), WatchUi.SLIDE_UP);
+        WatchUi.pushView(menu, new MainMenuDelegate(_client, _recorder, menu), WatchUi.SLIDE_UP);
         return true;
     }
 
-    private function settingsWhere() as String {
-        return _client.isLocal() ? "this watch" : "the board";
-    }
+}
+
+//! "Match settings" sublabel: where the settings apply.
+function settingsWhere(client as BoardClient) as String {
+    return client.isLocal() ? "this watch" : "the board";
 }
 
 //! "Setup": one-time choices, out of the way during play.
@@ -240,17 +242,26 @@ function newMatchMenu() as WatchUi.Menu2 {
 
 class NewMatchServeDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
+    private var _levels as Number;  // views to close: 2 from the menu, 1 from START
 
-    function initialize(client as BoardClient) {
+    function initialize(client as BoardClient, levels as Number) {
         Menu2InputDelegate.initialize();
         _client = client;
+        _levels = levels;
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var us = _client.myTeam();
         _client.newMatch();
         _client.setServer((item.getId() as Number) == 0 ? us : other(us));
-        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        popViews(_levels);
+    }
+}
+
+//! Back to the score from a list opened on top of the menu.
+function popViews(levels as Number) as Void {
+    for (var i = 0; i < levels; i++) {
+        WatchUi.popView(i == levels - 1 ? WatchUi.SLIDE_DOWN : WatchUi.SLIDE_IMMEDIATE);
     }
 }
 
@@ -286,14 +297,18 @@ class DiscardDelegate extends WatchUi.BehaviorDelegate {
     }
 }
 
+//! Submenus (Match settings, Setup) open on top of this menu: BACK there
+//! returns here, BACK here to the score.
 class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
     private var _recorder as Recorder;
+    private var _menu as WatchUi.Menu2;
 
-    function initialize(client as BoardClient, recorder as Recorder) {
+    function initialize(client as BoardClient, recorder as Recorder, menu as WatchUi.Menu2) {
         Menu2InputDelegate.initialize();
         _client = client;
         _recorder = recorder;
+        _menu = menu;
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -312,17 +327,20 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             for (var m = 1; m <= 10; m++) {
                 list.addItem(new WatchUi.MenuItem(m.toString() + " min", null, m * 60, null));
             }
-            WatchUi.switchToView(list, new BreakChoiceDelegate(_client), WatchUi.SLIDE_LEFT);
+            WatchUi.pushView(list, new BreakChoiceDelegate(_client), WatchUi.SLIDE_LEFT);
             return;
         } else if (id == :newMatch) {
-            // Replace the menu by the serve choice, so BACK goes back to the score.
-            WatchUi.switchToView(newMatchMenu(), new NewMatchServeDelegate(_client), WatchUi.SLIDE_LEFT);
+            // BACK: back to the menu; a choice: straight to the score.
+            WatchUi.pushView(newMatchMenu(), new NewMatchServeDelegate(_client, 2), WatchUi.SLIDE_LEFT);
             return;
         } else if (id == :setup) {
-            WatchUi.switchToView(setupMenu(_client), new SetupDelegate(_client, _recorder), WatchUi.SLIDE_LEFT);
+            // Mode changes where Match settings apply: Setup updates that sublabel.
+            var i = _menu.findItemById(:settings);
+            var where = i >= 0 ? _menu.getItem(i) : null;
+            WatchUi.pushView(setupMenu(_client), new SetupDelegate(_client, _recorder, where), WatchUi.SLIDE_LEFT);
             return;
         } else if (id == :settings) {
-            WatchUi.switchToView(MatchSettings.menu(_client), new MatchSettingsDelegate(_client), WatchUi.SLIDE_LEFT);
+            WatchUi.pushView(MatchSettings.menu(_client), new MatchSettingsDelegate(_client), WatchUi.SLIDE_LEFT);
             return;
         } else if (id == :pause) {
             if (_recorder.isRecording()) {
@@ -343,7 +361,8 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
-//! "Break timer" minutes list: starts the break and goes back to the score.
+//! "Break timer" minutes list: starts the break and goes back to the score
+//! (BACK: back to the menu).
 class BreakChoiceDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
 
@@ -354,19 +373,22 @@ class BreakChoiceDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         _client.startBreak(item.getId() as Number);
-        WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        popViews(2);
     }
 }
 
-//! "Setup" items: toggles stay in the menu to show the change.
+//! "Setup" items: toggles stay in the menu to show the change; Find board and
+//! Diagnostics open on top, so BACK returns to Setup.
 class SetupDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
     private var _recorder as Recorder;
+    private var _where as WatchUi.MenuItem?;  // the main menu's "Match settings"
 
-    function initialize(client as BoardClient, recorder as Recorder) {
+    function initialize(client as BoardClient, recorder as Recorder, where as WatchUi.MenuItem?) {
         Menu2InputDelegate.initialize();
         _client = client;
         _recorder = recorder;
+        _where = where;
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -380,9 +402,12 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
             }
             _client.setMode(next);
             item.setSubLabel(modeLabel(next));
+            if (_where != null) {
+                (_where as WatchUi.MenuItem).setSubLabel(settingsWhere(_client));
+            }
         } else if (id == :findBoard) {
-            WatchUi.switchToView(new SearchView(), new SearchDelegate(), WatchUi.SLIDE_LEFT);
-            _client.findBoards(new FoundHandler(_client).method(:onFound));
+            WatchUi.pushView(new SearchView(), new SearchDelegate(), WatchUi.SLIDE_LEFT);
+            _client.findBoards(new FoundHandler(_client, item).method(:onFound));
             return;
         } else if (id == :myTeam) {
             var us = _client.myTeam();
@@ -405,10 +430,10 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
             Diag.setEnabled(!Diag.enabled);
             item.setSubLabel(Diag.enabled ? "On" : "Off");
         } else if (id == :diag) {
-            WatchUi.switchToView(new DiagView(_client), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
+            WatchUi.pushView(new DiagView(_client), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
             return;
         }
-        WatchUi.requestUpdate();  // stay in the menu (Find board shows after reopening it)
+        WatchUi.requestUpdate();  // stay in the menu (Find board shows after reopening Setup)
     }
 }
 
@@ -495,9 +520,11 @@ class SearchDelegate extends WatchUi.BehaviorDelegate {
 //! The boards found: pick one to pair with ("pairing" = its window is open).
 class FoundHandler {
     private var _client as BoardClient;
+    private var _item as WatchUi.MenuItem;  // Setup's "Find board"
 
-    function initialize(client as BoardClient) {
+    function initialize(client as BoardClient, item as WatchUi.MenuItem) {
         _client = client;
+        _item = item;
     }
 
     function onFound(found as Dictionary) as Void {
@@ -510,16 +537,18 @@ class FoundHandler {
         if (names.size() == 0) {
             menu.addItem(new WatchUi.MenuItem("None found", "board on? in range?", :none, null));
         }
-        WatchUi.switchToView(menu, new BoardChoiceDelegate(_client), WatchUi.SLIDE_LEFT);
+        WatchUi.switchToView(menu, new BoardChoiceDelegate(_client, _item), WatchUi.SLIDE_LEFT);  // replaces SEARCHING
     }
 }
 
 class BoardChoiceDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
+    private var _item as WatchUi.MenuItem;
 
-    function initialize(client as BoardClient) {
+    function initialize(client as BoardClient, item as WatchUi.MenuItem) {
         Menu2InputDelegate.initialize();
         _client = client;
+        _item = item;
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -528,6 +557,7 @@ class BoardChoiceDelegate extends WatchUi.Menu2InputDelegate {
             var code = id.substring(3, 7);
             if (code != null && code.toNumber() != null) {
                 _client.chooseBoard(code.toNumber() as Number);
+                _item.setSubLabel(id);
             }
         }
         WatchUi.popView(WatchUi.SLIDE_RIGHT);
