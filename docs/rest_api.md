@@ -60,12 +60,13 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
   temperature: inside the enclosure, hotter than the air).
 - `PUT /settings` brightness (`brightness_day`, `brightness_sunset`,
   `brightness_mode`) goes to the panel at once; overheat dimming applies on top.
+  So do the score digits (`digit_font`, `digit_style`).
   Voice changes the same settings: "brighter" / "dimmer" (tool
   `change_brightness`) set the value of the active mode, "quiet" / "talk more"
   (tool `set_commentary`) set `commentary`.
 - `GET /events` → Server-Sent Events, `data: {"status": {...}}` whenever the
   status changes.
-- `GET /options` → `{personas, languages, commentary, providers, brightness_modes}`.
+- `GET /options` → `{personas, languages, commentary, providers, brightness_modes, digit_fonts, digit_styles}`.
 
 ## Match (open)
 
@@ -155,6 +156,8 @@ Every reply is `{ok, tournament}`:
 | `volume` | 0 – 100 |
 | `brightness_day`, `brightness_sunset` | 5 – 100 |
 | `brightness_mode` | `day` / `sunset` |
+| `digit_font` | score digits: `varsity` (default: athletic block) / `classic` |
+| `digit_style` | `bevel_3d` (default: light/dark edges + 1 px 3D shadow) / `bevel` / `gradient` (top 100 % to bottom 50 %) / `shadow` (1 px) / `flat` |
 
 ## LLM (PIN)
 

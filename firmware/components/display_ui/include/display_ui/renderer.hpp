@@ -83,12 +83,12 @@ Rgb status_color(const DeviceStatus& device, uint64_t now_ms);
 void draw_status_pixel(ICanvas& canvas, const DeviceStatus& device, uint64_t now_ms);
 
 /// Score for one team, centred in a 26 px team area. 0..99 use the 12x24
-/// digits; 100+ fall back to the banner font.
-void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color);
+/// digits in `look`; 100+ fall back to the banner font.
+void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color, DigitLook look = {});
 
 /// Break timer time in the 12x24 score digits, centred: "m:ss" (up to
 /// "10:00", 58 px wide).
-void draw_big_time(ICanvas& canvas, int seconds, Rgb color);
+void draw_big_time(ICanvas& canvas, int seconds, Rgb color, DigitLook look = {});
 
 /// Match clock text: "m:ss" (minutes capped at 99:59).
 std::string format_clock(uint64_t elapsed_ms);

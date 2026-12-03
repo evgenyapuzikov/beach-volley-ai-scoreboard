@@ -69,6 +69,7 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
 
 display::DisplayModel EngineHost::panel_model(uint64_t now_ms) {
   display::DisplayModel model = display::make_display_model(engine_, device_);
+  model.digits = digits_;
   display::TournamentView view;
   if (tournament_on_board_) {
     model.game_label = display::tournament_game_label(tournament_);
@@ -149,6 +150,12 @@ int EngineHost::break_seconds_left() {
   const uint64_t t = now_ms();
   std::lock_guard<std::mutex> lock(mu_);
   return banners_.break_running(t) ? static_cast<int>(banners_.timeout_seconds_left(t)) : -1;
+}
+
+void EngineHost::set_digit_look(const std::string& font, const std::string& style) {
+  std::lock_guard<std::mutex> lock(mu_);
+  display::parse_digit_font(font, &digits_.font);  // unknown names keep the current one
+  display::parse_digit_style(style, &digits_.style);
 }
 
 void EngineHost::set_brightness(int percent) {

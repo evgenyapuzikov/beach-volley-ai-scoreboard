@@ -146,6 +146,10 @@ class Session : private admin::MatchBackend,
     brightness_pct_ = percent;
     dispatcher_.set_brightness_percent(percent);  // change_brightness steps from it
   }
+  void set_digit_look(const std::string& font, const std::string& style) override {
+    display::parse_digit_font(font, &digits_.font);  // unknown names keep the current one
+    display::parse_digit_style(style, &digits_.style);
+  }
   std::string climate_json() override;
   int timeout_seconds_left() override {
     return banners_.timeout_running(now_ms_) && !banners_.break_running(now_ms_)
@@ -195,6 +199,7 @@ class Session : private admin::MatchBackend,
   std::unique_ptr<voice::CommandRouter> router_;  // after set_commands
   display::ThermalGovernor thermal_;
   int brightness_pct_ = 100;  // admin setting (day / sunset)
+  display::DigitLook digits_ = display::kBoardDigitLook;  // admin settings digit_font / digit_style
   bool user_error_ = false;   // set_device error flag
 
   // Saved match (see above): replayed by restore_match().

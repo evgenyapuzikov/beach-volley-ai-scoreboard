@@ -335,6 +335,18 @@ class AdminApiTest(unittest.TestCase):
         self.restart()
         self.assertEqual(self.c.get("/api/v1/settings")[1]["settings"]["volume"], 55)
 
+    def test_digit_font_and_style(self):
+        s = self.c.get("/api/v1/settings")[1]["settings"]
+        self.assertEqual((s["digit_font"], s["digit_style"]), ("varsity", "bevel_3d"))
+        o = self.c.get("/api/v1/options")[1]
+        self.assertEqual(o["digit_fonts"], ["varsity", "classic"])
+        self.assertEqual(o["digit_styles"], ["bevel_3d", "bevel", "gradient", "shadow", "flat"])
+        self.assertEqual(self.c.put("/api/v1/settings", {"digit_font": "classic", "digit_style": "flat"})[0], 200)
+        self.assertEqual(self.c.put("/api/v1/settings", {"digit_font": "comic"})[0], 400)
+        self.restart()
+        s = self.c.get("/api/v1/settings")[1]["settings"]
+        self.assertEqual((s["digit_font"], s["digit_style"]), ("classic", "flat"))
+
     # ---- players -----------------------------------------------------------------------------------
 
     def test_players_crud(self):

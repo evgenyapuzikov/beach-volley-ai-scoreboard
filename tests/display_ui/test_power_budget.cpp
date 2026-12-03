@@ -8,6 +8,7 @@
 // only: it counts dim elements (e.g. the grey clock) as fully lit.
 #include <algorithm>
 #include <cstdio>
+#include <string>
 
 #include "display_ui/helpers.hpp"
 
@@ -21,7 +22,11 @@ constexpr double kMaxWorstAmps = 2.0;
 constexpr uint64_t kClockAt2828 = (28 * 60 + 28) * 1000ull;  // "28:28": a heavy clock
 }  // namespace
 
-TEST(PowerBudget, ScoreboardFramesStayWithinCurrentBudget) {
+// Every digit font and style (admin settings) must fit the budget.
+class PowerBudgetLooks : public ::testing::TestWithParam<DigitLook> {};
+
+TEST_P(PowerBudgetLooks, ScoreboardFramesStayWithinCurrentBudget) {
+  const DigitLook look = GetParam();
   double sum_lit = 0, worst_lit = 0, sum_amps = 0, worst_amps = 0;
   int worst_a = 0, worst_b = 0, frames = 0;
   for (int a = 0; a <= 30; ++a)
@@ -29,6 +34,7 @@ TEST(PowerBudget, ScoreboardFramesStayWithinCurrentBudget) {
       // Busiest layout: best of 3 (sets digits), server number "2", clock
       // "28:28", and the switch sign.
       DisplayModel m = model(a, b, Team::A, 3, Team::A, 1, 1);
+      m.digits = look;
       m.teams[0].players = m.teams[1].players = 2;
       m.server_number = 2;
       m.milestones.side_switch_due = true;
@@ -46,14 +52,31 @@ TEST(PowerBudget, ScoreboardFramesStayWithinCurrentBudget) {
       ++frames;
     }
   const double avg_amps = sum_amps / frames;
-  std::printf("[ power    ] est. panel current: average %.2f A, worst %.2f A at %d-%d "
+  std::printf("[ power    ] %s / %s: est. panel current average %.2f A, worst %.2f A at %d-%d "
               "(limits %.1f / %.1f A)\n",
-              avg_amps, worst_amps, worst_a, worst_b, kMaxAverageAmps, kMaxWorstAmps);
+              digit_font_name(look.font), digit_style_name(look.style), avg_amps, worst_amps, worst_a,
+              worst_b, kMaxAverageAmps, kMaxWorstAmps);
   std::printf("[ power    ] lit pixels (info): average %.1f%%, worst %.1f%%\n",
               sum_lit / frames * 100, worst_lit * 100);
   EXPECT_LE(avg_amps, kMaxAverageAmps);
   EXPECT_LE(worst_amps, kMaxWorstAmps);
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    AllDigitLooks, PowerBudgetLooks,
+    ::testing::Values(DigitLook{DigitFont::Classic, DigitStyle::Flat},
+                      DigitLook{DigitFont::Classic, DigitStyle::Gradient},
+                      DigitLook{DigitFont::Classic, DigitStyle::Bevel},
+                      DigitLook{DigitFont::Classic, DigitStyle::Shadow},
+                      DigitLook{DigitFont::Classic, DigitStyle::Bevel3d},
+                      DigitLook{DigitFont::Varsity, DigitStyle::Flat},
+                      DigitLook{DigitFont::Varsity, DigitStyle::Gradient},
+                      DigitLook{DigitFont::Varsity, DigitStyle::Bevel},
+                      DigitLook{DigitFont::Varsity, DigitStyle::Shadow},
+                      DigitLook{DigitFont::Varsity, DigitStyle::Bevel3d}),
+    [](const ::testing::TestParamInfo<DigitLook>& i) {
+      return std::string(digit_font_name(i.param.font)) + "_" + digit_style_name(i.param.style);
+    });
 
 TEST(PowerBudget, BannersAndMatchOverWithinWorstCase) {
   for (BannerKind k : {BannerKind::SetWon, BannerKind::Switch, BannerKind::Timeout,

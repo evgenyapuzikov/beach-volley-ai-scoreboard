@@ -26,6 +26,9 @@ const std::vector<std::string> kLanguages{"en"};
 const std::vector<std::string> kCommentary{"silent", "helpful", "trash_talk"};
 const std::vector<std::string> kProviders{"gemini", "openrouter", "openrouter_audio", "openai", "anthropic", "groq"};
 const std::vector<std::string> kBrightnessModes{"day", "sunset"};
+// Score digits (display::DigitFont / DigitStyle names), default first.
+const std::vector<std::string> kDigitFonts{"varsity", "classic"};
+const std::vector<std::string> kDigitStyles{"bevel_3d", "bevel", "gradient", "shadow", "flat"};
 
 // ---- small helpers -------------------------------------------------------------------
 
@@ -202,6 +205,7 @@ AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(
   if (p_.store->get("players", &players) && !players.empty()) p_.match->players_load(players);
   p_.match->set_commentary(settings_.commentary);
   p_.match->set_brightness(brightness_percent());
+  p_.match->set_digit_look(settings_.digit_font, settings_.digit_style);
 }
 
 int AdminCore::brightness_percent() const {
@@ -226,6 +230,10 @@ void AdminCore::load() {
     str("language", &settings_.language);
     str("commentary", &settings_.commentary);
     str("brightness_mode", &settings_.brightness_mode);
+    str("digit_font", &settings_.digit_font);
+    str("digit_style", &settings_.digit_style);
+    if (!contains(kDigitFonts, settings_.digit_font)) settings_.digit_font = kDigitFonts[0];
+    if (!contains(kDigitStyles, settings_.digit_style)) settings_.digit_style = kDigitStyles[0];
     if (const JsonValue* x = v.get("speech_rate"); x && x->is(JsonValue::Type::Number))
       settings_.speech_rate = std::strtod(x->text.c_str(), nullptr);
     num("volume", &settings_.volume);
@@ -283,6 +291,7 @@ std::string AdminCore::settings_json() const {
   w.kv("commentary", settings_.commentary).kv("speech_rate", settings_.speech_rate);
   w.kv("volume", settings_.volume).kv("brightness_day", settings_.brightness_day);
   w.kv("brightness_sunset", settings_.brightness_sunset).kv("brightness_mode", settings_.brightness_mode);
+  w.kv("digit_font", settings_.digit_font).kv("digit_style", settings_.digit_style);
   w.end_object();
   return std::move(w).str();
 }
@@ -604,6 +613,8 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     write_list(w, "commentary", kCommentary);
     write_list(w, "providers", kProviders);
     write_list(w, "brightness_modes", kBrightnessModes);
+    write_list(w, "digit_fonts", kDigitFonts);
+    write_list(w, "digit_styles", kDigitStyles);
     w.end_object();
     return json_response(200, std::move(w).str());
   }
@@ -706,7 +717,8 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     if (m == "GET") return json_response(200, R"({"ok":true,"settings":)" + settings_json() + "}");
     if (m != "PUT") return error(404, "not found");
     static const std::vector<std::string> kKeys{"persona", "language", "commentary", "speech_rate",
-                                                "volume", "brightness_day", "brightness_sunset", "brightness_mode"};
+                                                "volume", "brightness_day", "brightness_sunset", "brightness_mode",
+                                                "digit_font", "digit_style"};
     for (const std::string& k : data.keys)
       if (!contains(kKeys, k)) return error(400, "unknown setting \"" + k + "\"");
     Settings s = settings_;
@@ -733,7 +745,9 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
                                  int_in("volume", 0, 100, &s.volume),
                                  int_in("brightness_day", 5, 100, &s.brightness_day),
                                  int_in("brightness_sunset", 5, 100, &s.brightness_sunset),
-                                 one_of("brightness_mode", kBrightnessModes, &s.brightness_mode)})
+                                 one_of("brightness_mode", kBrightnessModes, &s.brightness_mode),
+                                 one_of("digit_font", kDigitFonts, &s.digit_font),
+                                 one_of("digit_style", kDigitStyles, &s.digit_style)})
       if (!e.empty()) return error(400, e);
     if (const JsonValue* v = data.get("speech_rate")) {
       const double rate = v->is(JsonValue::Type::Number) ? std::strtod(v->text.c_str(), nullptr) : -1;
@@ -744,6 +758,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     settings_ = s;
     p_.match->set_commentary(settings_.commentary);
     p_.match->set_brightness(brightness_percent());
+    p_.match->set_digit_look(settings_.digit_font, settings_.digit_style);
     save("settings");
     return json_response(200, R"({"ok":true,"settings":)" + settings_json() + "}");
   }

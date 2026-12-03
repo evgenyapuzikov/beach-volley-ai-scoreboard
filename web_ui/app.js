@@ -312,6 +312,10 @@ async function loadSettings() {
   if (!opts || !r) return;
   const f = $("settingsForm");
   fillSelect(f.elements.persona, opts.personas);
+  fillSelect(f.elements.digit_font, opts.digit_fonts || [], { varsity: "Varsity (block)", classic: "Classic" });
+  fillSelect(f.elements.digit_style, opts.digit_styles || [], {
+    bevel_3d: "3D: bevel + shadow", bevel: "Bevel", gradient: "Gradient", shadow: "Shadow", flat: "Flat",
+  });
   for (const [k, v] of Object.entries(r.settings)) if (f.elements[k]) f.elements[k].value = v;
   bindRange(f, "speech_rate", "rateOut", (v) => `${Number(v).toFixed(1)}×`);
   bindRange(f, "volume", "volOut", (v) => `${v}%`);
@@ -470,6 +474,8 @@ function wire() {
       volume: +f.volume.value, brightness_day: +f.brightness_day.value,
       brightness_sunset: +f.brightness_sunset.value, brightness_mode: f.brightness_mode.value,
     };
+    if (f.digit_font.value) body.digit_font = f.digit_font.value;  // "" on a board without the setting
+    if (f.digit_style.value) body.digit_style = f.digit_style.value;
     if (await tryApi("PUT", "/settings", body)) toast("Saved");
   };
   $("llmForm").onsubmit = async (e) => {

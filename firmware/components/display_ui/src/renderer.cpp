@@ -38,7 +38,7 @@ void draw_status_pixel(ICanvas& canvas, const DeviceStatus& device, uint64_t now
   canvas.set_pixel(kStatusX, kStatusY, status_color(device, now_ms));
 }
 
-void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color) {
+void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color, DigitLook look) {
   if (score < 0) score = 0;
   const std::string s = std::to_string(score);
   if (s.size() <= 2) {
@@ -46,7 +46,7 @@ void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color) {
     const int w = n * kScoreDigitWidth + (n - 1) * kDigitGap;
     int x = area_x + (kTeamAreaWidth - w) / 2;
     for (char c : s) {
-      draw_glyph(canvas, *score_digit_glyph(c - '0'), x, kDigitY, color);
+      draw_score_digit(canvas, c - '0', x, kDigitY, color, look);
       x += kScoreDigitWidth + kDigitGap;
     }
     return;
@@ -57,7 +57,7 @@ void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color) {
   draw_text(canvas, s, area_x + (kTeamAreaWidth - w) / 2, y, color, TextStyle::Banner);
 }
 
-void draw_big_time(ICanvas& canvas, int seconds, Rgb color) {
+void draw_big_time(ICanvas& canvas, int seconds, Rgb color, DigitLook look) {
   if (seconds < 0) seconds = 0;
   const int minutes = seconds / 60;
   const int secs = seconds % 60;
@@ -72,7 +72,7 @@ void draw_big_time(ICanvas& canvas, int seconds, Rgb color) {
   const int w = digits_w(m) + kDigitGap + colon_w + kDigitGap + digits_w(s);
   int x = (kWidth - w) / 2;
   for (char c : m) {
-    draw_glyph(canvas, *score_digit_glyph(c - '0'), x, kDigitY, color);
+    draw_score_digit(canvas, c - '0', x, kDigitY, color, look);
     x += kScoreDigitWidth + kDigitGap;
   }
   // Colon: two 2x3 dots at a third and two thirds of the digit height.
@@ -81,7 +81,7 @@ void draw_big_time(ICanvas& canvas, int seconds, Rgb color) {
       for (int xx = 0; xx < colon_w; ++xx) canvas.set_pixel(x + xx, kDigitY + dy + yy, color);
   x += colon_w + kDigitGap;
   for (char c : s) {
-    draw_glyph(canvas, *score_digit_glyph(c - '0'), x, kDigitY, color);
+    draw_score_digit(canvas, c - '0', x, kDigitY, color, look);
     x += kScoreDigitWidth + kDigitGap;
   }
 }
@@ -172,8 +172,8 @@ void render_scoreboard(ICanvas& canvas, const DisplayModel& model, uint64_t now_
   canvas.clear();
   const Team left = model.left_team;
   const Team right = model.right_team();
-  draw_team_score(canvas, model.team(left).score, kLeftAreaX, model.team(left).color);
-  draw_team_score(canvas, model.team(right).score, kRightAreaX, model.team(right).color);
+  draw_team_score(canvas, model.team(left).score, kLeftAreaX, model.team(left).color, model.digits);
+  draw_team_score(canvas, model.team(right).score, kRightAreaX, model.team(right).color, model.digits);
 
   // Bottom row: sets won under each team's score, match clock in the centre.
   if (model.best_of_sets > 1) {
@@ -222,9 +222,9 @@ void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& ban
     const uint64_t end = banner.start_ms + banner.duration_ms;
     const int left = now_ms >= end ? 0 : static_cast<int>((end - now_ms + 999) / 1000);
     if (banner.kind == BannerKind::Break) {
-      draw_big_time(canvas, left, banner_color(model, banner));
+      draw_big_time(canvas, left, banner_color(model, banner), model.digits);
     } else {
-      draw_team_score(canvas, left, (kWidth - kTeamAreaWidth) / 2, banner_color(model, banner));
+      draw_team_score(canvas, left, (kWidth - kTeamAreaWidth) / 2, banner_color(model, banner), model.digits);
     }
     const std::string score = std::to_string(model.team(model.left_team).score) + "-" +
                               std::to_string(model.team(model.right_team()).score);

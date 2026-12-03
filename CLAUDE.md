@@ -30,7 +30,7 @@ Once connected to the internet via a smartphone Wi-Fi hotspot (or regular Wi-Fi)
    - *Temporary exception (until hardware bring-up):* secrets are stored in plain NVS; NVS encryption is enabled at bring-up (`docs/firmware.md`, "Known temporary exception").
 4. **Power & Sunlight Efficiency:**
    - Keep the 64×32 LED background **pure black (`#000000`)** and light only digits/indicators to keep powerbank draw around 1.5–2.5 A (5 V / 3 A source; avoids brown-outs, extends battery life, limits heat in the sealed enclosure) while maximizing outdoor contrast.
-   - Enforced budget (`tests/display_ui/test_power_budget.cpp`): **estimated panel current** (colour-weighted from 8.2 A at full white) for scoreboard frames over all scores 0-0..30-30 must stay **≤ 1.5 A average and ≤ 2.0 A worst case** (currently ~1.1 A / ~1.55 A). The test switched from a lit-pixel share (≤ 25 % → 26 % / 37 %) because that measure counts dim elements such as the grey clock as fully lit; the lit share is still printed. Re-baseline against measured current once hardware arrives.
+   - Enforced budget (`tests/display_ui/test_power_budget.cpp`): **estimated panel current** (colour-weighted from 8.2 A at full white) for scoreboard frames over all scores 0-0..30-30 must stay **≤ 1.5 A average and ≤ 2.0 A worst case** (default Varsity 3D digits ~1.23 A / ~1.57 A; every digit font and style is checked). The test switched from a lit-pixel share (≤ 25 % → 26 % / 37 %) because that measure counts dim elements such as the grey clock as fully lit; the lit share is still printed. Re-baseline against measured current once hardware arrives.
 5. **ESP32-S3 Memory Discipline:**
    - Keep HUB75 DMA framebuffers in **Octal PSRAM** (`CONFIG_HUB75_EXTERNAL_FRAMEBUFFERS` with octal PSRAM at 80 MHz, see `firmware/sdkconfig.defaults`) so internal SRAM remains available for TLS/WebSockets, audio AEC, and wake-word detection.
 
@@ -121,7 +121,7 @@ Must implement complete, deterministic beach volleyball logic:
 ### B. `display_ui/` (Pure C++17 via `ICanvas`)
 - **Canvas Dimensions:** `64 × 32` RGB pixels.
 - **8-Meter Sunlight Design Rules:**
-  - Main point digits: **12–14 cm physical height** (~22–26 px tall on the 32 px panel), bold stroke width (3–4 px) for clear legibility at 8 meters.
+  - Main point digits: **12–14 cm physical height** (~22–26 px tall on the 32 px panel), bold stroke width (3–4 px) for clear legibility at 8 meters. Two fonts (`varsity` athletic block, default; `classic`) and five styles (`bevel_3d` default, `bevel`, `gradient`, `shadow`, `flat`): admin settings `digit_font` / `digit_style` (`display::DigitLook`).
   - High-contrast distinct team colors on `#000000` black (e.g., Bright Cyan/Blue vs. Bright Yellow or Red).
   - Compact **sets won** indicator (best of 3/5).
   - **Serving indicator** in the centre, in the serving team's colour: the **serving player's number** (position in the team's serving order, 5×14 px), or a small dot when the team has fewer than 2 players. No serve bar.

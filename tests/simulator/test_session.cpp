@@ -107,10 +107,39 @@ TEST(SimSession, FrameMatchesDirectRender) {
 
   display::MemoryCanvas expected;
   display::BannerDirector d;
-  const display::DisplayModel m = display::make_display_model(s.engine(), s.device());
+  display::DisplayModel m = display::make_display_model(s.engine(), s.device());
+  m.digits = display::kBoardDigitLook;  // the board's default digits (Varsity, 3D bevel)
   d.update(m, 200);
   display::render_frame(expected, m, d, 200);
   EXPECT_EQ(field_string(r, "rgb"), sim::base64_encode(expected.to_rgb_bytes()));
+}
+
+TEST(SimSession, DigitLookSettingReachesTheFrame) {
+  Session s;
+  call(s, R"({"cmd":"add_point","team":"A","now_ms":100})");
+  auto frame_for = [&s](display::DigitLook look) {
+    display::MemoryCanvas c;
+    display::BannerDirector d;
+    display::DisplayModel m = display::make_display_model(s.engine(), s.device());
+    m.digits = look;
+    d.update(m, 200);
+    display::render_frame(c, m, d, 200);
+    return sim::base64_encode(c.to_rgb_bytes());
+  };
+  auto put = [&s](const std::string& body) {
+    return call(s, R"({"cmd":"http","method":"PUT","target":"/api/v1/settings",)"
+                   R"("headers":[["Content-Type","application/json"]],"body":")" + body + "\"}");
+  };
+  EXPECT_EQ(field_string(call(s, R"({"cmd":"frame","now_ms":200})"), "rgb"), frame_for(display::kBoardDigitLook));
+  EXPECT_TRUE(contains(put(R"({\"digit_font\":\"classic\",\"digit_style\":\"gradient\"})"), R"("status":200)"));
+  EXPECT_EQ(field_string(call(s, R"({"cmd":"frame","now_ms":200})"), "rgb"),
+            frame_for({display::DigitFont::Classic, display::DigitStyle::Gradient}));
+  // Unknown names are refused; the look stays.
+  EXPECT_FALSE(contains(put(R"({\"digit_font\":\"comic\"})"), R"("status":200)"));
+  EXPECT_EQ(field_string(call(s, R"({"cmd":"frame","now_ms":200})"), "rgb"),
+            frame_for({display::DigitFont::Classic, display::DigitStyle::Gradient}));
+  EXPECT_NE(frame_for({display::DigitFont::Classic, display::DigitStyle::Gradient}),
+            frame_for(display::kBoardDigitLook));
 }
 
 TEST(SimSession, BannersFollowTheClock) {
