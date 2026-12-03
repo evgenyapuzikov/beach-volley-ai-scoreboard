@@ -60,7 +60,9 @@ stops at the match end), the watch's own in standalone mode.
 ## Menu
 
 Hold UP (touch watches: long-press the screen). Items that do not apply now
-are left out.
+are left out. BACK goes up one level (from a submenu to the menu, from the
+menu to the score); a choice that starts something (a new match, a break)
+goes straight back to the score.
 
 ```text
 BeachRef

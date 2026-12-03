@@ -44,7 +44,7 @@ Through the phone instead ("Web"): the scoreboard must be reachable over HTTPS
 and the Garmin Connect app runs on your phone; set its address, token and your
 team in the app settings (Connect IQ app → BeachRef → Settings).
 
-**What's new (1.6.0):** START starts a new match after the match ends; BACK then START undoes; a shorter menu that shows only what applies now, with a Setup submenu (mode, board, my team, tournament player #, GPS, log); switch sides once when a team reaches 6, 8 or 11.
+**What's new (1.6.1):** BACK in a submenu goes back to the menu, not to the score. **1.6.0:** START starts a new match after the match ends; BACK then START undoes; a shorter menu that shows only what applies now, with a Setup submenu (mode, board, my team, tournament player #, GPS, log); switch sides once when a team reaches 6, 8 or 11.
 
 **What's new (1.4.0):** Enduro 3 support.
 
