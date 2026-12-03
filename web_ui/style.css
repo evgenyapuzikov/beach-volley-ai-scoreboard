@@ -76,7 +76,7 @@ code { font-size: 13px; word-break: break-all; }
 .list li button { min-height: 36px; padding: 6px 10px; font-size: 14px; }
 .list .empty { color: var(--muted); justify-content: center; }
 
-.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
 .tabs button { border: 0; border-radius: 0; min-height: 56px; font-size: 14px; color: var(--muted); background: none; }
 .tabs button.active { color: var(--accent); font-weight: 700; box-shadow: inset 0 3px 0 var(--accent); }
 
