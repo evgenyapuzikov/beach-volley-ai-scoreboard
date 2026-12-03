@@ -288,13 +288,22 @@ class DiscardDelegate extends WatchUi.BehaviorDelegate {
 
     function onSelect() as Boolean {
         _recorder.discard();
-        System.exit();
+        exitApp();
+        return true;
     }
 
     function onBack() as Boolean {
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
         return true;
     }
+}
+
+//! Leaves the app the clean way: closing the score screen ends it, and
+//! onStop runs (System.exit() is not a clean exit on the watch). Called from
+//! the main menu or the "Discard?" screen, both one level above the score.
+function exitApp() as Void {
+    WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);  // the menu / "Discard?"
+    WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);  // the score: the app stops
 }
 
 //! Submenus (Match settings, Setup) open on top of this menu: BACK there
@@ -350,12 +359,14 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             }
         } else if (id == :save) {
             _recorder.save();
-            System.exit();
+            exitApp();
+            return;
         } else if (id == :discard) {
             WatchUi.switchToView(new DiscardView(), new DiscardDelegate(_recorder), WatchUi.SLIDE_IMMEDIATE);
             return;
         } else if (id == :exit) {
-            System.exit();
+            exitApp();
+            return;
         }
         WatchUi.popView(WatchUi.SLIDE_DOWN);
     }

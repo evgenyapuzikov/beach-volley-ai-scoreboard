@@ -170,27 +170,48 @@ class Recorder {
 
     //! Saves the activity (it syncs to Garmin Connect through the phone).
     function save() as Void {
+        enableGps(false);  // first: no location events left behind the session
         if (_session != null) {
             var session = _session as ActivityRecording.Session;
-            if (session.isRecording()) {
-                session.stop();
-            }
-            session.save();
             _session = null;
+            close(session, false);
         }
-        enableGps(false);
     }
 
+    //! Throws the activity away. If the watch refuses, it is saved instead:
+    //! an unwanted activity in Garmin Connect is better than a recording left
+    //! running in the background (it blocks sleep tracking and drains the
+    //! battery; reported on an Enduro 3).
     function discard() as Void {
+        enableGps(false);
         if (_session != null) {
             var session = _session as ActivityRecording.Session;
+            _session = null;
+            if (!close(session, true)) {
+                Diag.error("discard refused: saving instead");
+                close(session, false);
+            }
+        }
+    }
+
+    //! Stops the session, then discards or saves it; true when the watch
+    //! accepted it.
+    private function close(session as ActivityRecording.Session, discard as Boolean) as Boolean {
+        var what = discard ? "discard" : "save";
+        try {
             if (session.isRecording()) {
                 session.stop();
             }
-            session.discard();
-            _session = null;
+            var ok = discard ? session.discard() : session.save();
+            if (ok) {
+                Diag.log("activity " + what + " ok");
+                return true;
+            }
+            Diag.error("activity " + what + " failed");
+        } catch (e) {
+            Diag.error("activity " + what + " threw");
         }
-        enableGps(false);
+        return false;
     }
 
     private function set(field as FitContributor.Field?, value as Number) as Void {
