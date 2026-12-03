@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "display_ui/canvas.hpp"
+#include "display_ui/fonts.hpp"
 #include "match_engine/types.hpp"
 
 namespace beachref {
@@ -62,6 +63,9 @@ struct DisplayModel {
   /// Tournament game "7/15" (docs/tournament.md); the bottom centre
   /// alternates it with the match clock. Empty outside a tournament game.
   std::string game_label;
+  /// Score digit font and style (admin settings "digit_font" / "digit_style";
+  /// the board's owner sets it, default-constructed models draw Classic / Flat).
+  DigitLook digits{};
 
   const TeamView& team(Team t) const { return teams[slot(t)]; }
   Team right_team() const { return other(left_team); }

@@ -94,6 +94,12 @@ class MatchBackend {
   /// Panel brightness chosen in the settings (day or sunset value), percent
   /// 1..100; the board applies its overheat dimming on top.
   virtual void set_brightness(int percent) { (void)percent; }
+  /// Score digit font ("varsity" / "classic") and style ("bevel_3d",
+  /// "bevel", "gradient", "shadow", "flat"): display::parse_digit_font/style.
+  virtual void set_digit_look(const std::string& font, const std::string& style) {
+    (void)font;
+    (void)style;
+  }
   /// Latest box climate as a JSON object
   /// {"temperature_c","humidity_pct","brightness_scale","overheated"}, or
   /// "null" when there is no sensor reading.
@@ -316,6 +322,7 @@ class AdminCore {
     double speech_rate = 1.0;
     int volume = 70, brightness_day = 100, brightness_sunset = 40;
     std::string brightness_mode = "day";
+    std::string digit_font = "varsity", digit_style = "bevel_3d";
   } settings_;
   std::string llm_provider_ = "gemini";
   std::string llm_model_;  // "" = the provider's default model

@@ -713,6 +713,7 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
 
 display::DisplayModel Session::panel_model(uint64_t now_ms) {
   display::DisplayModel model = display::make_display_model(engine_, device_);
+  model.digits = digits_;
   display::TournamentView view;
   if (admin_ && admin_->tournament_on_board()) {
     model.game_label = display::tournament_game_label(admin_->tournament());

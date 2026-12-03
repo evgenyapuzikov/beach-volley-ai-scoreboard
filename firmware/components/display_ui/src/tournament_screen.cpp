@@ -127,8 +127,8 @@ void render_tournament(ICanvas& canvas, const DisplayModel& model, const Tournam
       if (elapsed_ms < tlayout::kResultScoreMs) {
         const TeamView& l = model.team(model.left_team);
         const TeamView& r = model.team(model.right_team());
-        draw_team_score(canvas, l.score, layout::kLeftAreaX, l.color);
-        draw_team_score(canvas, r.score, layout::kRightAreaX, r.color);
+        draw_team_score(canvas, l.score, layout::kLeftAreaX, l.color, model.digits);
+        draw_team_score(canvas, r.score, layout::kRightAreaX, r.color, model.digits);
         draw_text(canvas, view.result_label, (layout::kWidth - text_width(view.result_label, TextStyle::Tiny)) / 2,
                   layout::kBottomY, colors::kClock, TextStyle::Tiny);
       } else if (elapsed_ms < tournament_result_ms(view)) {

@@ -91,6 +91,8 @@ struct FakeMatch : MatchBackend {
   int brightness = -1;
   std::string climate = "null";
   void set_brightness(int percent) override { brightness = percent; }
+  std::string digit_look;  // "font/style" last applied
+  void set_digit_look(const std::string& font, const std::string& style) override { digit_look = font + "/" + style; }
   std::string climate_json() override { return climate; }
 };
 
@@ -392,6 +394,27 @@ TEST_F(AdminCoreTest, BrightnessSettingReachesTheBoard) {
   match.brightness = -1;
   AdminCore reloaded(ports);  // persisted setting applied again after a restart
   EXPECT_EQ(match.brightness, 80);
+}
+
+TEST_F(AdminCoreTest, DigitFontAndStyleReachTheBoard) {
+  EXPECT_EQ(match.digit_look, "varsity/bevel_3d");  // defaults applied at start
+  const JsonValue opts = parse(req("GET", "/api/v1/options"));
+  ASSERT_NE(opts.get("digit_fonts"), nullptr);
+  EXPECT_EQ(opts.get("digit_fonts")->items.size(), 2u);
+  EXPECT_EQ(opts.get("digit_fonts")->items[0].text, "varsity");  // default first
+  EXPECT_EQ(opts.get("digit_styles")->items.size(), 5u);
+  EXPECT_EQ(opts.get("digit_styles")->items[0].text, "bevel_3d");
+  ASSERT_EQ(req("PUT", "/api/v1/settings", R"({"digit_font":"classic","digit_style":"gradient"})").status, 200);
+  EXPECT_EQ(match.digit_look, "classic/gradient");
+  EXPECT_EQ(req("PUT", "/api/v1/settings", R"({"digit_style":"sparkly"})").status, 400);
+  EXPECT_EQ(req("PUT", "/api/v1/settings", R"({"digit_font":3})").status, 400);
+  EXPECT_EQ(match.digit_look, "classic/gradient");
+  const JsonValue got = parse(req("GET", "/api/v1/settings"));
+  EXPECT_EQ(got.get("settings")->get("digit_font")->text, "classic");
+  EXPECT_EQ(got.get("settings")->get("digit_style")->text, "gradient");
+  match.digit_look.clear();
+  AdminCore reloaded(ports);  // persisted and applied again after a restart
+  EXPECT_EQ(match.digit_look, "classic/gradient");
 }
 
 TEST_F(AdminCoreTest, StatusCarriesClimate) {

@@ -105,6 +105,111 @@ TEST(Fonts, ScoreDigitsHaveSpecSizeAndStrokes) {
   EXPECT_EQ(score_digit_glyph(-1), nullptr);
 }
 
+TEST(Fonts, VarsityDigitsLeaveRoomForTheShadow) {
+  std::set<std::string> distinct;
+  for (int d = 0; d <= 9; ++d) {
+    const Glyph* g = score_digit_glyph(d, DigitFont::Varsity);
+    ASSERT_NE(g, nullptr) << d;
+    ASSERT_EQ(g->width, 12);
+    ASSERT_EQ(g->height, 24);
+    for (int y = 0; y < g->height; ++y) ASSERT_EQ(std::string(g->rows[y]).size(), 12u) << d;
+    // The 11x23 face: something lit in the first and the last face row; the
+    // last column and row stay dark for the 1 px 3D shadow.
+    EXPECT_NE(std::string(g->rows[0]).find('#'), std::string::npos) << d;
+    EXPECT_NE(std::string(g->rows[22]).find('#'), std::string::npos) << d;
+    EXPECT_EQ(std::string(g->rows[23]), "............") << d;
+    for (int y = 0; y < g->height; ++y) EXPECT_FALSE(lit(*g, 11, y)) << d << " row " << y;
+    // Bold: every lit pixel is part of a >= 3 px run in some direction.
+    for (int y = 0; y < g->height; ++y)
+      for (int x = 0; x < g->width; ++x)
+        if (lit(*g, x, y))
+          EXPECT_GE(std::max(run_len(*g, x, y, 1, 0), run_len(*g, x, y, 0, 1)), 3)
+              << "digit " << d << " pixel (" << x << "," << y << ")";
+    distinct.insert(bitmap(*g));
+    EXPECT_NE(bitmap(*g), bitmap(*score_digit_glyph(d))) << d;  // not the classic glyph
+  }
+  EXPECT_EQ(distinct.size(), 10u);
+  EXPECT_EQ(score_digit_glyph(10, DigitFont::Varsity), nullptr);
+}
+
+TEST(Fonts, DigitLookNamesRoundTrip) {
+  for (DigitFont f : {DigitFont::Classic, DigitFont::Varsity}) {
+    DigitFont back = f == DigitFont::Classic ? DigitFont::Varsity : DigitFont::Classic;
+    EXPECT_TRUE(parse_digit_font(digit_font_name(f), &back));
+    EXPECT_EQ(back, f);
+  }
+  for (DigitStyle st : {DigitStyle::Flat, DigitStyle::Gradient, DigitStyle::Bevel, DigitStyle::Shadow,
+                        DigitStyle::Bevel3d}) {
+    DigitStyle back = DigitStyle::Flat;
+    EXPECT_TRUE(parse_digit_style(digit_style_name(st), &back));
+    EXPECT_EQ(back, st);
+  }
+  // The admin settings' default names (admin_core kDigitFonts / kDigitStyles).
+  DigitLook look;
+  EXPECT_TRUE(parse_digit_font("varsity", &look.font));
+  EXPECT_TRUE(parse_digit_style("bevel_3d", &look.style));
+  EXPECT_EQ(look, kBoardDigitLook);
+  EXPECT_FALSE(parse_digit_font("comic", &look.font));
+  EXPECT_FALSE(parse_digit_style("", &look.style));
+  EXPECT_EQ(look, kBoardDigitLook);  // unchanged
+}
+
+namespace {
+constexpr Rgb kBlue = Rgb::from_hex(0x00A0FF);
+int sum(Rgb c) { return c.r + c.g + c.b; }
+MemoryCanvas digit(int d, DigitLook look) {
+  MemoryCanvas c;
+  draw_score_digit(c, d, 4, 2, kBlue, look);
+  return c;
+}
+}  // namespace
+
+TEST(Fonts, FlatDigitLightsExactlyTheGlyphInTheTeamColour) {
+  for (DigitFont f : {DigitFont::Classic, DigitFont::Varsity})
+    for (int d = 0; d <= 9; ++d) {
+      const MemoryCanvas c = digit(d, {f, DigitStyle::Flat});
+      const Glyph& g = *score_digit_glyph(d, f);
+      for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x) {
+          const bool in = x >= 4 && y >= 2 && x < 16 && y < 26 && lit(g, x - 4, y - 2);
+          EXPECT_EQ(c.get(x, y), in ? kBlue : kBlack) << d << " at " << x << "," << y;
+        }
+    }
+}
+
+TEST(Fonts, StylesShadeTheFaceAndStayInTheTeamHue) {
+  const Glyph& g = *score_digit_glyph(8, DigitFont::Varsity);
+  for (DigitStyle st : {DigitStyle::Gradient, DigitStyle::Bevel, DigitStyle::Shadow, DigitStyle::Bevel3d}) {
+    const MemoryCanvas c = digit(8, {DigitFont::Varsity, st});
+    for (int y = 0; y < 24; ++y)
+      for (int x = 0; x < 12; ++x) {
+        const Rgb p = c.get(4 + x, 2 + y);
+        if (lit(g, x, y)) {
+          EXPECT_FALSE(p.is_black()) << static_cast<int>(st);
+          EXPECT_GE(p.b, p.r) << "team hue kept";
+        }
+      }
+    // Varsity: everything stays inside the 12x24 box.
+    for (int y = 0; y < 32; ++y)
+      for (int x = 0; x < 64; ++x)
+        if (x < 4 || x >= 16 || y < 2 || y >= 26) EXPECT_TRUE(c.get(x, y).is_black()) << x << "," << y;
+  }
+  // Gradient: top row brighter than the bottom row.
+  const MemoryCanvas grad = digit(8, {DigitFont::Varsity, DigitStyle::Gradient});
+  EXPECT_GT(sum(grad.get(4 + 5, 2 + 0)), sum(grad.get(4 + 5, 2 + 22)));
+  // Bevel: left edge lighter than the team colour, right edge darker.
+  const MemoryCanvas bevel = digit(0, {DigitFont::Varsity, DigitStyle::Bevel});
+  EXPECT_GT(sum(bevel.get(4 + 0, 2 + 10)), sum(kBlue));
+  EXPECT_LT(sum(bevel.get(4 + 10, 2 + 10)), sum(kBlue));
+  // 3D: dim extrusion right of and below the face; none for the flat look.
+  const MemoryCanvas d3 = digit(0, {DigitFont::Varsity, DigitStyle::Bevel3d});
+  const Rgb ext = d3.get(4 + 11, 2 + 10);
+  EXPECT_FALSE(ext.is_black());
+  EXPECT_LT(sum(ext), sum(kBlue) / 3);
+  EXPECT_FALSE(d3.get(4 + 5, 2 + 23).is_black());
+  EXPECT_TRUE(digit(0, {DigitFont::Varsity, DigitStyle::Flat}).get(4 + 11, 2 + 10).is_black());
+}
+
 TEST(Fonts, TextGlyphLookup) {
   EXPECT_EQ(text_glyph('a').rows, text_glyph('A').rows);
   EXPECT_EQ(text_glyph('').rows, text_glyph('?').rows);  // DEL: not printable

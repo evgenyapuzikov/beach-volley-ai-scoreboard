@@ -98,6 +98,7 @@ class EngineHost : public admin::MatchBackend {
   bool players_load(const std::string& json) override;
   void set_commentary(const std::string& level) override;
   void set_brightness(int percent) override;
+  void set_digit_look(const std::string& font, const std::string& style) override;
   int timeout_seconds_left() override;
   int break_seconds_left() override;
   int match_elapsed_s() override;
@@ -127,6 +128,7 @@ class EngineHost : public admin::MatchBackend {
   ToolListener listener_;
   int max_brightness_;
   int brightness_pct_ = 100;
+  display::DigitLook digits_ = display::kBoardDigitLook;  // admin settings digit_font / digit_style
   bool user_error_ = false;
   voice::ClimateReading climate_;
   display::ThermalGovernor thermal_;

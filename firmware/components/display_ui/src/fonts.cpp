@@ -3,6 +3,8 @@
 // Font tables. Hand-tunable: edit the ASCII art directly ('#' = lit).
 #include "display_ui/fonts.hpp"
 
+#include <algorithm>
+
 namespace beachref::display {
 namespace {
 
@@ -356,6 +358,272 @@ constexpr const char* kTiny_9[5] = {"###", "#.#", "###", "..#", "###"};
 constexpr const char* kTiny_dash[5] = {"...", "...", "###", "...", "..."};
 constexpr const char* kTiny_colon[5] = {".", "#", ".", "#", "."};
 constexpr const char* kTiny_slash[5] = {"..#", "..#", ".#.", "#..", "#.."};
+
+// 12x24 "varsity" digits (athletic block): octagon outline, rectangular holes,
+// 4 px stems, ears on 2 3 5 6 7 9, a V waist on 8. The face is 11x23; the
+// last column and row stay dark for the 1 px 3D shadow (DigitStyle).
+constexpr const char* kVarsityDigitRows[10][kScoreDigitHeight] = {
+    { // 0
+        "...#####....",
+        "..#######...",
+        ".#########..",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "###########.",
+        ".#########..",
+        "..#######...",
+        "...#####....",
+        "............",
+    },
+    { // 1
+        "...#####....",
+        "...#####....",
+        "..######....",
+        ".#######....",
+        ".#######....",
+        ".#######....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        ".##########.",
+        ".##########.",
+        ".##########.",
+        ".##########.",
+        "............",
+    },
+    { // 2
+        "...#####....",
+        "..#######...",
+        ".#########..",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        ".......####.",
+        ".......####.",
+        "...########.",
+        "..########..",
+        ".########...",
+        "########....",
+        "####........",
+        "####........",
+        "####........",
+        "####........",
+        "####........",
+        "####........",
+        "###########.",
+        "###########.",
+        ".#########..",
+        "..#######...",
+        "............",
+    },
+    { // 3
+        "...#####....",
+        "..#######...",
+        ".#########..",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        ".......####.",
+        ".......####.",
+        ".......####.",
+        ".......####.",
+        ".....######.",
+        "....######..",
+        ".....######.",
+        ".......####.",
+        ".......####.",
+        ".......####.",
+        ".......####.",
+        "####...####.",
+        "####...####.",
+        "###########.",
+        ".#########..",
+        "..#######...",
+        "...#####....",
+        "............",
+    },
+    { // 4
+        "......####..",
+        "......####..",
+        ".....#####..",
+        ".....#####..",
+        "....######..",
+        "....######..",
+        "...#######..",
+        "...#######..",
+        "..########..",
+        "..########..",
+        ".####.####..",
+        ".####.####..",
+        "####..####..",
+        "####..####..",
+        "###########.",
+        "###########.",
+        ".#########..",
+        "..########..",
+        "......####..",
+        "......####..",
+        "......####..",
+        "......####..",
+        "......####..",
+        "............",
+    },
+    { // 5
+        "..#######...",
+        ".#########..",
+        "###########.",
+        "###########.",
+        "####........",
+        "####........",
+        "####........",
+        "####........",
+        "####........",
+        "########....",
+        "#########...",
+        "##########..",
+        "###########.",
+        ".......####.",
+        ".......####.",
+        ".......####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "###########.",
+        ".#########..",
+        "..#######...",
+        "...#####....",
+        "............",
+    },
+    { // 6
+        "...#####....",
+        "..#######...",
+        ".#########..",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        "####........",
+        "####........",
+        "####........",
+        "########....",
+        "#########...",
+        "##########..",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "###########.",
+        ".#########..",
+        "..#######...",
+        "...#####....",
+        "............",
+    },
+    { // 7
+        "...######...",
+        "..########..",
+        ".##########.",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        ".......####.",
+        "......####..",
+        "......####..",
+        "......####..",
+        "......####..",
+        ".....####...",
+        ".....####...",
+        ".....####...",
+        ".....####...",
+        ".....####...",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "...####.....",
+        "...####.....",
+        "...####.....",
+        "............",
+    },
+    { // 8
+        "...#####....",
+        "..#######...",
+        ".#########..",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        ".#########..",
+        "..#######...",
+        "..#######...",
+        ".#########..",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "###########.",
+        ".#########..",
+        "..#######...",
+        "...#####....",
+        "............",
+    },
+    { // 9
+        "...#####....",
+        "..#######...",
+        ".#########..",
+        "###########.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "###########.",
+        ".##########.",
+        "..#########.",
+        "...########.",
+        ".......####.",
+        ".......####.",
+        ".......####.",
+        "####...####.",
+        "####...####.",
+        "####...####.",
+        "###########.",
+        ".#########..",
+        "..#######...",
+        "...#####....",
+        "............",
+    },
+};
 // clang-format on
 
 const Glyph kScoreDigits[10] = {
@@ -369,6 +637,19 @@ const Glyph kScoreDigits[10] = {
     {kScoreDigitRows[7], kScoreDigitWidth, kScoreDigitHeight},
     {kScoreDigitRows[8], kScoreDigitWidth, kScoreDigitHeight},
     {kScoreDigitRows[9], kScoreDigitWidth, kScoreDigitHeight},
+};
+
+const Glyph kVarsityDigits[10] = {
+    {kVarsityDigitRows[0], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[1], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[2], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[3], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[4], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[5], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[6], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[7], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[8], kScoreDigitWidth, kScoreDigitHeight},
+    {kVarsityDigitRows[9], kScoreDigitWidth, kScoreDigitHeight},
 };
 
 struct TextEntry {
@@ -466,9 +747,104 @@ const TextEntry kTinyGlyphs[] = {
 
 }  // namespace
 
-const Glyph* score_digit_glyph(int d) {
+const Glyph* score_digit_glyph(int d, DigitFont font) {
   if (d < 0 || d > 9) return nullptr;
-  return &kScoreDigits[d];
+  return font == DigitFont::Varsity ? &kVarsityDigits[d] : &kScoreDigits[d];
+}
+
+namespace {
+
+constexpr struct {
+  DigitFont font;
+  const char* name;
+} kFontNames[] = {{DigitFont::Classic, "classic"}, {DigitFont::Varsity, "varsity"}};
+constexpr struct {
+  DigitStyle style;
+  const char* name;
+} kStyleNames[] = {{DigitStyle::Flat, "flat"},     {DigitStyle::Gradient, "gradient"},
+                   {DigitStyle::Bevel, "bevel"},   {DigitStyle::Shadow, "shadow"},
+                   {DigitStyle::Bevel3d, "bevel_3d"}};
+
+// Shades in 1/256 steps: fixed-point, same result on every platform.
+Rgb scaled(Rgb c, int num) {
+  auto f = [num](uint8_t v) { return static_cast<uint8_t>(std::min(255, (v * num + 128) / 256)); };
+  return Rgb{f(c.r), f(c.g), f(c.b)};
+}
+Rgb toward_white(Rgb c, int num) {  // num/256 of the way to white
+  auto f = [num](uint8_t v) { return static_cast<uint8_t>(v + ((255 - v) * num + 128) / 256); };
+  return Rgb{f(c.r), f(c.g), f(c.b)};
+}
+constexpr int kHighlight = 128;  // bevel: light edge, half way to white
+constexpr int kBody = 230;       // bevel: face, 90 %
+constexpr int kDark = 141;       // bevel: dark edge, 55 %
+constexpr int kShadow = 56;      // shadow / 3D extrusion, 22 %
+
+}  // namespace
+
+const char* digit_font_name(DigitFont f) {
+  for (const auto& e : kFontNames)
+    if (e.font == f) return e.name;
+  return "classic";
+}
+const char* digit_style_name(DigitStyle s) {
+  for (const auto& e : kStyleNames)
+    if (e.style == s) return e.name;
+  return "flat";
+}
+bool parse_digit_font(const std::string& name, DigitFont* out) {
+  for (const auto& e : kFontNames)
+    if (name == e.name) {
+      *out = e.font;
+      return true;
+    }
+  return false;
+}
+bool parse_digit_style(const std::string& name, DigitStyle* out) {
+  for (const auto& e : kStyleNames)
+    if (name == e.name) {
+      *out = e.style;
+      return true;
+    }
+  return false;
+}
+
+void draw_score_digit(ICanvas& canvas, int d, int x, int y, Rgb color, DigitLook look) {
+  const Glyph* g = score_digit_glyph(d, look.font);
+  if (g == nullptr) return;
+  const auto lit = [g](int col, int row) {
+    return col >= 0 && row >= 0 && col < g->width && row < g->height && g->rows[row][col] == '#';
+  };
+  // Shadow first, so the face is never covered by it.
+  if (look.style == DigitStyle::Shadow || look.style == DigitStyle::Bevel3d) {
+    const Rgb shade = scaled(color, kShadow);
+    for (int row = 0; row < g->height; ++row)
+      for (int col = 0; col < g->width; ++col) {
+        if (!lit(col, row)) continue;
+        if (!lit(col + 1, row + 1)) canvas.set_pixel(x + col + 1, y + row + 1, shade);
+        if (look.style == DigitStyle::Bevel3d) {  // solid extrusion: also right and below
+          if (!lit(col + 1, row)) canvas.set_pixel(x + col + 1, y + row, shade);
+          if (!lit(col, row + 1)) canvas.set_pixel(x + col, y + row + 1, shade);
+        }
+      }
+  }
+  for (int row = 0; row < g->height; ++row)
+    for (int col = 0; col < g->width; ++col) {
+      if (!lit(col, row)) continue;
+      Rgb c = color;
+      switch (look.style) {
+        case DigitStyle::Flat:
+        case DigitStyle::Shadow: break;
+        case DigitStyle::Gradient: c = scaled(color, 256 - 128 * row / (g->height - 1)); break;
+        case DigitStyle::Bevel:
+        case DigitStyle::Bevel3d: {
+          const bool hi = !lit(col - 1, row) || !lit(col, row - 1);
+          const bool lo = !lit(col + 1, row) || !lit(col, row + 1);
+          c = hi && !lo ? toward_white(color, kHighlight) : lo && !hi ? scaled(color, kDark) : scaled(color, kBody);
+          break;
+        }
+      }
+      canvas.set_pixel(x + col, y + row, c);
+    }
 }
 
 const Glyph& text_glyph(char c) {

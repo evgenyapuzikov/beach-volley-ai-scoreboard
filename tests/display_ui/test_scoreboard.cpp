@@ -60,6 +60,15 @@ TEST(Scoreboard, GoldenZeroZero) {
   EXPECT_TRUE(matches_golden("scoreboard_0_0_bo1", draw(model(0, 0))));
 }
 
+TEST(Scoreboard, GoldenVarsity3dDigits) {
+  // The board's default digits: all ten varsity shapes plus the 3D shadow.
+  for (const auto& [a, b] : {std::pair<int, int>{18, 20}, {34, 56}, {79, 0}}) {
+    DisplayModel m = model(a, b);
+    m.digits = kBoardDigitLook;
+    EXPECT_TRUE(matches_golden("scoreboard_varsity3d_" + std::to_string(a) + "_" + std::to_string(b), draw(m)));
+  }
+}
+
 TEST(Scoreboard, GoldenMidSetBestOfThree) {
   DisplayModel m = model(21, 19, Team::B, 3, Team::A, 1, 0);
   m.clock_start_ms = 1000;
