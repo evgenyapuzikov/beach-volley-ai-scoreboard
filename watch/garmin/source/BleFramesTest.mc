@@ -46,6 +46,7 @@ function bleDecodesStateAndInfo(logger as Logger) as Boolean {
     T.expect(T.at(s, "mp"), "A");
     T.expect(T.at(s, "ta"), 1);
     T.expect(T.at(s, "si"), -1);
+    T.expect(T.at(s, "sat"), 0);
     T.expect(T.at(s, "tl"), 25);
     T.expect(T.at(s, "bt"), null);
     T.expect(T.at(s, "el"), 1312);
@@ -77,5 +78,17 @@ function bleDecodesTournamentInfo(logger as Logger) as Boolean {
     T.expect(T.at(tour, "tp"), "13|25");
     var plain = BleFrames.decodeInfo([1, 0, 0, 2, 'A', 0, 'B', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]b) as Dictionary;
     T.expect(plain["tour"] as Dictionary?, null);
+    return true;
+}
+
+(:test)
+function bleSwitchOnceAtATeamScore(logger as Logger) as Boolean {
+    // Settings intent "At 11": byte 6 = 0x80 | 11; the state's byte 8 the same way.
+    T.expect(T.hex(BleFrames.encodeIntent({"do" => "settings", "seq" => 3, "side_switch_at" => 11})),
+             T.hex([0x18, 3, 0, 0, 0, 0, 0x8B, 0xFF]b));
+    var f = [0x01, 6, 5, 0, 1, 11, 0, 0, 0x8B, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]b;
+    var s = (BleFrames.decodeState(f, "A", "B", null) as Dictionary)["s"] as Dictionary;
+    T.expect(T.at(s, "sat"), 11);
+    T.expect(T.at(s, "si"), 0);
     return true;
 }

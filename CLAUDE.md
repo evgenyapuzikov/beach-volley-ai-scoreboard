@@ -148,7 +148,7 @@ Where speech recognition and speech output run, and why the ESP32-S3 stays (clou
   - `set_sides` — `left_team` (`A`/`B`); idempotent, prefer it when the user names a side.
   - `show_text` — `text` (≤ 50 ASCII chars, running line on the board), optional `seconds`.
   - `show_climate` — no parameters; shows the SHTC3 box temperature/humidity on the board for 8 s (on request only) and returns a sentence saying the box reads hotter than the air on court.
-  - `change_settings` — `win_points`, `side_switch_interval`, `best_of_sets`, `players_per_team`, `first_server_team`: changes the running match (`MatchEngine::update_config`).
+  - `change_settings` — `win_points`, `side_switch_interval`, `side_switch_at` (one switch per set at that team score, `0` = off), `best_of_sets`, `players_per_team`, `first_server_team`: changes the running match (`MatchEngine::update_config`).
   - `start_timeout` — optional `team` (counted, 1 per set) and `seconds` (default 30); `end_timeout` — no parameters.
   - `start_timer` — `seconds` (10..600): break timer, `m:ss` on the board; `stop_timer` — no parameters.
   - `show_address` — no parameters; IP / `beachref.local` on the panel for 15 s (alternating with a QR code of `HTTP://<ip>`).

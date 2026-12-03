@@ -53,6 +53,8 @@ TEST(WatchBle, MapsIntentsToWatchRequests) {
   ASSERT_TRUE(decode({kSettings, 9, 0, 2, kKeep, 3, kSwitchStandard, 0}, &in));
   EXPECT_EQ(watch_request(in, "w", 9, 5),
             R"({"v":1,"id":"w","seq":9,"do":"settings","team":"B","best_of_sets":3,"side_switch_interval":5,"players_per_team":0})");
+  ASSERT_TRUE(decode({kSettings, 10, 0, 0, kKeep, kKeep, kSwitchAtFlag | 6, kPlayersKeep}, &in));
+  EXPECT_EQ(watch_request(in, "w", 10, 7), R"({"v":1,"id":"w","seq":10,"do":"settings","side_switch_at":6})");
   ASSERT_TRUE(decode({kSync, 0, 0, 0}, &in));
   EXPECT_EQ(watch_request(in, "w", 0, 7), R"({"v":1,"id":"w","do":"sync"})");
   ASSERT_TRUE(decode({kPair, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}, &in));
@@ -85,6 +87,8 @@ TEST(WatchBle, EncodesTheStateFrame) {
   EXPECT_EQ(g[10] | (g[11] << 8), 180);
   EXPECT_EQ(g[12] | (g[13] << 8), 0xFFFF);
   EXPECT_EQ(g[8], 0);  // never switch
+  EXPECT_EQ(encode_state(R"({"si":0,"sat":11})", 0, kOk, kNoError, 0)[8], kSwitchAtFlag | 11);  // once, at 11
+  EXPECT_EQ(encode_state(R"({"si":-1,"sat":0})", 0, kOk, kNoError, 0)[8], 255);                // standard
   EXPECT_EQ(g[16], kError);
   EXPECT_EQ(g[17], kMatchOver);
 }

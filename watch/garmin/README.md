@@ -53,27 +53,63 @@ stops at the match end), the watch's own in standalone mode.
 |---|---|
 | UP | +1 them |
 | DOWN | +1 us |
-| START | sync now |
-| BACK | undo (asks "Undo?") |
-| hold UP (MENU) | timeout us / them, end timeout, **break timer** (1-10 min; "stop break" while one runs), new match (asks first; same teams and settings, 0-0; then "first serve: us / them"), **mode** (scoreboard / watch only), **match settings**, my team, **diagnostics**, **debug log** (on / off), pause / resume recording, save & exit, discard & exit (asks first) |
+| START | sync now; after the match (status `START: NEW`): **new match** ("We serve / They serve"; BACK keeps the finished match); in a tournament between games (`START: G2`): next game |
+| BACK | undo: asks "UNDO?", **START = yes** (BACK then START undoes), BACK = no |
+| hold UP (MENU) | the menu below: only what applies now |
+
+## Menu
+
+Hold UP (touch watches: long-press the screen). Items that do not apply now
+are left out.
+
+```text
+BeachRef
+├── New match            ┐ after the match these two come first
+├── Save & exit | Exit   ┘ (and there are no timeouts)
+├── Timeout us           ┐ during a match, no timeout running
+├── Timeout them         ┘
+├── End timeout            while a timeout runs (instead of the two above)
+├── Break timer            1-10 min  ("Stop break" while one runs)
+├── New match              during a match → We serve / They serve
+├── Match settings         sublabel: "board" or "watch only"
+│   ├── Points to win      21 / 15 / 11 / 25
+│   ├── Sets               one / best of 3
+│   ├── Switch sides       Standard 7 / 5, Every 5, Every 7, At 6, At 8, At 11, Never
+│   └── Players per team   1-4
+├── Setup
+│   ├── Mode               Bluetooth / Web (phone) / Watch only (each press moves on)
+│   ├── Find board         Bluetooth mode only: scan 8 s, pick the board
+│   ├── My team            Team A / Team B (toggles)
+│   ├── Tournament player #  None / #1-#5
+│   ├── GPS                On / Off
+│   ├── Debug log          On / Off
+│   └── Diagnostics        version, memory, last error
+├── Pause | Resume recording   while recording
+├── Save & exit | Exit     during a match (last)
+└── Discard & exit         while recording (asks first)
+```
+
+Who serves first is not a match setting: "New match" (menu, or START after the
+match) asks "We serve / They serve", and a match of several sets asks again
+after each set ("Next set: serve").
 
 **Touch watches with two buttons** (Venu 4, Venu X1): **tap the left half**
 of the screen for us, **the right half** for them (where the two scores are);
 a second tap within half a second is ignored. **Long-press** the screen for the
-menu. START syncs, BACK undoes (asks first). Swipes up / down do nothing, so a
+menu. START syncs (after the match: new match), BACK undoes (asks first). Swipes up / down do nothing, so a
 brushed screen does not score (a swipe right from the edge is BACK: it asks
 "Undo?"). Wet or sandy fingers make any touchscreen less reliable: try it in
 real play first. On the fēnix 7 / Instinct 3 AMOLED (touch, but with UP / DOWN)
 the buttons score as above.
 
-**Mode** (menu; each press moves on): *Bluetooth* talks straight to the board
+**Mode** (Setup; each press moves on): *Bluetooth* talks straight to the board
 (no phone needed, [docs/watch_ble.md](../../docs/watch_ble.md)); *Web (phone)*
 uses the board URL through Garmin Connect on the phone (the cloud demo);
 *Watch only* scores on the watch and never contacts a board, while the URL,
 token and board code stay saved. Switching back syncs with the board at once;
 the watch-only match is kept for next time.
 
-**Find board** (menu, in Bluetooth mode): first open pairing on the board (say
+**Find board** (Setup, in Bluetooth mode): first open pairing on the board (say
 "pair watch", or Settings → Bluetooth watches → Pair a watch on the admin
 page; the panel shows `PAIR BR-4821`). The watch scans for 8 s and lists the
 boards in range ("pairing open" on the one waiting); pick yours and the watch
@@ -87,10 +123,11 @@ also be typed in the phone app's settings. Not yet tried with a real board
 (`source/BleFramesTest.mc`).
 
 **Match settings** (menu): points to win (21 / 15 / 11 / 25), sets (one / best
-of 3), switch sides (standard 7 / 5, every 3 to 10, never), players per team
-(1 to 4), first serve (us / them), each showing its current value. With a board
+of 3), switch sides (standard 7 / 5, every 5, every 7, **at 6 / 8 / 11**:
+once per set, on the point that first brings a team to that score, never),
+players per team (1 to 4), each showing its current value. With a board
 they change the **board's** match, like the voice "play to fifteen": points and
-side switches apply mid-match, players and first serve only before the first
+side switches apply mid-match, players only before the first
 point (otherwise the watch shows the board's reason). Without a board they set
 the watch's own "Without board" settings, as in the phone app.
 
@@ -104,15 +141,15 @@ by default ("Sync interval", 5 to 600 s, or 0 = only with START), so points
 scored by voice or on the board show up too; every own action returns the
 board's state at once. A running timeout is counted down between syncs.
 
-**First serve:** after "New match" (and confirming it) the watch asks "First
-serve: Us / Them". In a match of more than one set it asks again as soon as a
+**First serve:** "New match" (menu, or START after the match) asks "We serve /
+They serve"; the choice starts the new match, BACK keeps the old one. In a match of more than one set it asks again as soon as a
 set ends ("Next set: serve"); the choice starts the next set at 0-0. BACK keeps
 the default (the team that received first in the last set). With a board this
 is the `settings` intent with `team`; in watch only mode an undoable step.
 
 ## Diagnostics and logs
 
-Menu → **Diagnostics**: app version, mode, memory in use / available and the
+Menu → Setup → **Diagnostics**: app version, mode, memory in use / available and the
 peak, undo steps kept, the last error (works with Debug log off).
 
 To send a log after a problem, connect the watch to a computer by USB:
@@ -121,7 +158,7 @@ To send a log after a problem, connect the watch to a computer by USB:
    models: `CIQ_LOG.TXT`). The watch writes it by itself; it names the error
    and the line in the app.
 2. **App log** (one line per action, with memory), **off by default**: turn
-   on **Debug log** (watch menu, or the phone app's settings). Find the app's
+   on **Debug log** (watch menu → Setup, or the phone app's settings). Find the app's
    file in `GARMIN/APPS` (`<NAME>.PRG`, e.g. `A1B2C3D4.PRG`; the newest one if
    there are several), create an **empty** text file
    `GARMIN/APPS/LOGS/<NAME>.TXT`, unplug, play, and copy that file back. The
@@ -141,15 +178,16 @@ Memory" in `LocalBoard.save`); 1.2.0 deletes that old history on start.
 | Scoreboard URL | `https://<host>:8080/watch` (cloud demo) or the board's address |
 | Use scoreboard | on (default); off = **watch only**: the board is never contacted, even with a URL saved |
 | Watch token | the token set on the board's admin page (Garmin watch card); empty if none |
-| My team | Team A (first team) / Team B |
+| My team | Team A (first team) / Team B; also in the watch menu (Setup) |
+| Tournament player # | none (default) / 1-5: your number in a tournament ([docs/tournament.md](../../docs/tournament.md)); also in the watch menu (Setup) |
 | Vibrate on point | off (default) / on |
 | Sound on errors | on (default) / off |
 | Sync interval (seconds) | 20 (default); 5 to 600, 0 = only with START |
 | Alerts: switch, set, match end | on (default) / off |
 | Record activity | on (default) / off |
-| GPS track in the activity | off (default) / on; also **GPS** in the watch menu (applies at once, kept between starts) |
+| GPS track in the activity | off (default) / on; also **GPS** in the watch menu → Setup (applies at once, kept between starts) |
 | Without board: points to win / sets / players per team | 21 / one set / 2 |
-| Without board: switch sides every | standard (7, or 5 in a set to 15) / 3, 4, 5, 6, 7, 8 or 10 points / never |
+| Without board: switch sides | standard (every 7, or 5 in a set to 15) / every 5 / every 7 / once, when a team reaches 6, 8 or 11 / never |
 | Without board: first serve | my team / the other team |
 
 The "Without board" settings take effect at once if no point has been played

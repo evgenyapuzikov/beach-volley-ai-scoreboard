@@ -61,6 +61,7 @@ enum ErrorCode : uint8_t {
 constexpr uint8_t kKeep = 0x00;           // win points, best of
 constexpr uint8_t kSwitchKeep = 0xFE;     // side switch interval
 constexpr uint8_t kSwitchStandard = 0xFF; // side switch interval: 7 / 5
+constexpr uint8_t kSwitchAtFlag = 0x80;    // 0x80 | N (N 1..125): once per set, at team score N
 constexpr uint8_t kPlayersKeep = 0xFF;    // players per team
 
 struct Intent {

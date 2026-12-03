@@ -140,7 +140,8 @@ std::string server_phrase(const MatchEngine& e) {
   return player.empty() ? team : player + " (" + team + ")";
 }
 
-std::string side_switch_phrase(int interval) {
+std::string side_switch_phrase(int interval, int at = 0) {
+  if (at > 0) return "Sides switch once, when a team reaches " + std::to_string(at) + ".";
   return interval > 0 ? "Sides switch every " + std::to_string(interval) + " points."
                       : "No side switches.";
 }
@@ -364,12 +365,17 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     std::string first;
     const bool ok = opt_int(args, "win_points", &cfg.win_points) &&
                     opt_int(args, "side_switch_interval", &cfg.side_switch_interval) &&
+                    opt_int(args, "side_switch_at", &cfg.side_switch_at) &&
                     opt_int(args, "best_of_sets", &cfg.best_of_sets) &&
                     opt_int(args, "players_per_team", &cfg.players_per_team) &&
                     opt_string(args, "first_server_team", &first);
     if (!ok) return failure(name, "change_settings: a parameter has the wrong type");
     if (args.get("side_switch_interval") && (cfg.side_switch_interval < 0 || cfg.side_switch_interval > 255))
       return failure(name, "\"side_switch_interval\" must be 0 (no side switches) or 1..255");
+    if (args.get("side_switch_at") && (cfg.side_switch_at < 0 || cfg.side_switch_at > 255))
+      return failure(name, "\"side_switch_at\" must be 0 (off) or 1..255");
+    // An interval replaces a one-time switch ("switch every five" after "at six").
+    if (args.get("side_switch_interval") && !args.get("side_switch_at")) cfg.side_switch_at = 0;
     Team first_team = Team::A;
     if (!first.empty() && !parse_team(first, &first_team))
       return failure(name, "\"first_server_team\" must be \"A\" or \"B\"");
@@ -454,10 +460,11 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     const MatchConfig& c = engine_.config();
     said = "Sets to " + std::to_string(c.win_points) + " points" +
            (c.best_of_sets > 1 ? ", best of " + std::to_string(c.best_of_sets) : std::string(", one set")) +
-           ". " + side_switch_phrase(engine_.side_switch_interval(engine_.current_set())) + " " + said;
+           ". " + side_switch_phrase(engine_.side_switch_interval(engine_.current_set()), c.side_switch_at) + " " + said;
     w.key("settings").begin_object();
     w.kv("win_points", c.win_points).kv("best_of_sets", c.best_of_sets);
     w.kv("side_switch_interval", engine_.side_switch_interval(engine_.current_set()));
+    w.kv("side_switch_at", c.side_switch_at);
     w.kv("players_per_team", c.players_per_team);
     w.end_object();
   } else if (name == "start_timeout") {

@@ -89,7 +89,7 @@ intents needs a paired watch.
 | `0x15` | timer | 4–5 seconds (10..600) | `timer` |
 | `0x16` | stop timer | — | `stop_timer` |
 | `0x17` | new match | — | `new_match` |
-| `0x18` | settings | 4 win points (`0` keep), 5 best of (`0` keep), 6 side switch (`0xFE` keep, `0xFF` standard, `0` never, N), 7 players (`0xFF` keep, `0` no numbers, N); team = first server (`0` keep) | `settings` |
+| `0x18` | settings | 4 win points (`0` keep), 5 best of (`0` keep), 6 side switch (`0xFE` keep, `0xFF` standard, `0` never, `1`..`127` every N, `0x80` + N once at team score N), 7 players (`0xFF` keep, `0` no numbers, N); team = first server (`0` keep) | `settings` |
 | `0x19` | next game | — (tournament) | `next_game` |
 
 HELLO and PAIR carry `seq` 0. Every connection starts with HELLO (or PAIR);
@@ -118,7 +118,7 @@ each intent (with that watch's ack).
 | 7 | 0, 1 | set point A, B |
 | | 2, 3 | match point A, B |
 | | 5–4, 7–6 | `ta`, `tb`: timeouts taken (capped at 3) |
-| 8 | | `si`: `0` never, `1`..`254` every N, `255` standard (7 / 5) |
+| 8 | | `si`: `0` never, `1`..`127` every N, `255` standard (7 / 5); `0x80` + N: `sat` = N (once per set, at team score N; `si` reads `0`) |
 | 9 | | `tl`: timeout seconds left (`0` none) |
 | 10–11 | | `bt`: break timer seconds left (`0` none) |
 | 12–13 | | `el`: match time in seconds (`0xFFFF` unknown) |

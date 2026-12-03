@@ -1412,6 +1412,8 @@ std::string AdminCore::watch_state() {
   if (const JsonValue* v = cfg ? cfg->get("best_of_sets") : nullptr) w.value(int_at(v, 1)); else w.null();
   w.key("si");
   if (const JsonValue* v = cfg ? cfg->get("side_switch_interval") : nullptr) w.value(int_at(v, -1)); else w.null();
+  w.key("sat");  // one switch per set at this team score (0 = off; then "si" applies)
+  if (const JsonValue* v = cfg ? cfg->get("side_switch_at") : nullptr) w.value(int_at(v, 0)); else w.null();
   w.key("pp");
   if (const JsonValue* v = cfg ? cfg->get("players_per_team") : nullptr) w.value(int_at(v, 0)); else w.null();
   // Tournament (docs/tournament.md): game "7/15", waiting for "next game",
@@ -1503,7 +1505,7 @@ HttpResponse AdminCore::watch_body(const std::string& body) {
     tool = "change_settings";
     JsonWriter a;
     a.begin_object();
-    for (const char* k : {"win_points", "best_of_sets", "side_switch_interval", "players_per_team"}) {
+    for (const char* k : {"win_points", "best_of_sets", "side_switch_interval", "side_switch_at", "players_per_team"}) {
       if (const JsonValue* v = data.get(k)) {
         long n = 0;
         if (!json_int(*v, &n) || n < 0 || n > 255) return error(400, std::string("\"") + k + "\" must be 0..255");

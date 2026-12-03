@@ -136,6 +136,8 @@ std::string watch_request(const Intent& in, const std::string& protocol_id, uint
     if (in.win_points != kKeep) w.kv("win_points", static_cast<int>(in.win_points));
     if (in.best_of != kKeep) w.kv("best_of_sets", static_cast<int>(in.best_of));
     if (in.side_switch == kSwitchStandard) w.kv("side_switch_interval", standard_switch);
+    else if (in.side_switch >= kSwitchAtFlag && in.side_switch != kSwitchKeep)
+      w.kv("side_switch_at", static_cast<int>(in.side_switch & 0x7F));  // once, at a team score
     else if (in.side_switch != kSwitchKeep) w.kv("side_switch_interval", static_cast<int>(in.side_switch));
     if (in.players != kPlayersKeep) w.kv("players_per_team", static_cast<int>(in.players));
   }
@@ -165,7 +167,8 @@ Frame encode_state(const std::string& s_json, uint16_t ack, Result result, Error
     f[7] = static_cast<uint8_t>(team_bits(s.get("sp")) | (team_bits(s.get("mp")) << 2) |
                                 (clamp_u8(int_of(s.get("ta"), 0), 3) << 4) | (clamp_u8(int_of(s.get("tb"), 0), 3) << 6));
     const long si = int_of(s.get("si"), -1);
-    f[8] = si < 0 ? 255 : clamp_u8(si, 254);
+    const long sat = int_of(s.get("sat"), 0);
+    f[8] = sat > 0 ? static_cast<uint8_t>(kSwitchAtFlag | clamp_u8(sat, 125)) : si < 0 ? 255 : clamp_u8(si, 127);
     f[9] = clamp_u8(int_of(s.get("tl"), 0));
     put_u16(&f, 10, clamp_u16(int_of(s.get("bt"), 0)));
     const long el = int_of(s.get("el"), -1);

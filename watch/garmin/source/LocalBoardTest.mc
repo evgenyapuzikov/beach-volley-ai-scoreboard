@@ -177,6 +177,20 @@ function localSwitchIntervalAndFirstServer(logger as Logger) as Boolean {
     var never = T.freshWith(21, 1, 2, 0, "A");
     T.scoreTimes(never, "A", 14);
     T.expect(T.at(never.state, "sw"), false);  // 0 = no side switches
+    // "At 6": once per set, on the point that first brings a team to 6.
+    var at = T.freshWith(11, 1, 2, 106, "A");
+    T.scoreTimes(at, "B", 5);
+    T.scoreTimes(at, "A", 5);
+    T.expect(T.at(at.state, "sw"), false);     // 5-5
+    var left = T.at(at.state, "left") as String;
+    at.apply("point", "A");                     // 6-5
+    T.expect(T.at(at.state, "sw"), true);
+    T.expect(T.at(at.state, "left"), left.equals("A") ? "B" : "A");  // sides swapped
+    at.apply("point", "B");                     // 6-6: B reaches 6 second, no switch
+    T.expect(T.at(at.state, "sw"), false);
+    at.apply("undo", null);
+    at.apply("undo", null);                     // back to 5-5: the switch is undone too
+    T.expect(T.at(at.state, "left"), left);
     return true;
 }
 

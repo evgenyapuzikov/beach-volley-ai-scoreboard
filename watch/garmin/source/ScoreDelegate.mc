@@ -2,14 +2,17 @@
 //
 // Buttons (Instinct, fenix):
 //   UP    +1 them        DOWN  +1 us
-//   START sync           BACK  undo (asks first)
+//   START sync; after the match: new match (asks who serves; BACK: no)
+//   BACK  undo (asks "UNDO?": START yes, BACK no)
 // Touch watches with two buttons (Venu 4 / X1):
 //   tap left half +1 us  tap right half +1 them (as the scores are drawn)
 //   long-press the screen (or the system's menu hold): menu
-//   swipes do nothing (a brushed screen must not score); START sync, BACK undo
-//   hold UP: menu (timeouts, break timer, new match (then: first serve), mode, find board, match settings, my team, pause /
-//            resume recording, save & exit, discard & exit)
+//   swipes do nothing (a brushed screen must not score); START as above, BACK undo
+//   hold UP: menu; the tree is in README.md ("Menu"): timeouts, break timer, new match,
+//            match settings, setup (mode, find board, my team, tournament player #, GPS,
+//            debug log, diagnostics), recording (pause / resume, save & exit, discard & exit)
 
+import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
@@ -80,10 +83,13 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    //! START: the next tournament game while the board waits for it, else sync.
+    //! START: the next tournament game while the board waits for it; a new
+    //! match once this one is over (who serves? BACK: no); else sync.
     private function start() as Void {
         if (_client.tournamentWaiting()) {
             _client.nextGame();
+        } else if (_client.matchOver()) {
+            WatchUi.pushView(newMatchMenu(), new NewMatchServeDelegate(_client), WatchUi.SLIDE_UP);
         } else {
             _client.sync();
         }
@@ -99,47 +105,84 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onBack() as Boolean {  // BACK: undo, not exit (exit is in the menu)
-        WatchUi.pushView(new WatchUi.Confirmation("Undo?"), new UndoConfirmDelegate(_client),
-                         WatchUi.SLIDE_IMMEDIATE);
+        // Own question: START is yes (BACK then START undoes; the system
+        // Confirmation would start on "No").
+        WatchUi.pushView(new UndoView(), new UndoDelegate(_client), WatchUi.SLIDE_IMMEDIATE);
         return true;
     }
 
+    //! Hold UP: only what applies now (the tree: README.md, "Menu"). After the
+    //! match the likely next steps come first and the timeouts are gone.
     function onMenu() as Boolean {  // hold UP
         var menu = new WatchUi.Menu2({:title => "BeachRef"});
-        menu.addItem(new WatchUi.MenuItem("Timeout us", null, :timeoutUs, null));
-        menu.addItem(new WatchUi.MenuItem("Timeout them", null, :timeoutThem, null));
-        menu.addItem(new WatchUi.MenuItem("End timeout", null, :endTimeout, null));
+        var rec = _recorder.isActive();
+        var over = _client.matchOver();
+        var newMatch = new WatchUi.MenuItem("New match", "then: who serves", :newMatch, null);
+        var exit = rec ? new WatchUi.MenuItem("Save & exit", "activity to Garmin Connect", :save, null)
+                       : new WatchUi.MenuItem("Exit", null, :exit, null);
+        if (over) {
+            menu.addItem(newMatch);
+            menu.addItem(exit);
+        } else if (_client.timeoutLeft() != null) {
+            menu.addItem(new WatchUi.MenuItem("End timeout", null, :endTimeout, null));
+        } else {
+            menu.addItem(new WatchUi.MenuItem("Timeout us", null, :timeoutUs, null));
+            menu.addItem(new WatchUi.MenuItem("Timeout them", null, :timeoutThem, null));
+        }
         if (_client.breakLeft() != null) {
             menu.addItem(new WatchUi.MenuItem("Stop break", null, :stopBreak, null));
         } else {
             menu.addItem(new WatchUi.MenuItem("Break timer", "1-10 min", :startBreak, null));
         }
-        menu.addItem(new WatchUi.MenuItem("New match", "same teams, 0-0", :newMatch, null));
-        menu.addItem(new WatchUi.MenuItem("Mode", modeLabel(_client.mode()), :mode, null));
-        if (_client.mode() == BoardClient.MODE_BLE) {
-            var code = _client.boardCode();
-            menu.addItem(new WatchUi.MenuItem("Find board", code >= 0 ? BleFrames.boardName(code) : "none yet", :findBoard, null));
+        if (!over) {
+            menu.addItem(newMatch);
         }
-        menu.addItem(new WatchUi.MenuItem("Match settings", _client.isLocal() ? "this watch" : "the board", :settings, null));
-        menu.addItem(new WatchUi.MenuItem("My team", teamLabel(), :myTeam, null));
-        menu.addItem(new WatchUi.MenuItem("Diagnostics", Diag.memoryText(), :diag, null));
-        menu.addItem(new WatchUi.MenuItem("Debug log", Diag.enabled ? "On" : "Off", :debugLog, null));
-        menu.addItem(new WatchUi.MenuItem("GPS", Recorder.gpsSetting() ? "On" : "Off", :gps, null));
-        if (_recorder.isActive()) {
+        menu.addItem(new WatchUi.MenuItem("Match settings", settingsWhere(), :settings, null));
+        menu.addItem(new WatchUi.MenuItem("Setup", null, :setup, null));
+        if (rec) {
             menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? "Pause recording" : "Resume recording",
                                               null, :pause, null));
-            menu.addItem(new WatchUi.MenuItem("Save & exit", "activity to Garmin Connect", :save, null));
+        }
+        if (!over) {
+            menu.addItem(exit);
+        }
+        if (rec) {
             menu.addItem(new WatchUi.MenuItem("Discard & exit", null, :discard, null));
-        } else {
-            menu.addItem(new WatchUi.MenuItem("Exit", null, :exit, null));
         }
         WatchUi.pushView(menu, new MainMenuDelegate(_client, _recorder), WatchUi.SLIDE_UP);
         return true;
     }
 
-    private function teamLabel() as String {
-        return teamName(_client, _client.myTeam());
+    private function settingsWhere() as String {
+        return _client.isLocal() ? "this watch" : "the board";
     }
+}
+
+//! "Setup": one-time choices, out of the way during play.
+function setupMenu(client as BoardClient) as WatchUi.Menu2 {
+    var menu = new WatchUi.Menu2({:title => "Setup"});
+    menu.addItem(new WatchUi.MenuItem("Mode", modeLabel(client.mode()), :mode, null));
+    if (client.mode() == BoardClient.MODE_BLE) {
+        var code = client.boardCode();
+        menu.addItem(new WatchUi.MenuItem("Find board", code >= 0 ? BleFrames.boardName(code) : "none yet", :findBoard, null));
+    }
+    menu.addItem(new WatchUi.MenuItem("My team", teamName(client, client.myTeam()), :myTeam, null));
+    menu.addItem(new WatchUi.MenuItem("Tournament player #", tourPlayerLabel(), :tourPlayer, null));
+    menu.addItem(new WatchUi.MenuItem("GPS", Recorder.gpsSetting() ? "On" : "Off", :gps, null));
+    menu.addItem(new WatchUi.MenuItem("Debug log", Diag.enabled ? "On" : "Off", :debugLog, null));
+    menu.addItem(new WatchUi.MenuItem("Diagnostics", Diag.memoryText(), :diag, null));
+    return menu;
+}
+
+//! The "TourPlayer" setting (also in the phone app): 0 = none, 1..5.
+function tourPlayerSetting() as Number {
+    var p = Application.Properties.getValue("TourPlayer");
+    return p instanceof Number && p >= 0 && p <= 5 ? p as Number : 0;
+}
+
+function tourPlayerLabel() as String {
+    var p = tourPlayerSetting();
+    return p == 0 ? "None" : "#" + p.toString();
 }
 
 function other(team as String) as String {
@@ -153,25 +196,8 @@ function teamName(client as BoardClient, team as String) as String {
     return n instanceof String ? n : "Team " + team;
 }
 
-class UndoConfirmDelegate extends WatchUi.ConfirmationDelegate {
-    private var _client as BoardClient;
-
-    function initialize(client as BoardClient) {
-        ConfirmationDelegate.initialize();
-        _client = client;
-    }
-
-    function onResponse(response as WatchUi.Confirm) as Boolean {
-        if (response == WatchUi.CONFIRM_YES) {
-            _client.undo();
-        }
-        return true;
-    }
-}
-
-//! "New match?" drawn below the round subscreen (the system Confirmation puts
-//! its text under the circle on the Instinct 2).
-class NewMatchView extends WatchUi.View {
+//! "UNDO?" (START: yes, BACK: no), drawn below the subscreen like "DISCARD?".
+class UndoView extends WatchUi.View {
     function initialize() {
         View.initialize();
     }
@@ -179,11 +205,11 @@ class NewMatchView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, "NEW MATCH?", "same teams, 0-0", "START: yes", "BACK: no");
+        drawQuestion(dc, "UNDO?", "the last action", "START: yes", "BACK: no");
     }
 }
 
-class NewMatchDelegate extends WatchUi.BehaviorDelegate {
+class UndoDelegate extends WatchUi.BehaviorDelegate {
     private var _client as BoardClient;
 
     function initialize(client as BoardClient) {
@@ -191,15 +217,40 @@ class NewMatchDelegate extends WatchUi.BehaviorDelegate {
         _client = client;
     }
 
-    function onSelect() as Boolean {
-        _client.newMatch();
-        WatchUi.switchToView(firstServeMenu("First serve"), new FirstServeDelegate(_client), WatchUi.SLIDE_LEFT);
+    function onSelect() as Boolean {  // START (or a tap on touch watches)
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        _client.undo();
         return true;
     }
 
     function onBack() as Boolean {
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
         return true;
+    }
+}
+
+//! "New match": who serves first; choosing starts the match, BACK keeps the
+//! old one (from START after a match, or the menu).
+function newMatchMenu() as WatchUi.Menu2 {
+    var menu = new WatchUi.Menu2({:title => "New match"});
+    menu.addItem(new WatchUi.MenuItem("We serve", "same teams, 0-0", 0, null));
+    menu.addItem(new WatchUi.MenuItem("They serve", "same teams, 0-0", 1, null));
+    return menu;
+}
+
+class NewMatchServeDelegate extends WatchUi.Menu2InputDelegate {
+    private var _client as BoardClient;
+
+    function initialize(client as BoardClient) {
+        Menu2InputDelegate.initialize();
+        _client = client;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var us = _client.myTeam();
+        _client.newMatch();
+        _client.setServer((item.getId() as Number) == 0 ? us : other(us));
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
     }
 }
 
@@ -264,42 +315,11 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.switchToView(list, new BreakChoiceDelegate(_client), WatchUi.SLIDE_LEFT);
             return;
         } else if (id == :newMatch) {
-            // Replace the menu by the question, so "no" goes back to the score.
-            WatchUi.switchToView(new NewMatchView(), new NewMatchDelegate(_client), WatchUi.SLIDE_IMMEDIATE);
+            // Replace the menu by the serve choice, so BACK goes back to the score.
+            WatchUi.switchToView(newMatchMenu(), new NewMatchServeDelegate(_client), WatchUi.SLIDE_LEFT);
             return;
-        } else if (id == :myTeam) {
-            _client.setMyTeam(other(us));
-            item.setSubLabel(teamName(_client, other(us)));
-            WatchUi.requestUpdate();
-            return;  // stay in the menu to see the change
-        } else if (id == :mode) {
-            // Bluetooth -> web -> watch only -> Bluetooth (web needs a URL,
-            // Bluetooth a watch that can use it).
-            var next = (_client.mode() + 1) % 3;
-            if (next == BoardClient.MODE_BLE && !BleLink.supported()) {
-                next = BoardClient.MODE_WEB;
-            }
-            _client.setMode(next);
-            item.setSubLabel(modeLabel(next));
-            WatchUi.requestUpdate();
-            return;  // stay in the menu (Find board shows after reopening it)
-        } else if (id == :findBoard) {
-            WatchUi.switchToView(new SearchView(), new SearchDelegate(), WatchUi.SLIDE_LEFT);
-            _client.findBoards(new FoundHandler(_client).method(:onFound));
-            return;
-        } else if (id == :gps) {
-            var on = !Recorder.gpsSetting();
-            _recorder.setGps(on);
-            item.setSubLabel(on ? "On" : "Off");
-            WatchUi.requestUpdate();
-            return;  // stay in the menu to see the change
-        } else if (id == :debugLog) {
-            Diag.setEnabled(!Diag.enabled);
-            item.setSubLabel(Diag.enabled ? "On" : "Off");
-            WatchUi.requestUpdate();
-            return;  // stay in the menu to see the change
-        } else if (id == :diag) {
-            WatchUi.switchToView(new DiagView(_client), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
+        } else if (id == :setup) {
+            WatchUi.switchToView(setupMenu(_client), new SetupDelegate(_client, _recorder), WatchUi.SLIDE_LEFT);
             return;
         } else if (id == :settings) {
             WatchUi.switchToView(MatchSettings.menu(_client), new MatchSettingsDelegate(_client), WatchUi.SLIDE_LEFT);
@@ -338,6 +358,77 @@ class BreakChoiceDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
+//! "Setup" items: toggles stay in the menu to show the change.
+class SetupDelegate extends WatchUi.Menu2InputDelegate {
+    private var _client as BoardClient;
+    private var _recorder as Recorder;
+
+    function initialize(client as BoardClient, recorder as Recorder) {
+        Menu2InputDelegate.initialize();
+        _client = client;
+        _recorder = recorder;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var id = item.getId();
+        if (id == :mode) {
+            // Bluetooth -> web -> watch only -> Bluetooth (web needs a URL,
+            // Bluetooth a watch that can use it).
+            var next = (_client.mode() + 1) % 3;
+            if (next == BoardClient.MODE_BLE && !BleLink.supported()) {
+                next = BoardClient.MODE_WEB;
+            }
+            _client.setMode(next);
+            item.setSubLabel(modeLabel(next));
+        } else if (id == :findBoard) {
+            WatchUi.switchToView(new SearchView(), new SearchDelegate(), WatchUi.SLIDE_LEFT);
+            _client.findBoards(new FoundHandler(_client).method(:onFound));
+            return;
+        } else if (id == :myTeam) {
+            var us = _client.myTeam();
+            _client.setMyTeam(other(us));
+            item.setSubLabel(teamName(_client, other(us)));
+        } else if (id == :tourPlayer) {
+            var list = new WatchUi.Menu2({:title => "Tournament #"});
+            list.addItem(new WatchUi.MenuItem("None", "use My team", 0, null));
+            for (var p = 1; p <= 5; p++) {
+                list.addItem(new WatchUi.MenuItem("#" + p.toString(), null, p, null));
+            }
+            list.setFocus(tourPlayerSetting());
+            WatchUi.pushView(list, new TourPlayerDelegate(item), WatchUi.SLIDE_LEFT);
+            return;
+        } else if (id == :gps) {
+            var on = !Recorder.gpsSetting();
+            _recorder.setGps(on);
+            item.setSubLabel(on ? "On" : "Off");
+        } else if (id == :debugLog) {
+            Diag.setEnabled(!Diag.enabled);
+            item.setSubLabel(Diag.enabled ? "On" : "Off");
+        } else if (id == :diag) {
+            WatchUi.switchToView(new DiagView(_client), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
+            return;
+        }
+        WatchUi.requestUpdate();  // stay in the menu (Find board shows after reopening it)
+    }
+}
+
+//! "Tournament player #": the wearer's number; "US" follows that player's
+//! team game by game in a board's tournament (docs/tournament.md).
+class TourPlayerDelegate extends WatchUi.Menu2InputDelegate {
+    private var _parent as WatchUi.MenuItem;
+
+    function initialize(parent as WatchUi.MenuItem) {
+        Menu2InputDelegate.initialize();
+        _parent = parent;
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        Application.Properties.setValue("TourPlayer", item.getId() as Number);
+        _parent.setSubLabel(tourPlayerLabel());
+        WatchUi.popView(WatchUi.SLIDE_RIGHT);
+    }
+}
+
 //! A yes/no question below the subscreen (positions designed on 176x176,
 //! scaled to the screen).
 function drawQuestion(dc as Graphics.Dc, title as String, line as String, yes as String, no as String) as Void {
@@ -350,7 +441,7 @@ function drawQuestion(dc as Graphics.Dc, title as String, line as String, yes as
     dc.drawText(x, h * 158 / 176, Graphics.FONT_XTINY, no, c);
 }
 
-//! "Us" / "Them": who serves first (after "New match" and after each set).
+//! "Us" / "Them": who serves first in the next set (asked after each set).
 function firstServeMenu(title as String) as WatchUi.Menu2 {
     var menu = new WatchUi.Menu2({:title => title});
     menu.addItem(new WatchUi.MenuItem("Us", null, 0, null));

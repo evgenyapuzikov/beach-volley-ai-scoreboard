@@ -316,6 +316,18 @@ TEST(ToolDispatcher, ChangeSettingsDuringTheMatch) {
   EXPECT_TRUE(contains(res.json, "already be over")) << res.json;
   EXPECT_FALSE(r.call("change_settings", R"({"players_per_team":3})").ok);  // after the first point
   EXPECT_FALSE(r.call("change_settings", R"({"side_switch_interval":-2})").ok);
+  // Once per set at a team score (the watch's "At 6"); an interval turns it off.
+  res = r.call("change_settings", R"({"side_switch_at":11})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_EQ(r.engine.config().side_switch_at, 11);
+  EXPECT_TRUE(contains(res.json, R"("side_switch_at":11)")) << res.json;
+  EXPECT_TRUE(contains(res.json, "Sides switch once, when a team reaches 11.")) << res.json;
+  EXPECT_EQ(r.engine.points_until_side_switch(), 2);  // 9-0
+  res = r.call("change_settings", R"({"side_switch_interval":7})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_EQ(r.engine.config().side_switch_at, 0);
+  EXPECT_TRUE(contains(res.json, "Sides switch every 7 points.")) << res.json;
+  EXPECT_FALSE(r.call("change_settings", R"({"side_switch_at":256})").ok);
 }
 
 TEST(ToolDispatcher, ChangeSettingsBeforeTheFirstPoint) {

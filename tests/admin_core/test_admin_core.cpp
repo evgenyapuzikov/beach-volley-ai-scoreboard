@@ -463,6 +463,8 @@ TEST_F(AdminCoreTest, WatchPointsAreAppliedOncePerSeq) {
   EXPECT_EQ(match.calls.back(), "reset_match {}");
   watch(R"({"v":1,"id":"w1","seq":7,"do":"settings","win_points":15,"side_switch_interval":5,"team":"B"})");
   EXPECT_EQ(match.calls.back(), R"(change_settings {"win_points":15,"side_switch_interval":5,"first_server_team":"B"})");
+  watch(R"({"v":1,"id":"w1","seq":8,"do":"settings","side_switch_at":6})");
+  EXPECT_EQ(match.calls.back(), R"(change_settings {"side_switch_at":6})");
   EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":8,"do":"settings"})").status, 400);  // nothing to change
   EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":8,"do":"settings","win_points":-1})").status, 400);
   const std::size_t calls = match.calls.size();
