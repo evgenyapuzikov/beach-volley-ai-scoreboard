@@ -46,6 +46,9 @@ questions, banter) goes to the LLM when online.
 | `switch every five` / `change every five` | Switch sides every 5 points of the set total (next at the next multiple of 5). | Switching sides every five points. |
 | `switch every seven` / `change every seven` | Switch sides every 7 points (as above). | Switching sides every seven points. |
 | `no side switches` / `no switching` | No side switches for the rest of the match. | No side switches. |
+| `switch at six` / `change at six` | Switch sides once per set, on the point that first brings a team to 6 (instead of every N points). | Switching sides once, when a team reaches six |
+| `switch at eight` / `change at eight` | Switch sides once per set, when a team first reaches 8 (as above). | Switching sides once, when a team reaches eight |
+| `switch at eleven` / `change at eleven` | Switch sides once per set, when a team first reaches 11 (as above). | Switching sides once, when a team reaches eleven |
 | `best of three` | Best of three sets (until the first set is finished). | Best of three |
 | `one set` / `single set` | A single set (until the first set is finished). | One set. |
 | `two on two` | Two players per team: the board numbers the servers (before the first point). | two on two |
@@ -84,7 +87,7 @@ questions, banter) goes to the LLM when online.
 
 ## Limits and where it runs
 
-- 57 commands, 106 phrases (MultiNet on the ESP32-S3 allows 200).
+- 60 commands, 112 phrases (MultiNet on the ESP32-S3 allows 200).
 - Phrases are upper-case letters and single spaces in `commands.json` (MultiNet accepts
   no digits or symbols); they are shown lower-case here.
 - **Board (Phase 4C):** ESP-SR wake word + MultiNet. The wake word "Hey Ref" needs

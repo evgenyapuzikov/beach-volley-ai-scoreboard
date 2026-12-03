@@ -439,8 +439,11 @@ function wire() {
       first_server_team: f.get("first_server_team"), players_per_team: +f.get("players_per_team"),
       win_by_two: f.get("win_by_two") === "on", auto_swap_sides: f.get("auto_swap_sides") === "on",
     };
-    // "" = auto (7 for sets to 21, 5 for sets to 15); 0 = never; N = every N points.
-    if (f.get("side_switch_interval") !== "") body.side_switch_interval = +f.get("side_switch_interval");
+    // "" = auto (7 for sets to 21, 5 for sets to 15); 0 = never; N = every N points;
+    // "atN" = once per set, when a team first reaches N.
+    const sw = f.get("side_switch");
+    if (sw.startsWith("at")) body.side_switch_at = +sw.slice(2);
+    else if (sw !== "") body.side_switch_interval = +sw;
     if (await act("start", body)) {
       e.target.closest("details").open = false;
       toast("Match started");

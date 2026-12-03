@@ -247,6 +247,10 @@ TEST(CommandRouter, SettingsCommands) {
   EXPECT_EQ(r.say("switch_every_5").clips, (Clips{"switch_every", "n5", "points"}));
   EXPECT_EQ(r.engine.config().side_switch_interval, 5);
   EXPECT_EQ(r.say("no_switches").clips, Clips{"no_switches"});
+  EXPECT_EQ(r.say("switch_at_6").clips, (Clips{"switch_at", "n6"}));
+  EXPECT_EQ(r.engine.config().side_switch_at, 6);
+  EXPECT_EQ(r.say("switch_every_5").clips, (Clips{"switch_every", "n5", "points"}));
+  EXPECT_EQ(r.engine.config().side_switch_at, 0);  // an interval replaces it
   EXPECT_EQ(r.say("best_of_three").clips, (Clips{"best_of", "n3"}));
   // After the first point: team size and first server are fixed.
   EXPECT_EQ(r.say("two_on_two").kind, Kind::Failed);
