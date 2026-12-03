@@ -75,7 +75,7 @@ Every action runs the matching LLM tool (`prompts/tools.json`) through
 
 | Request | Tool | Body |
 |---|---|---|
-| `POST /match/start` | `start_match` | tool parameters (+ `team_a_color`/`team_b_color` `#RRGGBB`); `side_switch_interval`: omit = standard (7 / 5), `0` = no side switches (`points_until_side_switch` is then `null`), `N` = every N points; `players_per_team` (2 = 2v2) numbers unnamed players |
+| `POST /match/start` | `start_match` | tool parameters (+ `team_a_color`/`team_b_color` `#RRGGBB`); `side_switch_interval`: omit = standard (7 / 5), `0` = no side switches (`points_until_side_switch` is then `null`), `N` = every N points; `side_switch_at` `N` = instead one switch per set, when a team first reaches N (the admin page's "once at 6 / 8 / 11"); `players_per_team` (2 = 2v2) numbers unnamed players |
 | `POST /match/point` | `add_point` | `{team, reason?}` |
 | `POST /match/undo` | `undo_last_point` | — (409 if nothing to undo) |
 | `POST /match/swap` | `swap_sides` | — |

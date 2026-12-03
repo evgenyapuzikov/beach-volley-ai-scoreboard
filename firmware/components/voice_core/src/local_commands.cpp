@@ -409,7 +409,7 @@ std::vector<std::string> SpokenReply::vocabulary(long max_number) {
                             "new_match", "say_confirm", "cancelled", "say_again",   "not_possible",
                             "inside_box", "degrees",   "percent",    "no_sensor",
                             // settings, timeouts, queries (CommandRouter::reply)
-                            "playing_to", "switch_every", "points",  "no_switches", "best_of",
+                            "playing_to", "switch_every", "points",  "no_switches", "switch_at", "best_of",
                             "one_set",   "on",         "serves",     "player",      "left",
                             "right",     "sets",       "minute",     "minutes",     "team_timeout",
                             "seconds",   "no_timeouts", "play_on",   "time_up",     "whistle",
@@ -536,6 +536,10 @@ std::vector<std::string> CommandRouter::reply(const LocalCommand& c, const ToolR
       } else {
         out.push_back("no_switches");
       }
+    }
+    if (arg_int(c.args_json, "side_switch_at", &n) && n > 0) {
+      out.push_back("switch_at");
+      append(&out, SpokenReply::number(n));
     }
     if (arg_int(c.args_json, "best_of_sets", &n)) {
       if (n > 1) {
