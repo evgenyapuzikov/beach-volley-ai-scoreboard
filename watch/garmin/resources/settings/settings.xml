@@ -75,13 +75,11 @@
   <setting propertyKey="@Properties.LocalSwitch" title="@Strings.LocalSwitchTitle">
     <settingConfig type="list">
       <listEntry value="-1">@Strings.SwitchStandard</listEntry>
-      <listEntry value="3">@Strings.Switch3</listEntry>
-      <listEntry value="4">@Strings.Switch4</listEntry>
       <listEntry value="5">@Strings.Switch5</listEntry>
-      <listEntry value="6">@Strings.Switch6</listEntry>
       <listEntry value="7">@Strings.Switch7</listEntry>
-      <listEntry value="8">@Strings.Switch8</listEntry>
-      <listEntry value="10">@Strings.Switch10</listEntry>
+      <listEntry value="106">@Strings.SwitchAt6</listEntry>
+      <listEntry value="108">@Strings.SwitchAt8</listEntry>
+      <listEntry value="111">@Strings.SwitchAt11</listEntry>
       <listEntry value="0">@Strings.SwitchNever</listEntry>
     </settingConfig>
   </setting>

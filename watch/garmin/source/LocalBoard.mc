@@ -39,7 +39,7 @@ class LocalBoard {
     private var _points as Number = 21;
     private var _bestOf as Number = 1;
     private var _players as Number = 2;
-    private var _switchEvery as Number = -1;  // -1 standard (7 / 5), 0 never, N
+    private var _switchEvery as Number = -1;  // -1 standard (7 / 5), 0 never, N every N, 100 + N once at N
     private var _first as String = "A";       // team serving first in set 1
 
     function initialize(points as Number, bestOf as Number, players as Number, switchEvery as Number,
@@ -67,7 +67,7 @@ class LocalBoard {
         _points = points < 5 ? 5 : (points > 99 ? 99 : points);
         _bestOf = bestOf == 3 ? 3 : 1;
         _players = players < 1 ? 1 : (players > 4 ? 4 : players);
-        _switchEvery = switchEvery < 0 ? -1 : (switchEvery > 99 ? 99 : switchEvery);
+        _switchEvery = switchEvery < 0 ? -1 : (switchEvery > 199 ? 199 : switchEvery);
         _first = first.equals("B") ? "B" : "A";
         if (!(state["to"] instanceof Number) || notStarted()) {
             reset();
@@ -266,7 +266,13 @@ class LocalBoard {
         } else {
             var every = s["switch"];
             var interval = every instanceof Number && every >= 0 ? every : (to >= 21 ? 7 : 5);
-            if (interval > 0 && (a + b) % interval == 0) {
+            var due = false;
+            if (interval >= 100) {
+                due = hi == interval - 100 && lo < hi;  // once: the point that first brings a team to N
+            } else {
+                due = interval > 0 && (a + b) % interval == 0;
+            }
+            if (due) {
                 s["sw"] = true;
                 s["left"] = other(s["left"] as String);
             }

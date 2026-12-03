@@ -186,9 +186,9 @@ class ScoreView extends WatchUi.View {
         } else if (bt != null) {
             text = "BREAK " + duration(bt);
         } else if (s["tq"] == true && s["tg"] instanceof String) {
-            text = "START: GAME " + (s["tg"] as String);  // tournament: the next game waits
+            text = "START: G" + (s["tg"] as String);  // tournament: the next game waits ("G7/15")
         } else if (s["win"] instanceof String) {
-            text = "MATCH OVER";
+            text = "START: NEW";  // a new match (fits the round screens)
         } else if (s["mp"] instanceof String) {
             text = "MATCH PT " + who(s["mp"] as String, us);
         } else if (s["sp"] instanceof String) {

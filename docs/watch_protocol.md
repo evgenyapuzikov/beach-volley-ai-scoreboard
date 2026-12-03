@@ -73,7 +73,7 @@ Failed action: `"ok": false, "error": "no timeouts left for Sharks in this set"`
 | `bt` | seconds left of the break timer on the board (e.g. between sets), or `null` |
 | `el` | match time in seconds, as the board's clock shows it (stops at the match end), or `null` |
 | `win` | match winner `"A"` / `"B"`, or `null` |
-| `bo`, `si`, `pp` | match settings: best of (1/3/5), side switch interval (`-1` standard 7/5, `0` never, `N`), players per team (`0` = no numbers) |
+| `bo`, `si`, `sat`, `pp` | match settings: best of (1/3/5), side switch interval (`-1` standard 7/5, `0` never, `N`), once-per-set switch at this team score (`0` = none; when set it replaces `si`), players per team (`0` = no numbers) |
 | `tg`, `tq`, `tp` | tournament ([tournament.md](tournament.md)), all `null` outside one: game number / total (`"7/15"`; while waiting, the next game); `true` while the board waits for `next_game`; player numbers of team A and team B in the game on the board (`"13\|25"`, server's pair first; while a result is shown, that game's players) |
 
 Short keys keep replies small for watch memory (an Instinct 2 watch app has
@@ -87,12 +87,15 @@ Errors that mean "fix the request" are `4xx` with `{"ok": false, "error"}`:
 `{"v": 1, "seq": 9, "do": "settings", "win_points": 15, "side_switch_interval": 5}`
 changes the board's match like the voice "play to fifteen" (the
 `change_settings` tool and its rules): any of `win_points`, `best_of_sets`,
-`side_switch_interval` (`0` = never), `players_per_team`, and `team` for the
+`side_switch_interval` (`0` = never), `side_switch_at` (`N`: one switch per
+set, when a team first reaches N; `0` = off; an interval alone turns it off),
+`players_per_team`, and `team` for the
 first serving team. Points and side switches apply mid-match; players only
 before the first point; `team` (first server) at 0-0 of a set or between sets,
 where it starts the next set (else `"ok": false` with the reason). The watch
-sends `{"do": "settings", "team": ...}` after "New match" and after each set
-("First serve: Us / Them").
+sends `new_match` then `{"do": "settings", "team": ...}` when "New match" is
+chosen ("We serve / They serve", also START after the match), and the
+`settings` intent after each set ("Next set: serve").
 
 ## Token
 

@@ -58,6 +58,10 @@ module BleFrames {
             var win = msg["win_points"];
             var best = msg["best_of_sets"];
             var sw = msg["side_switch_interval"];
+            var at = msg["side_switch_at"];
+            if (at instanceof Number) {
+                sw = 0x80 | (at as Number);  // once per set, at this team score
+            }
             var players = msg["players_per_team"];
             out.addAll([win instanceof Number ? win : 0, best instanceof Number ? best : 0,
                         sw instanceof Number ? sw : 0xFE, players instanceof Number ? players : 0xFF]b);
@@ -106,7 +110,8 @@ module BleFrames {
             "srv" => teamOf((f4 >> 5) & 1), "left" => teamOf((f4 >> 6) & 1), "sw" => (f4 & 0x80) != 0,
             "to" => b[5], "p" => f6 & 7, "pp" => (f6 >> 3) & 7, "win" => win == 0 ? null : teamOf(win - 1),
             "sp" => teams(f7 & 3), "mp" => teams((f7 >> 2) & 3), "ta" => (f7 >> 4) & 3, "tb" => (f7 >> 6) & 3,
-            "si" => b[8] == 255 ? -1 : b[8], "tl" => tl == 0 ? null : tl, "bt" => bt == 0 ? null : bt,
+            "si" => b[8] == 255 ? -1 : (b[8] >= 128 ? 0 : b[8]), "sat" => b[8] >= 128 && b[8] != 255 ? b[8] - 128 : 0,
+            "tl" => tl == 0 ? null : tl, "bt" => bt == 0 ? null : bt,
             "el" => el == 0xFFFF ? null : el, "na" => na, "nb" => nb,
             "tg" => tour != null ? tour["tg"] : null, "tq" => tour != null ? tour["tq"] : null,
             "tp" => tour != null ? tour["tp"] : null

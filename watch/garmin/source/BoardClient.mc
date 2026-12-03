@@ -366,6 +366,18 @@ class BoardClient {
     function startBreak(seconds as Number) as Void { act("timer", null, {"seconds" => seconds}); }
     function stopBreak() as Void { act("stop_timer", null, null); }
     function newMatch() as Void { act("new_match", null, null); }
+    //! The match is won (START then offers a new one).
+    function matchOver() as Boolean {
+        var s = state;
+        if (s == null) {
+            return false;
+        }
+        var win = (s as Dictionary)["win"];  // "A" / "B" once won
+        if (win instanceof String) {
+            return true;
+        }
+        return false;
+    }
     //! Who serves first, at 0-0 or between sets (then the next set starts).
     //! The board takes it as "settings" with only the team (first_server_team).
     function setServer(team as String) as Void {
@@ -410,6 +422,10 @@ class BoardClient {
         if (!(v instanceof Number)) {
             return null;
         }
+        var at = (s as Dictionary)["sat"];
+        if (key == :switch && at instanceof Number && at > 0) {
+            return 100 + at;  // "At N" (MatchSettings)
+        }
         return key == :players && v == 0 ? 1 : v;
     }
 
@@ -430,8 +446,12 @@ class BoardClient {
             extra["best_of_sets"] = value;
         } else if (key == :switch) {
             var to = state != null ? (state as Dictionary)["to"] : null;
-            // "Standard" is 7 in sets to 21 or more, else 5 (the board's own rule).
-            extra["side_switch_interval"] = value >= 0 ? value : ((to instanceof Number && to < 21) ? 5 : 7);
+            if (value >= 100) {
+                extra["side_switch_at"] = value - 100;  // "At 6": once per set, at that team score
+            } else {
+                // "Standard" is 7 in sets to 21 or more, else 5 (the board's own rule).
+                extra["side_switch_interval"] = value >= 0 ? value : ((to instanceof Number && to < 21) ? 5 : 7);
+            }
         } else if (key == :players) {
             extra["players_per_team"] = value <= 1 ? 0 : value;
         } else {
