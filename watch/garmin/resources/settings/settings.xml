@@ -1,56 +1,4 @@
 <settings>
-  <setting propertyKey="@Properties.ServerUrl" title="@Strings.UrlTitle">
-    <settingConfig type="alphaNumeric"/>
-  </setting>
-  <setting propertyKey="@Properties.UseBle" title="@Strings.UseBleTitle">
-    <settingConfig type="boolean"/>
-  </setting>
-  <setting propertyKey="@Properties.BoardCode" title="@Strings.BoardCodeTitle">
-    <settingConfig type="numeric" min="-1" max="9999"/>
-  </setting>
-  <setting propertyKey="@Properties.UseBoard" title="@Strings.UseBoardTitle">
-    <settingConfig type="boolean"/>
-  </setting>
-  <setting propertyKey="@Properties.Token" title="@Strings.TokenTitle">
-    <settingConfig type="alphaNumeric"/>
-  </setting>
-  <setting propertyKey="@Properties.MyTeam" title="@Strings.TeamTitle">
-    <settingConfig type="list">
-      <listEntry value="0">@Strings.TeamA</listEntry>
-      <listEntry value="1">@Strings.TeamB</listEntry>
-    </settingConfig>
-  </setting>
-  <setting propertyKey="@Properties.TourPlayer" title="@Strings.TourPlayerTitle">
-    <settingConfig type="list">
-      <listEntry value="0">@Strings.TourPlayerNone</listEntry>
-      <listEntry value="1">1</listEntry>
-      <listEntry value="2">2</listEntry>
-      <listEntry value="3">3</listEntry>
-      <listEntry value="4">4</listEntry>
-      <listEntry value="5">5</listEntry>
-    </settingConfig>
-  </setting>
-  <setting propertyKey="@Properties.Vibrate" title="@Strings.VibrateTitle">
-    <settingConfig type="boolean"/>
-  </setting>
-  <setting propertyKey="@Properties.ErrorSound" title="@Strings.ErrorSoundTitle">
-    <settingConfig type="boolean"/>
-  </setting>
-  <setting propertyKey="@Properties.SyncSeconds" title="@Strings.SyncTitle" prompt="@Strings.SyncPrompt">
-    <settingConfig type="numeric" min="0" max="600"/>
-  </setting>
-  <setting propertyKey="@Properties.Alerts" title="@Strings.AlertsTitle">
-    <settingConfig type="boolean"/>
-  </setting>
-  <setting propertyKey="@Properties.DebugLog" title="@Strings.DebugLogTitle">
-    <settingConfig type="boolean"/>
-  </setting>
-  <setting propertyKey="@Properties.Record" title="@Strings.RecordTitle">
-    <settingConfig type="boolean"/>
-  </setting>
-  <setting propertyKey="@Properties.Gps" title="@Strings.GpsTitle">
-    <settingConfig type="boolean"/>
-  </setting>
   <setting propertyKey="@Properties.LocalPoints" title="@Strings.LocalPointsTitle">
     <settingConfig type="list">
       <listEntry value="21">@Strings.Points21</listEntry>
@@ -64,14 +12,6 @@
       <listEntry value="3">@Strings.BestOfThree</listEntry>
     </settingConfig>
   </setting>
-  <setting propertyKey="@Properties.LocalPlayers" title="@Strings.LocalPlayersTitle">
-    <settingConfig type="list">
-      <listEntry value="2">@Strings.Players2</listEntry>
-      <listEntry value="3">@Strings.Players3</listEntry>
-      <listEntry value="4">@Strings.Players4</listEntry>
-      <listEntry value="1">@Strings.Players1</listEntry>
-    </settingConfig>
-  </setting>
   <setting propertyKey="@Properties.LocalSwitch" title="@Strings.LocalSwitchTitle">
     <settingConfig type="list">
       <listEntry value="-1">@Strings.SwitchStandard</listEntry>
@@ -83,10 +23,73 @@
       <listEntry value="0">@Strings.SwitchNever</listEntry>
     </settingConfig>
   </setting>
+  <setting propertyKey="@Properties.LocalPlayers" title="@Strings.LocalPlayersTitle">
+    <settingConfig type="list">
+      <listEntry value="2">@Strings.Players2</listEntry>
+      <listEntry value="3">@Strings.Players3</listEntry>
+      <listEntry value="4">@Strings.Players4</listEntry>
+      <listEntry value="1">@Strings.Players1</listEntry>
+    </settingConfig>
+  </setting>
   <setting propertyKey="@Properties.LocalFirstServe" title="@Strings.LocalFirstServeTitle">
     <settingConfig type="list">
       <listEntry value="0">@Strings.ServeUs</listEntry>
       <listEntry value="1">@Strings.ServeThem</listEntry>
     </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.MyTeam" title="@Strings.TeamTitle">
+    <settingConfig type="list">
+      <listEntry value="0">@Strings.TeamA</listEntry>
+      <listEntry value="1">@Strings.TeamB</listEntry>
+    </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.Record" title="@Strings.RecordTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.Gps" title="@Strings.GpsTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.Alerts" title="@Strings.AlertsTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.ButtonScoring" title="@Strings.ButtonScoringTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.Vibrate" title="@Strings.VibrateTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.ErrorSound" title="@Strings.ErrorSoundTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.UseBoard" title="@Strings.UseBoardTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.UseBle" title="@Strings.UseBleTitle">
+    <settingConfig type="boolean"/>
+  </setting>
+  <setting propertyKey="@Properties.BoardCode" title="@Strings.BoardCodeTitle">
+    <settingConfig type="numeric" min="-1" max="9999"/>
+  </setting>
+  <setting propertyKey="@Properties.ServerUrl" title="@Strings.UrlTitle">
+    <settingConfig type="alphaNumeric"/>
+  </setting>
+  <setting propertyKey="@Properties.Token" title="@Strings.TokenTitle">
+    <settingConfig type="alphaNumeric"/>
+  </setting>
+  <setting propertyKey="@Properties.TourPlayer" title="@Strings.TourPlayerTitle">
+    <settingConfig type="list">
+      <listEntry value="0">@Strings.TourPlayerNone</listEntry>
+      <listEntry value="1">1</listEntry>
+      <listEntry value="2">2</listEntry>
+      <listEntry value="3">3</listEntry>
+      <listEntry value="4">4</listEntry>
+      <listEntry value="5">5</listEntry>
+    </settingConfig>
+  </setting>
+  <setting propertyKey="@Properties.SyncSeconds" title="@Strings.SyncTitle" prompt="@Strings.SyncPrompt">
+    <settingConfig type="numeric" min="0" max="600"/>
+  </setting>
+  <setting propertyKey="@Properties.DebugLog" title="@Strings.DebugLogTitle">
+    <settingConfig type="boolean"/>
   </setting>
 </settings>

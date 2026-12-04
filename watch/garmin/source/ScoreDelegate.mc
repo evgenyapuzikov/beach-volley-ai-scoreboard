@@ -8,6 +8,10 @@
 //   tap left half +1 us  tap right half +1 them (as the scores are drawn)
 //   long-press the screen (or the system's menu hold): menu
 //   swipes do nothing (a brushed screen must not score); START as above, BACK undo
+//   Setup -> Controls: Buttons (setting "ButtonScoring"): START +1 us, BACK +1 them,
+//   timed by the app: a long BACK opens the menu, a long START asks "UNDO?";
+//   taps on the score do nothing (the menus still take touch). After the
+//   match (or between tournament games) START and BACK work as above.
 //   hold UP: menu; the tree is in README.md ("Menu"): timeouts, break timer, new match,
 //            match settings, setup (mode, find board, my team, tournament player #, GPS,
 //            debug log, diagnostics), recording (pause / resume, save & exit, discard & exit)
@@ -20,19 +24,20 @@ import Toybox.WatchUi;
 
 class ScoreDelegate extends WatchUi.BehaviorDelegate {
     const TAP_GAP_MS = 500;  // a second tap sooner than this is ignored (double tap, sweat)
+    const HOLD_MS = 600;     // Buttons mode: a press this long is a hold, not a point
 
     private var _client as BoardClient;
     private var _recorder as Recorder;
     private var _touch as Boolean;
-    private var _lastTapMs as Number = 0;
+    private var _lastTapMs as Number? = null;  // System.getTimer() wraps after ~24.8 days: compare differences only
+    private var _pressKey as Number? = null;  // Buttons mode: the key held down (KEY_ENTER / KEY_ESC)
+    private var _pressMs as Number = 0;
 
     function initialize(client as BoardClient, recorder as Recorder) {
         BehaviorDelegate.initialize();
         _client = client;
         _recorder = recorder;
-        var ds = System.getDeviceSettings();
-        _touch = ds.isTouchScreen && (ds has :inputButtons) &&
-                 (ds.inputButtons & System.BUTTON_INPUT_UP) == 0;  // no UP / DOWN buttons
+        _touch = touchOnly();  // no UP / DOWN buttons
     }
 
     function onPreviousPage() as Boolean {  // UP: them (on touch watches: a swipe, ignored)
@@ -49,14 +54,68 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    //! Touch watches: tap the score of the team that won the rally.
+    //! Touch watches in Buttons mode (Setup -> Controls): START and BACK score.
+    private function buttons() as Boolean {
+        return _touch && buttonScoring();
+    }
+
+    //! Buttons mode, after the match or between tournament games: START and
+    //! BACK keep their usual jobs (new match / next game, undo).
+    private function scoring() as Boolean {
+        return !_client.matchOver() && !_client.tournamentWaiting();
+    }
+
+    function onKeyPressed(evt as WatchUi.KeyEvent) as Boolean {
+        var key = evt.getKey();
+        if (buttons() && (key == WatchUi.KEY_ENTER || key == WatchUi.KEY_ESC)) {
+            _pressKey = key;
+            _pressMs = System.getTimer();
+            return true;
+        }
+        return false;
+    }
+
+    //! Buttons mode: the action runs on release, so the press length decides.
+    function onKeyReleased(evt as WatchUi.KeyEvent) as Boolean {
+        var key = evt.getKey();
+        if (!buttons() || _pressKey == null || key != _pressKey) {
+            return false;
+        }
+        _pressKey = null;
+        var hold = System.getTimer() - _pressMs >= HOLD_MS;
+        if (key == WatchUi.KEY_ENTER) {
+            if (hold) {
+                askUndo();
+            } else if (scoring()) {
+                _client.point(_client.myTeam());
+            } else {
+                start();
+            }
+        } else if (hold) {
+            showMenu();
+        } else if (scoring()) {
+            _client.point(other(_client.myTeam()));
+        } else {
+            askUndo();
+        }
+        return true;
+    }
+
+    //! Touch watches: tap the score of the team that won the rally (Buttons
+    //! mode: taps do nothing, so a brushed screen never scores).
     function onTap(evt as WatchUi.ClickEvent) as Boolean {
         if (!_touch) {
             return false;  // falls through to onSelect (START)
         }
-        var now = System.getTimer();
-        if (now - _lastTapMs < TAP_GAP_MS) {
+        if (buttonScoring()) {
             return true;
+        }
+        var now = System.getTimer();
+        if (_lastTapMs != null) {
+            var gap = now - (_lastTapMs as Number);
+            if (gap >= 0 && gap < TAP_GAP_MS) {
+                return true;
+            }
         }
         _lastTapMs = now;
         var x = evt.getCoordinates()[0];
@@ -70,7 +129,8 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         if (!_touch) {
             return false;
         }
-        return onMenu();
+        showMenu();
+        return true;
     }
 
     function onSelect() as Boolean {  // START
@@ -95,9 +155,14 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         }
     }
 
-    //! Touch watches: the START button (taps do not send keys).
+    //! Touch watches: the START button (taps do not send keys). Buttons mode:
+    //! START and BACK are handled on release (onKeyReleased).
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
-        if (_touch && evt.getKey() == WatchUi.KEY_ENTER) {
+        var key = evt.getKey();
+        if (buttons() && (key == WatchUi.KEY_ENTER || key == WatchUi.KEY_ESC)) {
+            return true;
+        }
+        if (_touch && key == WatchUi.KEY_ENTER) {
             start();
             return true;
         }
@@ -105,16 +170,33 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onBack() as Boolean {  // BACK: undo, not exit (exit is in the menu)
-        // Own question: START is yes (BACK then START undoes; the system
-        // Confirmation would start on "No").
-        WatchUi.pushView(new UndoView(), new UndoDelegate(_client), WatchUi.SLIDE_IMMEDIATE);
+        if (!buttons()) {  // Buttons mode: see onKeyReleased
+            askUndo();
+        }
         return true;
     }
 
-    //! Hold UP: only what applies now (the tree: README.md, "Menu"). After the
-    //! match the likely next steps come first and the timeouts are gone.
-    function onMenu() as Boolean {  // hold UP
+    //! Own question: START is yes (BACK then START undoes; the system
+    //! Confirmation would start on "No").
+    private function askUndo() as Void {
+        WatchUi.pushView(new UndoView(), new UndoDelegate(_client), WatchUi.SLIDE_IMMEDIATE);
+    }
+
+    function onMenu() as Boolean {  // hold UP (touch watches: the system's menu hold)
+        if (buttons() && _pressKey != null) {
+            return true;  // Buttons mode: a held key opens it on release
+        }
+        showMenu();
+        return true;
+    }
+
+    //! Only what applies now (the tree: README.md, "Menu"). After the match
+    //! the likely next steps come first and the timeouts are gone.
+    private function showMenu() as Void {
         var menu = new WatchUi.Menu2({:title => "BeachRef"});
+        if (buttons()) {  // BACK scores here: undo lives in the menu (and a long START)
+            menu.addItem(new WatchUi.MenuItem("Undo", "the last action", :undo, null));
+        }
         var rec = _recorder.isActive();
         var over = _client.matchOver();
         var newMatch = new WatchUi.MenuItem("New match", "then: who serves", :newMatch, null);
@@ -150,7 +232,6 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
             menu.addItem(new WatchUi.MenuItem("Discard & exit", null, :discard, null));
         }
         WatchUi.pushView(menu, new MainMenuDelegate(_client, _recorder, menu), WatchUi.SLIDE_UP);
-        return true;
     }
 
 }
@@ -163,17 +244,48 @@ function settingsWhere(client as BoardClient) as String {
 //! "Setup": one-time choices, out of the way during play.
 function setupMenu(client as BoardClient) as WatchUi.Menu2 {
     var menu = new WatchUi.Menu2({:title => "Setup"});
-    menu.addItem(new WatchUi.MenuItem("Mode", modeLabel(client.mode()), :mode, null));
+    menu.addItem(new WatchUi.MenuItem("Mode", modeText(client, client.mode()), :mode, null));
     if (client.mode() == BoardClient.MODE_BLE) {
         var code = client.boardCode();
         menu.addItem(new WatchUi.MenuItem("Find board", code >= 0 ? BleFrames.boardName(code) : "none yet", :findBoard, null));
     }
-    menu.addItem(new WatchUi.MenuItem("My team", teamName(client, client.myTeam()), :myTeam, null));
+    menu.addItem(new WatchUi.MenuItem("My team", myTeamLabel(client, client.myTeam()), :myTeam, null));
     menu.addItem(new WatchUi.MenuItem("Tournament player #", tourPlayerLabel(), :tourPlayer, null));
+    if (touchOnly()) {
+        menu.addItem(new WatchUi.MenuItem("Controls", controlsLabel(), :controls, null));
+    }
     menu.addItem(new WatchUi.MenuItem("GPS", Recorder.gpsSetting() ? "On" : "Off", :gps, null));
     menu.addItem(new WatchUi.MenuItem("Debug log", Diag.enabled ? "On" : "Off", :debugLog, null));
     menu.addItem(new WatchUi.MenuItem("Diagnostics", Diag.memoryText(), :diag, null));
     return menu;
+}
+
+//! A touch watch without UP / DOWN buttons (Venu 4 / X1): taps or START / BACK score.
+function touchOnly() as Boolean {
+    var ds = System.getDeviceSettings();
+    return ds.isTouchScreen && (ds has :inputButtons) && (ds.inputButtons & System.BUTTON_INPUT_UP) == 0;
+}
+
+//! The "ButtonScoring" setting (also in the phone app): touch watches score
+//! with START (us) and BACK (them) instead of taps.
+function buttonScoring() as Boolean {
+    var v = Application.Properties.getValue("ButtonScoring");
+    return v instanceof Boolean ? v as Boolean : false;
+}
+
+function controlsLabel() as String {
+    return buttonScoring() ? "Buttons" : "Tap";
+}
+
+//! Setup's "My team": in a board's tournament with "Tournament player #" set,
+//! the team follows that player game by game (BoardClient.myTeam), so say so.
+function myTeamLabel(client as BoardClient, team as String) as String {
+    var p = tourPlayerSetting();
+    var s = client.state;
+    if (p > 0 && s != null && (s as Dictionary)["tp"] instanceof String) {
+        return teamName(client, team) + " (follows #" + p.toString() + ")";
+    }
+    return teamName(client, team);
 }
 
 //! The "TourPlayer" setting (also in the phone app): 0 = none, 1..5.
@@ -207,7 +319,7 @@ class UndoView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, "UNDO?", "the last action", "START: yes", "BACK: no");
+        drawQuestion(dc, "UNDO?", "the last action", yesText(), "BACK: no");
     }
 }
 
@@ -274,7 +386,7 @@ class DiscardView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, "DISCARD?", "activity is lost", "START: yes", "BACK: no");
+        drawQuestion(dc, "DISCARD?", "activity is lost", yesText(), "BACK: no");
     }
 }
 
@@ -323,7 +435,9 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
         var us = _client.myTeam();
-        if (id == :timeoutUs) {
+        if (id == :undo) {
+            _client.undo();
+        } else if (id == :timeoutUs) {
             _client.timeout(us);
         } else if (id == :timeoutThem) {
             _client.timeout(other(us));
@@ -412,7 +526,7 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
                 next = BoardClient.MODE_WEB;
             }
             _client.setMode(next);
-            item.setSubLabel(modeLabel(next));
+            item.setSubLabel(modeText(_client, next));
             if (_where != null) {
                 (_where as WatchUi.MenuItem).setSubLabel(settingsWhere(_client));
             }
@@ -423,7 +537,7 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :myTeam) {
             var us = _client.myTeam();
             _client.setMyTeam(other(us));
-            item.setSubLabel(teamName(_client, other(us)));
+            item.setSubLabel(myTeamLabel(_client, _client.myTeam()));
         } else if (id == :tourPlayer) {
             var list = new WatchUi.Menu2({:title => "Tournament #"});
             list.addItem(new WatchUi.MenuItem("None", "use My team", 0, null));
@@ -433,6 +547,9 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
             list.setFocus(tourPlayerSetting());
             WatchUi.pushView(list, new TourPlayerDelegate(item), WatchUi.SLIDE_LEFT);
             return;
+        } else if (id == :controls) {
+            Application.Properties.setValue("ButtonScoring", !buttonScoring());
+            item.setSubLabel(controlsLabel());
         } else if (id == :gps) {
             var on = !Recorder.gpsSetting();
             _recorder.setGps(on);
@@ -465,16 +582,29 @@ class TourPlayerDelegate extends WatchUi.Menu2InputDelegate {
     }
 }
 
-//! A yes/no question below the subscreen (positions designed on 176x176,
-//! scaled to the screen).
+//! "Yes" on a question screen: touch watches also take a tap.
+function yesText() as String {
+    return touchOnly() ? "START or tap: yes" : "START: yes";
+}
+
+//! Top of a text block (designed on 176x176): below the subscreen where
+//! there is one (Instinct 2 / 3), else moved up by `lift` so the block sits
+//! in the middle of a round screen, away from its narrow bottom.
+function blockTop(top as Number, lift as Number) as Number {
+    var sub = (WatchUi has :getSubscreen) ? WatchUi.getSubscreen() : null;
+    return sub != null ? top : top - lift;
+}
+
+//! A yes/no question (positions designed on 176x176, scaled to the screen).
 function drawQuestion(dc as Graphics.Dc, title as String, line as String, yes as String, no as String) as Void {
     var x = dc.getWidth() / 2;
     var h = dc.getHeight();
     var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-    dc.drawText(x, h * 84 / 176, Graphics.FONT_SMALL, title, c);
-    dc.drawText(x, h * 110 / 176, Graphics.FONT_XTINY, line, c);
-    dc.drawText(x, h * 140 / 176, Graphics.FONT_XTINY, yes, c);
-    dc.drawText(x, h * 158 / 176, Graphics.FONT_XTINY, no, c);
+    var y = blockTop(84, 33);  // the block's middle at 88 / 176 without a subscreen
+    dc.drawText(x, h * y / 176, Graphics.FONT_SMALL, title, c);
+    dc.drawText(x, h * (y + 26) / 176, Graphics.FONT_XTINY, line, c);
+    dc.drawText(x, h * (y + 56) / 176, Graphics.FONT_XTINY, yes, c);
+    dc.drawText(x, h * (y + 74) / 176, Graphics.FONT_XTINY, no, c);
 }
 
 //! "Us" / "Them": who serves first in the next set (asked after each set).
@@ -503,6 +633,12 @@ class FirstServeDelegate extends WatchUi.Menu2InputDelegate {
 
 function modeLabel(m as Number) as String {
     return m == BoardClient.MODE_BLE ? "Bluetooth" : (m == BoardClient.MODE_WEB ? "Web (phone)" : "Watch only");
+}
+
+//! Setup's "Mode" sublabel: "Web (phone)" without a board URL scores on the
+//! watch (as Watch only), so say so.
+function modeText(client as BoardClient, m as Number) as String {
+    return m == BoardClient.MODE_WEB && !client.hasUrl() ? "Web: no URL, scores here" : modeLabel(m);
 }
 
 //! Find board: "SEARCHING" while the watch scans (8 s).

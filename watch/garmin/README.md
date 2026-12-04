@@ -3,13 +3,17 @@
 Score the BeachRef board from the wrist, and record the match as a Garmin
 activity. A Connect IQ **watch app** for button watches:
 
-- **Instinct 2, Instinct 3 Solar** (176×176 black/white, round subscreen top
-  right): the original layout, designed on 176×176.
-- **Instinct 3 AMOLED, fēnix 6 / 7** (all sizes, Pro, no-Wi-Fi), **Enduro 3**: round colour
-  screens without a subscreen. Same information, centred; "SERVE #2" in green
-  under the serving team's score, alerts in yellow, errors in red.
-- **Venu 4 (41 / 45 mm), Venu X1**: the same round colour layout; touch
-  watches with two buttons, so points are **taps** (see Buttons).
+- **Instinct 2, Instinct 2X, Instinct 3 Solar** (176×176 black/white, round
+  subscreen top right): the original layout, designed on 176×176.
+- **Instinct 3 AMOLED, fēnix 6 / 7 / 8** (all sizes, Pro, no-Wi-Fi, Solar),
+  **fēnix E, epix (Gen 2) / epix Pro, Enduro 3, Forerunner 165 / 255 / 265 /
+  745 / 945 / 955 / 965** (with the S, Music and LTE versions): round colour
+  screens without a subscreen. Same information, centred; the scores in the
+  board's team colours (team A blue, team B red), "SERVE #2" in green under
+  the serving team's score, alerts in yellow, errors in red.
+- **Venu 4 (41 / 45 mm)** (round) and **Venu X1** (448×486 rectangle): the
+  same colour layout without a subscreen; touch watches with two buttons, so
+  points are **taps**, or the two buttons in Buttons mode (see Buttons).
 
 `ScoreView` picks the layout by `WatchUi.getSubscreen()` and computes every
 position from the screen size. The colour launcher icons for these models
@@ -59,7 +63,8 @@ stops at the match end), the watch's own in standalone mode.
 
 ## Menu
 
-Hold UP (touch watches: long-press the screen). Items that do not apply now
+Hold UP (touch watches: long-press the screen; in Buttons mode also a long
+BACK). In Buttons mode the menu starts with **Undo**. Items that do not apply now
 are left out. BACK goes up one level (from a submenu to the menu, from the
 menu to the score); a choice that starts something (a new match, a break)
 goes straight back to the score.
@@ -83,6 +88,7 @@ BeachRef
 │   ├── Find board         Bluetooth mode only: scan 8 s, pick the board
 │   ├── My team            Team A / Team B (toggles)
 │   ├── Tournament player #  None / #1-#5
+│   ├── Controls           Venu 4 / X1 only: Tap / Buttons (toggles)
 │   ├── GPS                On / Off
 │   ├── Debug log          On / Off
 │   └── Diagnostics        version, memory, last error
@@ -103,6 +109,23 @@ brushed screen does not score (a swipe right from the edge is BACK: it asks
 "Undo?"). Wet or sandy fingers make any touchscreen less reliable: try it in
 real play first. On the fēnix 7 / Instinct 3 AMOLED (touch, but with UP / DOWN)
 the buttons score as above.
+
+**Buttons mode** (Venu 4 / X1: Setup → Controls → Buttons, or the phone
+setting): the two buttons score and the touchscreen is only for menus, which
+works with wet or sandy fingers and without looking.
+
+| Button | Action |
+|---|---|
+| START (short) | +1 us |
+| BACK (short) | +1 them |
+| START (hold 0.6 s) | undo: asks "UNDO?", START = yes |
+| BACK (hold 0.6 s), or long-press the screen | menu (Undo first) |
+| taps on the score | nothing |
+
+The app times each press itself and acts on release, so a hold never scores.
+After the match (or between tournament games) START starts the next one and
+BACK undoes, as in Tap mode. Holding START may open the watch's own controls
+menu on some models; undo is in the menu as well.
 
 **Mode** (Setup; each press moves on): *Bluetooth* talks straight to the board
 (no phone needed, [docs/watch_ble.md](../../docs/watch_ble.md)); *Web (phone)*
@@ -175,22 +198,28 @@ Memory" in `LocalBoard.save`); 1.2.0 deletes that old history on start.
 
 ## Settings (Connect IQ phone app → BeachRef → Settings)
 
+In the order the phone app lists them: the match rules first, the scoreboard
+settings last (a fresh install scores on the watch, without a board).
+
 | Setting | Example |
 |---|---|
-| Scoreboard URL | `https://<host>:8080/watch` (cloud demo) or the board's address |
-| Use scoreboard | on (default); off = **watch only**: the board is never contacted, even with a URL saved |
-| Watch token | the token set on the board's admin page (Garmin watch card); empty if none |
+| Without board: points to win / sets / switch sides / players per team | 21 / one set / standard (every 7, or 5 in a set to 15), every 5, every 7, once when a team reaches 6, 8 or 11, never / 2 |
+| Without board: first serve | my team / the other team |
 | My team | Team A (first team) / Team B; also in the watch menu (Setup) |
-| Tournament player # | none (default) / 1-5: your number in a tournament ([docs/tournament.md](../../docs/tournament.md)); also in the watch menu (Setup) |
-| Vibrate on point | off (default) / on |
-| Sound on errors | on (default) / off |
-| Sync interval (seconds) | 20 (default); 5 to 600, 0 = only with START |
-| Alerts: switch, set, match end | on (default) / off |
 | Record activity | on (default) / off |
 | GPS track in the activity | off (default) / on; also **GPS** in the watch menu → Setup (applies at once, kept between starts) |
-| Without board: points to win / sets / players per team | 21 / one set / 2 |
-| Without board: switch sides | standard (every 7, or 5 in a set to 15) / every 5 / every 7 / once, when a team reaches 6, 8 or 11 / never |
-| Without board: first serve | my team / the other team |
+| Alerts: switch, set, match end | on (default) / off |
+| Venu: score with buttons | off (default: tap the screen) / on: START +1 us, BACK +1 them (Buttons mode); also **Controls** in the watch menu → Setup |
+| Vibrate on point | off (default) / on |
+| Sound on errors | on (default) / off |
+| Scoreboard: use one | **off (default) = watch only**: no board is contacted, even with a URL or board code saved; on = a board. The watch menu's Setup → Mode (Bluetooth / Web) and Find board turn it on |
+| Scoreboard: Bluetooth | off (default) / on: straight to the board, no phone needed |
+| Scoreboard: board code | `4821` for BR-4821 (set by Find board) |
+| Scoreboard: URL | `https://<host>:8080/watch` (cloud demo) or the board's address, through the phone |
+| Scoreboard: watch token | the token set on the board's admin page (Garmin watch card); empty if none |
+| Tournament player # | none (default) / 1-5: your number in a tournament ([docs/tournament.md](../../docs/tournament.md)); also in the watch menu (Setup) |
+| Scoreboard: sync interval (seconds) | 20 (default); 5 to 600, 0 = only with START |
+| Debug log | off (default) / on |
 
 The "Without board" settings take effect at once if no point has been played
 yet, otherwise with the next new match. With a board, its own settings apply

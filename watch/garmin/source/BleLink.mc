@@ -6,9 +6,14 @@
 // same replies as over HTTPS ({"ok", "dup", "error", "s"} through onReceive),
 // so its queue, seq retries, alerts and recording work unchanged.
 //
-// Connect IQ allows one GATT operation at a time; the setup is a chain of
+// Connect IQ allows one GATT operation at a time: every request sets _busy
+// until its callback, and an Info read or intent write asked for meanwhile
+// waits (_needInfo, _queued) and runs from next(). The setup is a chain of
 // callbacks (descriptor write -> Info read -> HELLO write -> State
 // notification) and the client sends one message at a time.
+//
+// While the board is not found the watch scans in bursts (SCAN_MS on,
+// PAUSE_MS off) to save battery.
 
 import Toybox.Application;
 import Toybox.BluetoothLowEnergy;
@@ -30,6 +35,8 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     const REPLY_MS = 3000;   // no State ack by then: the client retries
     const RESCAN_MS = 3000;  // after a lost connection
     const FIND_MS = 8000;
+    const SCAN_MS = 8000;    // looking for the board: scan this long ...
+    const PAUSE_MS = 12000;  // ... then rest this long
 
     var linkState as Number = IDLE;
     var lastError as String? = null;  // "not paired", "pairing closed", ...
@@ -49,10 +56,13 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     private var _hello as Boolean = false;       // HELLO / PAIR waiting for its State frame
     private var _lastCounter as Number = -1;
     private var _timer as Timer.Timer = new Timer.Timer();
-    private var _timerFor as Symbol? = null;  // :reply, :rescan, :find
+    private var _timerFor as Symbol? = null;  // :reply, :rescan, :scanPause, :find
     private var _found as Dictionary = {};     // Find board: name -> pairing open
     private var _onFound as Method? = null;
     private var _registered as Boolean = false;
+    private var _busy as Boolean = false;         // a GATT request awaits its callback
+    private var _needInfo as Boolean = false;     // read Info once the link is free
+    private var _queued as ByteArray? = null;     // intent write waiting for the link
 
     function initialize(client as BoardClient) {
         BleDelegate.initialize();
@@ -76,6 +86,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         }
         linkState = SCANNING;
         scan(true);
+        startTimer(:scanPause, SCAN_MS);
         Diag.log("ble: searching " + BleFrames.boardName(code) + (pair ? " (pair)" : ""));
     }
 
@@ -97,6 +108,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         _info = null;
         _pending = null;
         _hello = false;
+        clearGatt();
         linkState = IDLE;
     }
 
@@ -125,10 +137,10 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             return false;
         }
         _pending = msg;
-        try {
-            (_intent as BluetoothLowEnergy.Characteristic).requestWrite(BleFrames.encodeIntent(msg),
-                {:writeType => BluetoothLowEnergy.WRITE_TYPE_WITH_RESPONSE});
-        } catch (e) {
+        var bytes = BleFrames.encodeIntent(msg);
+        if (_busy) {
+            _queued = bytes;  // after the running request (next())
+        } else if (!write(bytes)) {
             _pending = null;
             return false;
         }
@@ -153,6 +165,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                 _found[name] = data != null && data.size() > 0 && (data[0] & 1) != 0;
             } else if (linkState == SCANNING && name.equals(BleFrames.boardName(_code))) {
                 scan(false);
+                stopTimer();  // the scan / pause cycle
                 linkState = CONNECTING;
                 try {
                     _device = BluetoothLowEnergy.pairDevice(result);
@@ -186,7 +199,12 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             // 1. Notifications on State.
             var cccd = (_state as BluetoothLowEnergy.Characteristic).getDescriptor(BluetoothLowEnergy.cccdUuid());
             if (cccd != null) {
-                cccd.requestWrite([0x01, 0x00]b);
+                try {
+                    cccd.requestWrite([0x01, 0x00]b);
+                    _busy = true;
+                } catch (e) {
+                    retryLater();
+                }
             } else {
                 readInfo();
             }
@@ -197,11 +215,22 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     }
 
     function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, status as BluetoothLowEnergy.Status) as Void {
+        _busy = false;
         readInfo();  // 2.
     }
 
     function onCharacteristicRead(characteristic as BluetoothLowEnergy.Characteristic,
                                   status as BluetoothLowEnergy.Status, value as ByteArray) as Void {
+        _busy = false;
+        if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
+            if (linkState == SETUP) {
+                Diag.error("ble: info read failed");
+                retryLater();
+            } else {
+                next();  // keep the old names; the next game reads again
+            }
+            return;
+        }
         var info = BleFrames.decodeInfo(value);
         if (info != null) {
             _na = info["na"] as String;
@@ -220,29 +249,36 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                 s["tp"] = _tour != null ? _tour["tp"] : null;
                 _client.onBlePush(s);
             }
+            next();
             return;
         }
         // 3. HELLO, or PAIR right after Find board.
         _hello = true;
-        try {
-            (_intent as BluetoothLowEnergy.Characteristic).requestWrite(BleFrames.encodeHello(_pair, watchId()),
-                {:writeType => BluetoothLowEnergy.WRITE_TYPE_WITH_RESPONSE});
-        } catch (e) {
+        if (!write(BleFrames.encodeHello(_pair, watchId()))) {
             retryLater();
+            return;
         }
         startTimer(:reply, REPLY_MS);
     }
 
     function onCharacteristicWrite(characteristic as BluetoothLowEnergy.Characteristic,
                                    status as BluetoothLowEnergy.Status) as Void {
+        _busy = false;
         if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
             fail();  // the client retries the same seq
         }
+        next();
     }
 
     //! State frames: the reply to HELLO / the pending message, or a change
-    //! made elsewhere (voice, another watch).
+    //! made elsewhere (voice, another watch). A write or Info read they lead
+    //! to waits for the link (next()).
     function onCharacteristicChanged(characteristic as BluetoothLowEnergy.Characteristic, value as ByteArray) as Void {
+        onState(value);
+        next();
+    }
+
+    private function onState(value as ByteArray) as Void {
         var d = BleFrames.decodeState(value, _na, _nb, _tour);
         if (d == null) {
             return;
@@ -253,7 +289,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         // may have changed them (0-0, game over) or during a tournament.
         var fresh = (s["a"] == 0 && s["b"] == 0) || s["win"] != null || _tour != null;
         if (!_hello && fresh && linkState == READY) {
-            readInfo();
+            _needInfo = true;  // read from next(), never on top of a running request
         }
         var result = d["result"] as Number;
         var err = d["error"] as Number;
@@ -350,17 +386,67 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         return false;
     }
 
+    //! Info read (setup step 2, or fresh names while scoring); waits if the
+    //! link is busy. A failed read while scoring keeps the connection.
     private function readInfo() as Void {
+        if (_busy) {
+            _needInfo = true;
+            return;
+        }
+        _needInfo = false;
         try {
             (_info as BluetoothLowEnergy.Characteristic).requestRead();
+            _busy = true;
         } catch (e) {
-            retryLater();
+            if (linkState == SETUP) {
+                retryLater();
+            } else {
+                Diag.error("ble: info read");
+            }
         }
+    }
+
+    //! One intent / HELLO write with response; false if it could not start.
+    private function write(bytes as ByteArray) as Boolean {
+        try {
+            (_intent as BluetoothLowEnergy.Characteristic).requestWrite(bytes,
+                {:writeType => BluetoothLowEnergy.WRITE_TYPE_WITH_RESPONSE});
+            _busy = true;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    //! The link is free: a waiting write first (the client waits for it), then Info.
+    private function next() as Void {
+        if (_busy || linkState != READY) {
+            return;
+        }
+        var bytes = _queued;
+        if (bytes != null) {
+            _queued = null;
+            if (!write(bytes)) {
+                fail();
+            }
+            return;
+        }
+        if (_needInfo) {
+            readInfo();
+        }
+    }
+
+    private function clearGatt() as Void {
+        _busy = false;
+        _needInfo = false;
+        _queued = null;
     }
 
     //! The pending message got no answer: tell the client (it retries).
     private function fail() as Void {
         stopTimer();
+        _queued = null;
+        _busy = false;  // a request that never called back must not block the link
         if (_pending != null) {
             _pending = null;
             _client.onReceive(-1, null);
@@ -375,6 +461,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         _info = null;
         _pending = null;
         _hello = false;
+        clearGatt();
         if (linkState != IDLE && linkState != FINDING) {
             linkState = SCANNING;
             startTimer(:rescan, RESCAN_MS);
@@ -418,6 +505,12 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         } else if (what == :rescan) {
             if (linkState == SCANNING) {
                 scan(true);
+                startTimer(:scanPause, SCAN_MS);
+            }
+        } else if (what == :scanPause) {
+            if (linkState == SCANNING) {  // not found in this burst: rest, then again
+                scan(false);
+                startTimer(:rescan, PAUSE_MS);
             }
         } else if (what == :find) {
             scan(false);

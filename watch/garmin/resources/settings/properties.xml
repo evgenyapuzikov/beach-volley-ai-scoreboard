@@ -1,8 +1,9 @@
 <properties>
   <!-- The board's watch endpoint, e.g. https://<host>:8080/watch (docs/watch_protocol.md). -->
   <property id="ServerUrl" type="string"></property>
-  <!-- false = "Watch only": score on the watch, never contact the board (URL and token stay saved). -->
-  <property id="UseBoard" type="boolean">true</property>
+  <!-- false = "Watch only" (default: most players have no board): score on the watch, never
+       contact a board (URL and token stay saved). Setup -> Mode Bluetooth / Web turns it on. -->
+  <property id="UseBoard" type="boolean">false</property>
   <!-- Bluetooth straight to the board (docs/watch_ble.md) instead of the URL. -->
   <property id="UseBle" type="boolean">false</property>
   <!-- The board's four-digit code (BR-4821 -> 4821); -1 = none (watch menu: Find board). -->
@@ -14,6 +15,9 @@
   <!-- Tournament (docs/tournament.md): the wearer's player number 1..5, 0 = none.
        When set, "US" follows that player's team game by game. -->
   <property id="TourPlayer" type="number">0</property>
+  <!-- Touch watches without UP / DOWN (Venu 4 / X1): true = START scores for
+       us, BACK for them (taps on the score do nothing); false = tap a half. -->
+  <property id="ButtonScoring" type="boolean">false</property>
   <!-- Short vibration when the board confirms a point (off: saves battery). -->
   <property id="Vibrate" type="boolean">false</property>
   <!-- Error tone when an action fails or the board cannot be reached. -->

@@ -34,6 +34,7 @@ class LocalBoard {
 
     var state as Dictionary = {};
     private var _base as Dictionary = {};                    // state at the match start
+    private var _baseDirty as Boolean = true;                // _base changed since save()
     private var _events as Array<Number> = [] as Array<Number>;
     private var _replaying as Boolean = false;
     private var _points as Number = 21;
@@ -52,25 +53,35 @@ class LocalBoard {
             var ev = Application.Storage.getValue("localEv");
             if (base instanceof Dictionary && ev instanceof Array) {
                 _base = base;
+                _baseDirty = false;
                 _events = ev as Array<Number>;
             } else {
                 _base = copy(state);  // saved by the first version: undo back to here only
             }
         }
+        _first = first.equals("B") ? "B" : "A";  // configure() keeps a serve chosen at 0-0
         configure(points, bestOf, players, switchEvery, first);
     }
 
     //! Match settings: at once if no point has been played yet (or there is
-    //! no match), otherwise with the next new match.
+    //! no match), otherwise with the next new match. A first server chosen
+    //! at 0-0 ("New match": We / They serve) stays unless the first-serve
+    //! setting itself changed.
     function configure(points as Number, bestOf as Number, players as Number, switchEvery as Number,
                        first as String) as Void {
+        var prevFirst = _first;
         _points = points < 5 ? 5 : (points > 99 ? 99 : points);
         _bestOf = bestOf == 3 ? 3 : 1;
         _players = players < 1 ? 1 : (players > 4 ? 4 : players);
         _switchEvery = switchEvery < 0 ? -1 : (switchEvery > 199 ? 199 : switchEvery);
         _first = first.equals("B") ? "B" : "A";
         if (!(state["to"] instanceof Number) || notStarted()) {
+            var chosen = state["first"];
             reset();
+            if (_first.equals(prevFirst) && chosen instanceof String && !chosen.equals(_first)) {
+                setFirst(chosen);
+                _base = copy(state);
+            }
         }
     }
 
@@ -84,7 +95,10 @@ class LocalBoard {
 
     function save() as Void {
         Application.Storage.setValue("local", state as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
-        Application.Storage.setValue("localBase", _base as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+        if (_baseDirty) {  // changes only at a new match or when old events are folded in
+            Application.Storage.setValue("localBase", _base as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+            _baseDirty = false;
+        }
         Application.Storage.setValue("localEv", _events as Array<Application.Storage.ValueType>);
     }
 
@@ -175,6 +189,7 @@ class LocalBoard {
             applyEvent(_events[0]);
             _replaying = false;
             _base = state;
+            _baseDirty = true;
             state = current;
             _events = _events.slice(1, null) as Array<Number>;
         }
@@ -191,11 +206,19 @@ class LocalBoard {
     }
 
     //! Who serves first: at 0-0 of a set, or between sets (then the next set
-    //! starts now, as on the board). Undoable.
+    //! starts now, as on the board). Undoable, except at the very start of
+    //! the match: there it is part of the match setup (the base), so settings
+    //! still apply at once and there is nothing to undo.
     private function serve(team as String) as Dictionary {
         var s = state;
         if (s["win"] != null) {
             return {"ok" => false, "error" => "match_over"};
+        }
+        if (!_replaying && notStarted()) {
+            setFirst(team);
+            _base = copy(state);
+            _baseDirty = true;
+            return {"ok" => true};
         }
         if (s["over"] == true) {
             s["srv"] = team;
@@ -203,14 +226,19 @@ class LocalBoard {
         } else if ((s["a"] as Number) != 0 || (s["b"] as Number) != 0) {
             return {"ok" => false, "error" => "only at the start of a set"};
         }
+        setFirst(team);
+        record(team.equals("A") ? EV_SERVE_A : EV_SERVE_B);
+        return {"ok" => true};
+    }
+
+    private function setFirst(team as String) as Void {
+        var s = state;
         s["srv"] = team;
         s["first"] = team;
         s["pa"] = team.equals("A") ? 1 : 0;
         s["pb"] = team.equals("B") ? 1 : 0;
         updateServer();
         updatePoints();
-        record(team.equals("A") ? EV_SERVE_A : EV_SERVE_B);
-        return {"ok" => true};
     }
 
     private function reset() as Void {
@@ -225,6 +253,7 @@ class LocalBoard {
             "over" => false, "bestOf" => _bestOf, "players" => _players, "points" => _points
         };
         _base = copy(state);
+        _baseDirty = true;
     }
 
     private function point(team as String) as Dictionary {

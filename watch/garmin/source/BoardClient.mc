@@ -107,7 +107,7 @@ class BoardClient {
 
     //! "Watch only" chosen (board URL or code stay saved).
     function watchOnly() as Boolean {
-        return !setting("UseBoard", true);
+        return !setting("UseBoard", false);
     }
 
     //! Menu "Mode": scoreboard <-> watch only (URL and token stay saved).
@@ -140,7 +140,7 @@ class BoardClient {
     // ---- Mode and board choice (menu) ---------------------------------------------
 
     function mode() as Number {
-        if (!setting("UseBoard", true)) {
+        if (!setting("UseBoard", false)) {
             return MODE_LOCAL;
         }
         return setting("UseBle", false) ? MODE_BLE : MODE_WEB;
@@ -154,6 +154,11 @@ class BoardClient {
         loadSettings();
         sync();
         WatchUi.requestUpdate();
+    }
+
+    //! A board URL is set (Web mode without one scores on the watch).
+    function hasUrl() as Boolean {
+        return _url.length() > 0;
     }
 
     function isBle() as Boolean {
@@ -235,7 +240,7 @@ class BoardClient {
         var url = Application.Properties.getValue("ServerUrl");
         var token = Application.Properties.getValue("Token");
         var newUrl = url instanceof String ? url : "";
-        var useBoard = setting("UseBoard", true);
+        var useBoard = setting("UseBoard", false);
         if (newUrl.length() == 0 || (!newUrl.equals(_url) && _url.length() > 0)) {
             state = null;  // no board, or another one: the old state means nothing here
             Application.Storage.deleteValue("state");

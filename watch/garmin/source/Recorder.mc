@@ -48,11 +48,23 @@ class Recorder {
         if (_session != null || !(Toybox has :ActivityRecording)) {
             return;
         }
-        var session = ActivityRecording.createSession({
-            :name => "Beach Volley",
-            :sport => SPORT_VOLLEYBALL as Activity.Sport,
-            :subSport => Activity.SUB_SPORT_GENERIC
-        });
+        var session;
+        try {
+            session = ActivityRecording.createSession({
+                :name => "Beach Volley",
+                :sport => SPORT_VOLLEYBALL as Activity.Sport,
+                :subSport => Activity.SUB_SPORT_GENERIC
+            });
+        } catch (e) {
+            // Older firmware may not know sport 75: record a generic activity
+            // instead of failing at launch.
+            Diag.error("volleyball sport refused: generic");
+            session = ActivityRecording.createSession({
+                :name => "Beach Volley",
+                :sport => Activity.SPORT_GENERIC,
+                :subSport => Activity.SUB_SPORT_GENERIC
+            });
+        }
         var u8 = FitContributor.DATA_TYPE_UINT8;
         _us = session.createField("us", 0, u8, {:mesgType => FitContributor.MESG_TYPE_RECORD, :units => "pts"});
         _them = session.createField("them", 1, u8, {:mesgType => FitContributor.MESG_TYPE_RECORD, :units => "pts"});

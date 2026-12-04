@@ -20,7 +20,7 @@ import Toybox.Time.Gregorian;
 import Toybox.WatchUi;
 
 module Diag {
-    const VERSION = "1.6.2";
+    const VERSION = "1.7.0";
 
     var peakBytes as Number = 0;
     var lastError as String = "";
@@ -98,7 +98,7 @@ class DiagView extends WatchUi.View {
         var x = dc.getWidth() / 2;
         var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
         for (var i = 0; i < lines.size(); i++) {
-            dc.drawText(x, h * (76 + i * 21) / 176, Graphics.FONT_XTINY, lines[i], c);  // below the subscreen
+            dc.drawText(x, h * (blockTop(76, 30) + i * 21) / 176, Graphics.FONT_XTINY, lines[i], c);
         }
     }
 }
