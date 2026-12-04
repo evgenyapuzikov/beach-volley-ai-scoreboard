@@ -241,8 +241,12 @@ class BoardClient {
         var token = Application.Properties.getValue("Token");
         var newUrl = url instanceof String ? url : "";
         var useBoard = setting("UseBoard", false);
-        if (newUrl.length() == 0 || (!newUrl.equals(_url) && _url.length() > 0)) {
-            state = null;  // no board, or another one: the old state means nothing here
+        var useBle = useBoard && setting("UseBle", false) && BleLink.supported();
+        var code = intSetting("BoardCode", -1);
+        // Web mode: no URL, or another one: the old state means nothing here.
+        // Bluetooth has no URL; its state stays (another board: below).
+        if (!(useBle && code >= 0) && (newUrl.length() == 0 || (!newUrl.equals(_url) && _url.length() > 0))) {
+            state = null;
             Application.Storage.deleteValue("state");
         }
         _url = newUrl;
@@ -253,8 +257,6 @@ class BoardClient {
             _syncEveryS = _syncEveryS < SYNC_MIN_S ? SYNC_MIN_S : (_syncEveryS > SYNC_MAX_S ? SYNC_MAX_S : _syncEveryS);
         }
         _nextSyncS = nowS() + (_syncEveryS > 0 ? _syncEveryS : 0);
-        var useBle = useBoard && setting("UseBle", false) && BleLink.supported();
-        var code = intSetting("BoardCode", -1);
         needBoard = useBle && code < 0;
         if (useBle && code >= 0) {
             // Scoreboard (Bluetooth): straight to board "BR-<code>".
@@ -393,8 +395,18 @@ class BoardClient {
         }
     }
 
-    //! The set just ended (the match did not): the screen asks who serves next.
+    //! The set just ended (the match did not): who serves next? Asked from
+    //! onTick while the score screen shows (never on top of a menu, and never
+    //! from inside a redraw).
     var askServe as Boolean = false;
+    var scoreShown as Boolean = false;  // ScoreView.onShow / onHide
+
+    private function askServeIfShown() as Void {
+        if (askServe && scoreShown) {
+            askServe = false;
+            WatchUi.pushView(firstServeMenu("Next set: serve"), new FirstServeDelegate(self), WatchUi.SLIDE_UP);
+        }
+    }
 
     // ---- Match settings (watch menu) ---------------------------------------------
 
@@ -601,6 +613,7 @@ class BoardClient {
     function onTick() as Void {
         var now = nowS();
         Diag.sample();
+        askServeIfShown();
         breakAlert(now);
         if (_local != null) {
             if (state != null && (state["tl"] != null || state["bt"] != null)) {

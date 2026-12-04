@@ -4,6 +4,7 @@
       <listEntry value="21">@Strings.Points21</listEntry>
       <listEntry value="15">@Strings.Points15</listEntry>
       <listEntry value="11">@Strings.Points11</listEntry>
+      <listEntry value="25">@Strings.Points25</listEntry>
     </settingConfig>
   </setting>
   <setting propertyKey="@Properties.LocalBestOf" title="@Strings.LocalBestOfTitle">

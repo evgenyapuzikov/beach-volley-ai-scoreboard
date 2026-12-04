@@ -11,8 +11,8 @@ activity. A Connect IQ **watch app** for button watches:
   screens without a subscreen. Same information, centred; the scores in the
   board's team colours (team A blue, team B red), "SERVE #2" in green under
   the serving team's score, alerts in yellow, errors in red.
-- **Venu 4 (41 / 45 mm)** (round) and **Venu X1** (448×486 rectangle): the
-  same colour layout without a subscreen; touch watches with two buttons, so
+- **Venu 3 / 3S, Venu 4 (41 / 45 mm), vívoactive 5 / 6** (round) and **Venu
+  X1** (448×486 rectangle): the same colour layout without a subscreen; touch watches with two buttons, so
   points are **taps**, or the two buttons in Buttons mode (see Buttons).
 
 `ScoreView` picks the layout by `WatchUi.getSubscreen()` and computes every
@@ -101,7 +101,7 @@ Who serves first is not a match setting: "New match" (menu, or START after the
 match) asks "We serve / They serve", and a match of several sets asks again
 after each set ("Next set: serve").
 
-**Touch watches with two buttons** (Venu 4, Venu X1): **tap the left half**
+**Touch watches with two buttons** (Venu 3 / 4 / X1, vívoactive 5 / 6): **tap the left half**
 of the screen for us, **the right half** for them (where the two scores are);
 a second tap within half a second is ignored. **Long-press** the screen for the
 menu. START syncs (after the match: new match), BACK undoes (asks first). Swipes up / down do nothing, so a

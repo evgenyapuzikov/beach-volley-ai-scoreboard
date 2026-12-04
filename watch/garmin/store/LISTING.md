@@ -10,7 +10,7 @@ by a Pillow script from the icon and a screenshot). Package: `../bin/beachref.iq
 
 **App type:** Watch App · **Category:** Sports (or the closest category the form offers)
 
-**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition; Instinct 2X; Instinct 3 (Solar 45 mm, AMOLED 45 / 50 mm); fēnix 6 / 6S / 6 Pro / 6S Pro / 6X Pro; fēnix 7 / 7S / 7X / Pro; fēnix 8 (43 / 47 mm AMOLED, Solar 47 / 51 mm); fēnix E; epix (Gen 2), epix Pro (42 / 47 / 51 mm); Enduro 3; Forerunner 165 / 165 Music, 255 / 255 Music / 255S / 255S Music, 265 / 265S, 745, 945 / 945 LTE, 955, 965; Venu 4 (41 / 45 mm), Venu X1: tap or buttons to score (the store reads the list from the .iq)
+**Supported devices:** Instinct 2 / Solar / Dual Power / dēzl Edition; Instinct 2X; Instinct 3 (Solar 45 mm, AMOLED 45 / 50 mm); fēnix 6 / 6S / 6 Pro / 6S Pro / 6X Pro; fēnix 7 / 7S / 7X / Pro; fēnix 8 (43 / 47 mm AMOLED, Solar 47 / 51 mm); fēnix E; epix (Gen 2), epix Pro (42 / 47 / 51 mm); Enduro 3; Forerunner 165 / 165 Music, 255 / 255 Music / 255S / 255S Music, 265 / 265S, 745, 945 / 945 LTE, 955, 965; Venu 3 / 3S, Venu 4 (41 / 45 mm), Venu X1, vívoactive 5 / 6: tap or buttons to score (the store reads the list from the .iq)
 
 **Short description:**
 Beach volleyball scoring from your wrist: with a BeachRef scoreboard or on its own, recorded with heart rate.
@@ -19,7 +19,7 @@ Beach volleyball scoring from your wrist: with a BeachRef scoreboard or on its o
 Track beach volleyball scores, sets, serving team and server, side switches and timeouts on your Garmin watch: on its own on any court, or connected live over Bluetooth to an open-source BeachRef LED scoreboard.
 
 KEY FEATURES
-- One button per team: DOWN for your team, UP for the opponent (Venu 4 / X1: tap your team's half of the screen, or score with the two buttons)
+- One button per team: DOWN for your team, UP for the opponent (Venu, vívoactive: tap your team's half of the screen, or score with the two buttons)
 - Big scores in the team colours (blue / red, as on the BeachRef scoreboard) on colour screens
 - Tracks points, sets, the serving team and the serving player
 - Alerts (vibration and tone) for set point, match point, side switches, sets won and the match end
@@ -34,7 +34,7 @@ CONTROLS
 - BACK: undo the last point (asks first; START confirms)
 - START: new match once the match is over
 - Hold UP: menu (timeouts, break timer, new match, match settings, setup, save or discard and exit)
-- Venu 4 / X1: tap your team's half of the screen (long-press it for the menu), or switch to Buttons (Setup > Controls): START +1 your team, BACK +1 opponent, hold BACK for the menu, hold START to undo
+- Venu, vívoactive: tap your team's half of the screen (long-press it for the menu), or switch to Buttons (Setup > Controls): START +1 your team, BACK +1 opponent, hold BACK for the menu, hold START to undo
 
 PERMISSIONS
 - Fit / FitContributor: records the match as an activity with the score
@@ -42,7 +42,7 @@ PERMISSIONS
 - Communications: optional connection to a scoreboard through the phone (HTTPS)
 - Positioning: GPS track in the activity, only when the GPS setting is on
 
-**What's new (1.7.0):** more watches (Forerunner 165 / 255 / 265 / 745 / 945 / 955 / 965, fēnix 8, fēnix E, epix Gen 2 / Pro, Instinct 2X); scores in the scoreboard's team colours on colour screens; a fresh install starts in watch only mode (a scoreboard is optional: Setup > Mode); Venu 4 / X1 can score with the buttons instead of taps (Setup > Controls > Buttons): START for your team, BACK for the opponent, hold BACK for the menu, hold START to undo; the touchscreen is then only for menus. Also: a steadier Bluetooth link (no lost connection when points come fast in a tournament), Bluetooth searches in bursts to save battery, the serve chosen for a new match no longer delays match settings changed at 0-0, the phone's GPS setting applies at once, question screens centred on round watches. **1.6.2:** safer "Discard & exit" (if the watch refuses the discard, the activity is saved instead of being left recording in the background) and a clean app exit. **1.6.1:** BACK in a submenu goes back to the menu, not to the score. **1.6.0:** START starts a new match after the match ends; BACK then START undoes; a shorter menu that shows only what applies now, with a Setup submenu (mode, board, my team, tournament player #, GPS, log); switch sides once when a team reaches 6, 8 or 11.
+**What's new (1.7.1):** Venu 3 / 3S and vívoactive 5 / 6 support; Bluetooth mode keeps the score when a phone setting changes and recovers by itself from a failed connection; "Next set: serve" no longer opens on top of a menu; Setup shows "Find board" as soon as Bluetooth is chosen; holding BACK always opens the menu in Buttons mode; 25 points in the phone settings. **1.7.0:** more watches (Forerunner 165 / 255 / 265 / 745 / 945 / 955 / 965, fēnix 8, fēnix E, epix Gen 2 / Pro, Instinct 2X); scores in the scoreboard's team colours on colour screens; a fresh install starts in watch only mode (a scoreboard is optional: Setup > Mode); Venu 4 / X1 can score with the buttons instead of taps (Setup > Controls > Buttons): START for your team, BACK for the opponent, hold BACK for the menu, hold START to undo; the touchscreen is then only for menus. Also: a steadier Bluetooth link (no lost connection when points come fast in a tournament), Bluetooth searches in bursts to save battery, the serve chosen for a new match no longer delays match settings changed at 0-0, the phone's GPS setting applies at once, question screens centred on round watches. **1.6.2:** safer "Discard & exit" (if the watch refuses the discard, the activity is saved instead of being left recording in the background) and a clean app exit. **1.6.1:** BACK in a submenu goes back to the menu, not to the score. **1.6.0:** START starts a new match after the match ends; BACK then START undoes; a shorter menu that shows only what applies now, with a Setup submenu (mode, board, my team, tournament player #, GPS, log); switch sides once when a team reaches 6, 8 or 11.
 
 **What's new (1.4.0):** Enduro 3 support.
 

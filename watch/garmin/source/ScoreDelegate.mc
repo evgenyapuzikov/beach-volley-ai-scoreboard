@@ -182,10 +182,12 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         WatchUi.pushView(new UndoView(), new UndoDelegate(_client), WatchUi.SLIDE_IMMEDIATE);
     }
 
-    function onMenu() as Boolean {  // hold UP (touch watches: the system's menu hold)
-        if (buttons() && _pressKey != null) {
-            return true;  // Buttons mode: a held key opens it on release
-        }
+    //! Hold UP (touch watches: the system's menu hold, e.g. holding BACK). In
+    //! Buttons mode the hold may never send a release (the system took the
+    //! key), so the press is forgotten here and the menu opens now; a later
+    //! release then goes to the menu, not to the score.
+    function onMenu() as Boolean {
+        _pressKey = null;
         showMenu();
         return true;
     }
@@ -521,11 +523,21 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
         if (id == :mode) {
             // Bluetooth -> web -> watch only -> Bluetooth (web needs a URL,
             // Bluetooth a watch that can use it).
-            var next = (_client.mode() + 1) % 3;
+            var was = _client.mode();
+            var next = (was + 1) % 3;
             if (next == BoardClient.MODE_BLE && !BleLink.supported()) {
                 next = BoardClient.MODE_WEB;
             }
             _client.setMode(next);
+            if ((was == BoardClient.MODE_BLE) != (next == BoardClient.MODE_BLE)) {
+                // "Find board" comes or goes with Bluetooth: rebuild Setup now.
+                if (_where != null) {
+                    (_where as WatchUi.MenuItem).setSubLabel(settingsWhere(_client));
+                }
+                WatchUi.switchToView(setupMenu(_client), new SetupDelegate(_client, _recorder, _where),
+                                     WatchUi.SLIDE_IMMEDIATE);
+                return;
+            }
             item.setSubLabel(modeText(_client, next));
             if (_where != null) {
                 (_where as WatchUi.MenuItem).setSubLabel(settingsWhere(_client));
