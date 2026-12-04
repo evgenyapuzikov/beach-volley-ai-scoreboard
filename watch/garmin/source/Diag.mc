@@ -20,7 +20,7 @@ import Toybox.Time.Gregorian;
 import Toybox.WatchUi;
 
 module Diag {
-    const VERSION = "1.7.2";
+    const VERSION = "1.7.3";
 
     var peakBytes as Number = 0;
     var lastError as String = "";

@@ -87,7 +87,7 @@ Errors that mean "fix the request" are `4xx` with `{"ok": false, "error"}`:
 `{"v": 1, "seq": 9, "do": "settings", "win_points": 15, "side_switch_interval": 5}`
 changes the board's match like the voice "play to fifteen" (the
 `change_settings` tool and its rules): any of `win_points`, `best_of_sets`,
-`side_switch_interval` (`0` = never), `side_switch_at` (`N`: one switch per
+`side_switch_interval` (`-1` = standard 7/5, `0` = never, `N` = every N), `side_switch_at` (`N`: one switch per
 set, when a team first reaches N; `0` = off; an interval alone turns it off),
 `players_per_team`, and `team` for the
 first serving team. Points and side switches apply mid-match; players only

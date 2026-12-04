@@ -65,10 +65,11 @@ bool decode_intent(const uint8_t* data, std::size_t len, Intent* out) {
   switch (in.op) {
     case kHello:
     case kPair:
+      if (in.op == kHello && in.team != kProtocolVersion) return false;
       if (len < 4 + kWatchIdSize) return false;
       for (std::size_t i = 0; i < kWatchIdSize; ++i) in.watch_id[i] = data[4 + i];
       *out = in;
-      return true;  // seq 0; byte 3 = protocol version (HELLO)
+      return true;  // seq 0 or 0xFFFF handshake tag; byte 3 = protocol version (HELLO)
     case kSync:
       break;
     case kPoint:
@@ -111,7 +112,7 @@ std::string watch_id_hex(const std::array<uint8_t, kWatchIdSize>& id) {
   return s;
 }
 
-std::string watch_request(const Intent& in, const std::string& protocol_id, uint32_t seq, int standard_switch) {
+std::string watch_request(const Intent& in, const std::string& protocol_id, uint32_t seq) {
   const char* action = nullptr;
   switch (in.op) {
     case kSync: action = "sync"; break;
@@ -135,7 +136,7 @@ std::string watch_request(const Intent& in, const std::string& protocol_id, uint
   if (in.op == kSettings) {
     if (in.win_points != kKeep) w.kv("win_points", static_cast<int>(in.win_points));
     if (in.best_of != kKeep) w.kv("best_of_sets", static_cast<int>(in.best_of));
-    if (in.side_switch == kSwitchStandard) w.kv("side_switch_interval", standard_switch);
+    if (in.side_switch == kSwitchStandard) w.kv("side_switch_interval", -1);
     else if (in.side_switch >= kSwitchAtFlag && in.side_switch != kSwitchKeep)
       w.kv("side_switch_at", static_cast<int>(in.side_switch & 0x7F));  // once, at a team score
     else if (in.side_switch != kSwitchKeep) w.kv("side_switch_interval", static_cast<int>(in.side_switch));

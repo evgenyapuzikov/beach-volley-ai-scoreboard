@@ -206,7 +206,9 @@ class BoardClient {
         publish(s);
         status = ONLINE;
         _nextSyncS = nowS() + _syncEveryS;
-        pump();
+        if (status == ONLINE) {
+            pump();
+        }
         WatchUi.requestUpdate();
     }
 
@@ -229,7 +231,12 @@ class BoardClient {
         WatchUi.requestUpdate();
     }
 
+    function onBleCancelled() as Void {
+        _inFlight = null;
+    }
+
     function onBleProblem(text as String) as Void {
+        _inFlight = null;
         status = NOT_PAIRED;
         showError(text.toUpper());
         errorTone();
@@ -287,6 +294,7 @@ class BoardClient {
         if (_url.length() == 0 || !useBoard || needBoard) {
             // No board, or "Watch only" mode: standalone scoring with the
             // "Without board" settings; the board is never contacted.
+            _inFlight = null;
             _queue = [] as Array<Dictionary>;  // nothing waits to be sent to the board later
             var pts = intSetting("LocalPoints", 21);
             var bestOf = intSetting("LocalBestOf", 1);
@@ -473,12 +481,11 @@ class BoardClient {
         } else if (key == :sets) {
             extra["best_of_sets"] = value;
         } else if (key == :switch) {
-            var to = state != null ? (state as Dictionary)["to"] : null;
             if (value >= 100) {
                 extra["side_switch_at"] = value - 100;  // "At 6": once per set, at that team score
             } else {
-                // "Standard" is 7 in sets to 21 or more, else 5 (the board's own rule).
-                extra["side_switch_interval"] = value >= 0 ? value : ((to instanceof Number && to < 21) ? 5 : 7);
+                // -1 = standard (7 in sets to 21+, else 5), 0 = never, N = every N.
+                extra["side_switch_interval"] = value;
             }
         } else if (key == :players) {
             extra["players_per_team"] = value <= 1 ? 0 : value;
@@ -503,8 +510,12 @@ class BoardClient {
             WatchUi.requestUpdate();
             return;
         }
-        if (_inFlight == null && _queue.size() == 0) {
-            send({"v" => PROTOCOL, "id" => _id, "do" => "sync"});
+        if (_inFlight == null) {
+            if (_queue.size() > 0) {
+                send(_queue[0]);
+            } else {
+                send({"v" => PROTOCOL, "id" => _id, "do" => "sync"});
+            }
         }
     }
 
@@ -547,12 +558,14 @@ class BoardClient {
             }
         }
         _queue.add(msg);
-        pump();
+        if (status == ONLINE) {
+            pump();
+        }
         WatchUi.requestUpdate();
     }
 
     private function pump() as Void {
-        if (_inFlight == null && _queue.size() > 0) {
+        if (_inFlight == null && _queue.size() > 0 && status != TOKEN && status != NOT_PAIRED) {
             send(_queue[0]);
         }
     }
@@ -628,7 +641,9 @@ class BoardClient {
             status = OFFLINE;        // network error or 5xx: retry the same seq
             _nextRetryS = now + RETRY_EVERY_S;
         }
-        pump();
+        if (status == ONLINE) {
+            pump();
+        }
         WatchUi.requestUpdate();
     }
 

@@ -18,6 +18,7 @@ module BleFrames {
     const OP_HELLO = 0x01;
     const OP_PAIR = 0x02;
     const OP_SYNC = 0x10;
+    const HELLO_ACK = 0xFFFF;  // echoed once in HELLO/PAIR reply ack so broadcast State is not mistaken for it
 
     const RESULT_OK = 0;
     const RESULT_DUP = 1;
@@ -59,19 +60,22 @@ module BleFrames {
             var best = msg["best_of_sets"];
             var sw = msg["side_switch_interval"];
             var at = msg["side_switch_at"];
+            var swByte = 0xFE;
             if (at instanceof Number) {
-                sw = 0x80 | (at as Number);  // once per set, at this team score
+                swByte = 0x80 | (at as Number);  // once per set, at this team score
+            } else if (sw instanceof Number) {
+                swByte = (sw as Number) < 0 ? 0xFF : (sw as Number);  // -1 = standard (7/5)
             }
             var players = msg["players_per_team"];
             out.addAll([win instanceof Number ? win : 0, best instanceof Number ? best : 0,
-                        sw instanceof Number ? sw : 0xFE, players instanceof Number ? players : 0xFF]b);
+                        swByte, players instanceof Number ? players : 0xFF]b);
         }
         return out;
     }
 
     //! HELLO (pair false) or PAIR with this watch's 8-byte id.
     function encodeHello(pair as Boolean, id as ByteArray) as ByteArray {
-        var out = [pair ? OP_PAIR : OP_HELLO, 0, 0, 1]b;
+        var out = [pair ? OP_PAIR : OP_HELLO, HELLO_ACK & 0xFF, (HELLO_ACK >> 8) & 0xFF, 1]b;
         out.addAll(id);
         return out;
     }

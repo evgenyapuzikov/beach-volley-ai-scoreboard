@@ -416,7 +416,10 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(r["s"]["sat"], 11)
         _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 22, "do": "settings", "side_switch_interval": 5})
         self.assertEqual((r["s"]["si"], r["s"]["sat"]), (5, 0))
-        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 23, "do": "settings", "players_per_team": 3})
+        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 23, "do": "settings", "side_switch_interval": -1})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["s"]["si"], r["s"]["sat"]), (-1, 0))
+        _, r = self.c.post("/watch", {"v": 1, "id": "t", "seq": 24, "do": "settings", "players_per_team": 3})
         self.assertFalse(r["ok"])  # only before the first point
         _, r = self.c.post("/watch", {"v": 1, "do": "sync"})
         self.assertEqual(r["s"]["b"], 7)
@@ -433,6 +436,9 @@ class AdminApiTest(unittest.TestCase):
         self.assertEqual(self.c.post("/watch", {"v": 1, "do": "sync"})[0], 401)
         self.assertEqual(self.c.post("/watch?token=env-token", {"v": 1, "do": "sync"})[0], 200)
         self.assertTrue(self.c.get("/api/v1/watch")[1]["token_set"])
+        joined = "\n".join(self.logs)
+        self.assertNotIn("env-token", joined)
+        self.assertIn("/watch?token=***", joined)
 
     # ---- live events --------------------------------------------------------------------------------------
 

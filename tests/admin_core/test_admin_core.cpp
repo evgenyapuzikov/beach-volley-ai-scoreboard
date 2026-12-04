@@ -488,8 +488,11 @@ TEST_F(AdminCoreTest, WatchPointsAreAppliedOncePerSeq) {
   EXPECT_EQ(match.calls.back(), R"(change_settings {"win_points":15,"side_switch_interval":5,"first_server_team":"B"})");
   watch(R"({"v":1,"id":"w1","seq":8,"do":"settings","side_switch_at":6})");
   EXPECT_EQ(match.calls.back(), R"(change_settings {"side_switch_at":6})");
+  watch(R"({"v":1,"id":"w1","seq":9,"do":"settings","side_switch_interval":-1})");
+  EXPECT_EQ(match.calls.back(), R"(change_settings {"side_switch_interval":-1})");
   EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":8,"do":"settings"})").status, 400);  // nothing to change
   EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":8,"do":"settings","win_points":-1})").status, 400);
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"seq":8,"do":"settings","side_switch_interval":-2})").status, 400);
   const std::size_t calls = match.calls.size();
   r = watch(R"({"v":1,"do":"sync"})");  // no seq, nothing applied
   EXPECT_TRUE(r.get("ok")->boolean);
@@ -648,6 +651,31 @@ TEST_F(AdminCoreTest, BleSeqWrapsAround) {
   EXPECT_EQ(match.a, 1);
   const auto f = write(core, 1, {0x11, 1, 0, 1});  // wrapped to 1: newer, applied
   EXPECT_EQ(f[16], 0);
+  EXPECT_EQ(match.a, 2);
+}
+
+TEST_F(AdminCoreTest, BleAndHttpWatchSeqsAreIsolated) {
+  core.open_pairing();
+  core.ble_connected(1);
+  const std::vector<uint8_t> tagged_pair = {0x02, 0xFF, 0xFF, 1, 1, 2, 3, 4, 5, 6, 7, 8};
+  auto f = write(core, 1, tagged_pair);
+  EXPECT_EQ(f[16], 0);
+  EXPECT_EQ(f[14] | (f[15] << 8), 0xFFFF);        // handshake tag echoed once
+  const auto bcast = core.ble_state(1);
+  EXPECT_EQ(bcast[14] | (bcast[15] << 8), 0);     // subsequent broadcasts clear ack
+
+  // HTTP watch using the same id + huge seq must not block or evict the BLE watch.
+  EXPECT_EQ(req("POST", "/watch", R"({"v":1,"id":"ble-0102030405060708","seq":99999,"do":"point","team":"A"})").status, 200);
+  EXPECT_EQ(match.a, 1);
+  f = write(core, 1, {0x11, 1, 0, 1});            // BLE seq 1 still applies
+  EXPECT_EQ(f[16], 0);
+  EXPECT_EQ(match.a, 2);
+
+  for (int i = 0; i < 10; ++i) {
+    EXPECT_EQ(req("POST", "/watch", R"({"v":1,"id":"http-)" + std::to_string(i) + R"(","seq":1,"do":"sync"})").status, 200);
+  }
+  f = write(core, 1, {0x11, 1, 0, 1});            // retry of BLE seq 1 is still deduped as dup
+  EXPECT_EQ(f[16], 1);
   EXPECT_EQ(match.a, 2);
 }
 

@@ -28,6 +28,8 @@ TEST(WatchBle, DecodesIntents) {
   EXPECT_EQ(in.side_switch, 5);
   ASSERT_TRUE(decode({kHello, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 8}, &in));
   EXPECT_EQ(watch_id_hex(in.watch_id), "0102030405060708");
+  ASSERT_TRUE(decode({kHello, 0xFF, 0xFF, 1, 1, 2, 3, 4, 5, 6, 7, 8}, &in));
+  EXPECT_EQ(in.seq, 0xFFFF);
   ASSERT_TRUE(decode({kSync, 0, 0, 0}, &in));  // sync needs no seq
 }
 
@@ -40,6 +42,8 @@ TEST(WatchBle, RejectsBadFrames) {
   EXPECT_FALSE(decode({kTimeout, 1, 0, 3}, &in));            // team 3
   EXPECT_FALSE(decode({kTimer, 1, 0, 0}, &in));              // no seconds
   EXPECT_FALSE(decode({kHello, 0, 0, 1, 1, 2, 3}, &in));     // short watch id
+  EXPECT_FALSE(decode({kHello, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}, &in));  // bad protocol version
+  EXPECT_FALSE(decode({kHello, 0, 0, 2, 1, 2, 3, 4, 5, 6, 7, 8}, &in));  // future protocol version
   EXPECT_FALSE(decode(std::vector<uint8_t>(21, kSync), &in));  // longer than 20
   EXPECT_FALSE(decode_intent(nullptr, 4, &in));
 }
@@ -47,18 +51,18 @@ TEST(WatchBle, RejectsBadFrames) {
 TEST(WatchBle, MapsIntentsToWatchRequests) {
   Intent in;
   ASSERT_TRUE(decode({kPoint, 7, 0, 1}, &in));
-  EXPECT_EQ(watch_request(in, "ble-ab", 70007, 7), R"({"v":1,"id":"ble-ab","seq":70007,"do":"point","team":"A"})");
+  EXPECT_EQ(watch_request(in, "ble-ab", 70007), R"({"v":1,"id":"ble-ab","seq":70007,"do":"point","team":"A"})");
   ASSERT_TRUE(decode({kTimer, 8, 0, 0, 60, 0}, &in));
-  EXPECT_EQ(watch_request(in, "w", 8, 7), R"({"v":1,"id":"w","seq":8,"do":"timer","seconds":60})");
+  EXPECT_EQ(watch_request(in, "w", 8), R"({"v":1,"id":"w","seq":8,"do":"timer","seconds":60})");
   ASSERT_TRUE(decode({kSettings, 9, 0, 2, kKeep, 3, kSwitchStandard, 0}, &in));
-  EXPECT_EQ(watch_request(in, "w", 9, 5),
-            R"({"v":1,"id":"w","seq":9,"do":"settings","team":"B","best_of_sets":3,"side_switch_interval":5,"players_per_team":0})");
+  EXPECT_EQ(watch_request(in, "w", 9),
+            R"({"v":1,"id":"w","seq":9,"do":"settings","team":"B","best_of_sets":3,"side_switch_interval":-1,"players_per_team":0})");
   ASSERT_TRUE(decode({kSettings, 10, 0, 0, kKeep, kKeep, kSwitchAtFlag | 6, kPlayersKeep}, &in));
-  EXPECT_EQ(watch_request(in, "w", 10, 7), R"({"v":1,"id":"w","seq":10,"do":"settings","side_switch_at":6})");
+  EXPECT_EQ(watch_request(in, "w", 10), R"({"v":1,"id":"w","seq":10,"do":"settings","side_switch_at":6})");
   ASSERT_TRUE(decode({kSync, 0, 0, 0}, &in));
-  EXPECT_EQ(watch_request(in, "w", 0, 7), R"({"v":1,"id":"w","do":"sync"})");
+  EXPECT_EQ(watch_request(in, "w", 0), R"({"v":1,"id":"w","do":"sync"})");
   ASSERT_TRUE(decode({kPair, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}, &in));
-  EXPECT_EQ(watch_request(in, "w", 0, 7), "");
+  EXPECT_EQ(watch_request(in, "w", 0), "");
 }
 
 TEST(WatchBle, EncodesTheStateFrame) {
@@ -137,5 +141,5 @@ TEST(WatchBle, TournamentInfoAndNextGame) {
 
   Intent in;
   ASSERT_TRUE(decode({kNextGame, 9, 0, 0}, &in));
-  EXPECT_EQ(watch_request(in, "ble-1", 9, 7), R"({"v":1,"id":"ble-1","seq":9,"do":"next_game"})");
+  EXPECT_EQ(watch_request(in, "ble-1", 9), R"({"v":1,"id":"ble-1","seq":9,"do":"next_game"})");
 }

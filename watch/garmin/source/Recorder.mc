@@ -29,6 +29,7 @@ class Recorder {
     private var _setsUs as FitContributor.Field? = null;
     private var _setsThem as FitContributor.Field? = null;
     private var _laps as Number = -1;  // sets already written as laps; -1 = not yet known
+    private var _set as Number = 0;    // set number of the last update
     private var _over as Boolean = false;  // the match was over at the last update
     private var _autoPaused as Boolean = false;
     private var _gps as Boolean = false;  // location events on
@@ -78,6 +79,7 @@ class Recorder {
         session.start();
         _session = session;
         _laps = -1;  // the first state sets the baseline (sets won before the app started)
+        _set = 0;
     }
 
     //! The "Gps" setting (kept between app starts; off after installation).
@@ -143,33 +145,52 @@ class Recorder {
         var b = num(s, them.toLower());
         set(_us, a);
         set(_them, b);
-        set(_setUs, a);    // the lap fields follow the current set, so each lap
-        set(_setThem, b);  // (and the closing one at save) has its set's score
         var setsUs = num(s, "s" + us.toLower());
         var setsThem = num(s, "s" + them.toLower());
         set(_setsUs, setsUs);
         set(_setsThem, setsThem);
         // The reply after a set-winning point still shows that set's final score.
         var finished = setsUs + setsThem;
+        var curSet = num(s, "set");
         var over = false;
         if (s["win"] != null) {
             over = true;
         }
         if (_laps < 0) {
-            _laps = finished;   // baseline: sets won before the app started
+            set(_setUs, a);    // the lap fields follow the current set, so each lap
+            set(_setThem, b);  // (and the closing one at save) has its set's score
+            _laps = finished;  // baseline: sets won before the app started
+            _set = curSet;
             _over = over;
             return;
         }
         if (finished > _laps) {
             // A won set closes its lap; the match's last set is closed by the
             // lap Garmin writes at save instead (no empty lap after the match).
-            if (!over) {
-                (_session as ActivityRecording.Session).addLap();
+            // If 20 s polling skipped past the set-ending state into the next set
+            // (curSet != _set), close the lap before overwriting _setUs/_setThem.
+            if (curSet == _set) {
+                set(_setUs, a);
+                set(_setThem, b);
+                if (!over) {
+                    (_session as ActivityRecording.Session).addLap();
+                }
+            } else {
+                if (!over) {
+                    (_session as ActivityRecording.Session).addLap();
+                }
+                set(_setUs, a);
+                set(_setThem, b);
             }
             _laps = finished;
-        } else if (finished < _laps) {
-            _laps = finished;  // undo or a new match
+        } else {
+            set(_setUs, a);
+            set(_setThem, b);
+            if (finished < _laps) {
+                _laps = finished;  // undo or a new match
+            }
         }
+        _set = curSet;
         // Match over: pause, so the time after the final point is not counted.
         // A new match (or undoing the final point) resumes. Transitions only,
         // so a manual resume after the match is not undone by the next sync.

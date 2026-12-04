@@ -288,9 +288,14 @@ class AdminCore {
 
   HttpResponse route(const HttpRequest& req, const std::string& path, const std::string& query);
   HttpResponse watch(const HttpRequest& req);
+  struct WatchSeq {
+    std::string id;
+    uint64_t seq = 0;
+    uint64_t used_ms = 0;
+  };
   /// The watch protocol request body (after the token check), shared by
-  /// POST /watch and the BLE link.
-  HttpResponse watch_body(const std::string& body);
+  /// POST /watch and the BLE link (each with its own dedup list).
+  HttpResponse watch_body(const std::string& body, std::vector<WatchSeq>* seqs);
   HttpResponse tournament_api(const HttpRequest& req, const std::vector<std::string>& parts,
                               const json::JsonValue& data);
   void sync_tournament(const json::JsonValue& result);
@@ -337,12 +342,8 @@ class AdminCore {
   // memory only
   std::map<std::string, uint64_t> sessions_;  // token -> expiry (monotonic ms)
   std::string watch_token_;                   // secret "watch_token" ("" = open)
-  struct WatchSeq {
-    std::string id;
-    uint64_t seq = 0;
-    uint64_t used_ms = 0;
-  };
-  std::vector<WatchSeq> watch_seqs_;  // last applied seq per watch
+  std::vector<WatchSeq> watch_seqs_;      // last applied seq per HTTP watch
+  std::vector<WatchSeq> ble_watch_seqs_;  // last applied seq per BLE watch
 
   // Bluetooth watch link
   struct PairedWatch {

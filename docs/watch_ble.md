@@ -1,4 +1,4 @@
-# Watch over Bluetooth LE (design, not built yet)
+# Watch over Bluetooth LE
 
 Status: **in progress.** Done (host-tested, simulator): the frame codec and
 the link logic (pairing, seq, REST) in `admin_core`; the panel's pairing
@@ -92,8 +92,11 @@ intents needs a paired watch.
 | `0x18` | settings | 4 win points (`0` keep), 5 best of (`0` keep), 6 side switch (`0xFE` keep, `0xFF` standard, `0` never, `1`..`127` every N, `0x80` + N once at team score N), 7 players (`0xFF` keep, `0` no numbers, N); team = first server (`0` keep) | `settings` |
 | `0x19` | next game | — (tournament) | `next_game` |
 
-HELLO and PAIR carry `seq` 0. Every connection starts with HELLO (or PAIR);
-until then, and for an unknown watch id, other ops get `not_paired`.
+HELLO and PAIR carry `seq` `0` or a handshake tag (e.g. `0xFFFF`), which the board
+echoes once in the reply's `ack` so broadcast State frames cannot be mistaken
+for a handshake reply. Every connection starts with HELLO (or PAIR); `HELLO`
+rejects unsupported protocol versions (`byte 3 != 1`), and until a valid
+handshake completes—or for an unknown watch id—other ops get `not_paired`.
 
 ### State frame (board → watch: notification, and read)
 
@@ -159,8 +162,8 @@ neighbouring courts) and a stranger's watch cannot:
 1. **Board:** open pairing for 2 minutes: voice "pair watch", a button on
    the admin page, or a long press of the board's button. The panel shows
    `PAIR BR-4821` with a countdown.
-2. **Watch:** menu → Mode → **Scoreboard (Bluetooth)** → **Find board**: a
-   10 s scan lists the boards found (`BR-4821`, signal strength; "pairing" on
+2. **Watch:** menu → Mode → **Scoreboard (Bluetooth)** → **Find board**: an
+   8 s scan lists the boards found (`BR-4821`; "pairing open" on
    the one that is open). Pick it: the watch connects and sends PAIR with its
    **watch id** (8 random bytes made once and kept on the watch).
 3. **Board:** remembers the id (up to **8 watches**, kept in NVS), shows

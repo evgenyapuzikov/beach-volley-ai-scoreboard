@@ -181,7 +181,7 @@ uses these (provider, model, key) when a key is set
 ## Watch
 
 `POST /watch` (top level, outside `/api/v1`) is the watch protocol: intents
-in (`point`, `undo`, `timeout`, `end_timeout`, `timer`, `stop_timer`, `new_match`, `settings`, `sync`, with a per-watch
+in (`point`, `undo`, `timeout`, `end_timeout`, `timer`, `stop_timer`, `new_match`, `settings`, `next_game`, `sync`, with a per-watch
 `seq` so retries are not applied twice), compact board state out. See
 [watch_protocol.md](watch_protocol.md).
 

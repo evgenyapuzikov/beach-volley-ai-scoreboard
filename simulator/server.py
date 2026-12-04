@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -216,6 +217,10 @@ WATCH_LOG_BODY = 1000  # characters of the request body kept in the log
 WATCH_PATHS = ("/watch",)  # open watch endpoint, logged one line per request
 
 
+def _redact_watch_path(path: str) -> str:
+    return re.sub(r'([?&]token=)[^&]*', r'\1***', path, flags=re.IGNORECASE)
+
+
 def watch_log_line(client: str, method: str, path: str, headers, body: bytes,
                    status: int, reply: bytes) -> str:
     """One log line per /watch request (what the watch sent and what it got).
@@ -226,7 +231,7 @@ def watch_log_line(client: str, method: str, path: str, headers, body: bytes,
         "from": headers.get("X-Forwarded-For") or client,
         "agent": headers.get("User-Agent", ""),
         "method": method,
-        "path": path,
+        "path": _redact_watch_path(path),
         "type": headers.get("Content-Type", ""),
         "body": text[:WATCH_LOG_BODY] + ("..." if len(text) > WATCH_LOG_BODY else ""),
         "status": status,

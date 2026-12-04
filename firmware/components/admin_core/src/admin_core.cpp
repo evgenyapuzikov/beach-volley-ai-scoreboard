@@ -1192,9 +1192,9 @@ void AdminCore::save_paired() {
 }
 
 void AdminCore::forget_watch_seq(const std::string& id) {
-  watch_seqs_.erase(std::remove_if(watch_seqs_.begin(), watch_seqs_.end(),
-                                   [&id](const WatchSeq& s) { return s.id == id; }),
-                    watch_seqs_.end());
+  ble_watch_seqs_.erase(std::remove_if(ble_watch_seqs_.begin(), ble_watch_seqs_.end(),
+                                       [&id](const WatchSeq& s) { return s.id == id; }),
+                        ble_watch_seqs_.end());
   ble_seqs_.erase(id);
 }
 
@@ -1210,20 +1210,25 @@ AdminCore::BleFrame AdminCore::ble_write(int conn, const uint8_t* data, std::siz
   if (in.op == ble::kHello || in.op == ble::kPair) {
     const std::string id = "ble-" + ble::watch_id_hex(in.watch_id);
     c.id = id;
-    c.ack = 0;
+    auto hello_reply = [this, conn, &c, &in]() {
+      c.ack = in.seq;
+      const BleFrame reply = ble_state(conn);
+      c.ack = 0;  // broadcast State frames must not re-echo the handshake tag
+      return reply;
+    };
     auto it = std::find_if(paired_.begin(), paired_.end(), [&id](const PairedWatch& w) { return w.id == id; });
     if (in.op == ble::kPair && it == paired_.end()) {
       if (pairing_seconds_left() == 0) {
         c.paired = false;
         c.result = ble::kError;
         c.error = ble::kPairingClosed;
-        return ble_state(conn);
+        return hello_reply();
       }
       if (paired_.size() >= kMaxPairedWatches) {
         c.paired = false;
         c.result = ble::kError;
         c.error = ble::kTooManyWatches;
-        return ble_state(conn);
+        return hello_reply();
       }
       paired_.push_back({id, now_s});
       forget_watch_seq(id);  // a fresh pairing starts its seq again
@@ -1237,7 +1242,7 @@ AdminCore::BleFrame AdminCore::ble_write(int conn, const uint8_t* data, std::siz
     }
     c.result = c.paired ? ble::kOk : ble::kError;
     c.error = c.paired ? ble::kNoError : ble::kNotPaired;
-    return ble_state(conn);
+    return hello_reply();
   }
   if (!c.paired) {
     c.ack = in.seq;
@@ -1260,17 +1265,9 @@ AdminCore::BleFrame AdminCore::ble_write(int conn, const uint8_t* data, std::siz
       wide = s->second.wide;  // a retry gets the last applied value: answered as dup
     }
   }
-  // "Standard" side switches follow the set's target, as on the board (7 / 5).
-  int standard = 7;
-  JsonValue st;
-  std::string why;
-  if (json::parse_json(watch_state(), &st, &why)) {
-    long to = 21;
-    if (const JsonValue* t = st.get("to")) json_int(*t, &to);
-    standard = to >= 21 ? 7 : 5;
-  }
-  const HttpResponse r = watch_body(ble::watch_request(in, c.id, wide, standard));
+  const HttpResponse r = watch_body(ble::watch_request(in, c.id, wide), &ble_watch_seqs_);
   JsonValue reply;
+  std::string why;
   const bool parsed = json::parse_json(r.body, &reply, &why);
   if (in.op != ble::kSync) c.ack = in.seq;
   if (r.status != 200 || !parsed) {
@@ -1462,10 +1459,10 @@ HttpResponse AdminCore::watch(const HttpRequest& req) {
   const std::size_t q = req.target.find('?');
   if (!token_ok(req, q == std::string::npos ? "" : req.target.substr(q + 1))) return error(401, "token required");
   if (req.method != "POST") return error(405, "use POST with a JSON body (docs/watch_protocol.md)");
-  return watch_body(req.body);
+  return watch_body(req.body, &watch_seqs_);
 }
 
-HttpResponse AdminCore::watch_body(const std::string& body) {
+HttpResponse AdminCore::watch_body(const std::string& body, std::vector<WatchSeq>* seqs) {
   JsonValue data;
   HttpResponse err;
   if (!body_object(body, &data, &err)) return err;
@@ -1523,7 +1520,9 @@ HttpResponse AdminCore::watch_body(const std::string& body) {
     for (const char* k : {"win_points", "best_of_sets", "side_switch_interval", "side_switch_at", "players_per_team"}) {
       if (const JsonValue* v = data.get(k)) {
         long n = 0;
-        if (!json_int(*v, &n) || n < 0 || n > 255) return error(400, std::string("\"") + k + "\" must be 0..255");
+        const long lo = std::string(k) == "side_switch_interval" ? -1 : 0;
+        if (!json_int(*v, &n) || n < lo || n > 255)
+          return error(400, std::string("\"") + k + "\" must be " + std::to_string(lo) + "..255");
         a.kv(k, static_cast<int>(n));
       }
     }
@@ -1542,8 +1541,8 @@ HttpResponse AdminCore::watch_body(const std::string& body) {
   std::string why;
   if (needs_seq) {
     const uint64_t now = p_.clock->monotonic_ms();
-    auto it = std::find_if(watch_seqs_.begin(), watch_seqs_.end(), [&id](const WatchSeq& s) { return s.id == id; });
-    dup = it != watch_seqs_.end() && static_cast<uint64_t>(seq) <= it->seq;
+    auto it = std::find_if(seqs->begin(), seqs->end(), [&id](const WatchSeq& s) { return s.id == id; });
+    dup = it != seqs->end() && static_cast<uint64_t>(seq) <= it->seq;
     if (!dup) {
       const std::string result = is_tournament_tool(tool) ? tournament_tool(tool) : p_.match->tool(tool, args);
       JsonValue r;
@@ -1559,12 +1558,12 @@ HttpResponse AdminCore::watch_body(const std::string& body) {
         ok = false;
         why = "failed";
       }
-      if (it == watch_seqs_.end()) {
-        if (watch_seqs_.size() >= kMaxWatches)
-          watch_seqs_.erase(std::min_element(watch_seqs_.begin(), watch_seqs_.end(),
-                                             [](const WatchSeq& a, const WatchSeq& b) { return a.used_ms < b.used_ms; }));
-        watch_seqs_.push_back({id, 0, 0});
-        it = watch_seqs_.end() - 1;
+      if (it == seqs->end()) {
+        if (seqs->size() >= kMaxWatches)
+          seqs->erase(std::min_element(seqs->begin(), seqs->end(),
+                                       [](const WatchSeq& a, const WatchSeq& b) { return a.used_ms < b.used_ms; }));
+        seqs->push_back({id, 0, 0});
+        it = seqs->end() - 1;
       }
       it->seq = static_cast<uint64_t>(seq);
     }

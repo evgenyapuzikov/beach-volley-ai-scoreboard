@@ -370,8 +370,9 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
                     opt_int(args, "players_per_team", &cfg.players_per_team) &&
                     opt_string(args, "first_server_team", &first);
     if (!ok) return failure(name, "change_settings: a parameter has the wrong type");
-    if (args.get("side_switch_interval") && (cfg.side_switch_interval < 0 || cfg.side_switch_interval > 255))
-      return failure(name, "\"side_switch_interval\" must be 0 (no side switches) or 1..255");
+    if (args.get("side_switch_interval") &&
+        (cfg.side_switch_interval < MatchConfig::kSideSwitchAuto || cfg.side_switch_interval > 255))
+      return failure(name, "\"side_switch_interval\" must be -1 (standard 7/5), 0 (no side switches) or 1..255");
     if (args.get("side_switch_at") && (cfg.side_switch_at < 0 || cfg.side_switch_at > 255))
       return failure(name, "\"side_switch_at\" must be 0 (off) or 1..255");
     // An interval replaces a one-time switch ("switch every five" after "at six").
