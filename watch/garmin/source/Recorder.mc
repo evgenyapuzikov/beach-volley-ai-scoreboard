@@ -17,9 +17,14 @@ import Toybox.Application;
 import Toybox.FitContributor;
 import Toybox.Lang;
 import Toybox.Position;
+import Toybox.Timer;
 
 class Recorder {
     const SPORT_VOLLEYBALL = 75;
+    const CLOSE_TICK_MS = 250;
+    const STOP_WAIT_TICKS = 4;   // up to 1.0 s for stop() to settle
+    const OFF_MIN_TICKS = 2;     // at least 0.5 s before exiting
+    const OFF_WAIT_TICKS = 8;    // up to 2.0 s for TIMER_STATE_OFF
 
     private var _session as ActivityRecording.Session? = null;
     private var _us as FitContributor.Field? = null;
@@ -33,12 +38,18 @@ class Recorder {
     private var _over as Boolean = false;  // the match was over at the last update
     private var _autoPaused as Boolean = false;
     private var _gps as Boolean = false;  // location events on
+    private var _closeTimer as Timer.Timer? = null;
+    private var _closingSession as ActivityRecording.Session? = null;
+    private var _closingDiscard as Boolean = false;
+    private var _closePhase as Number = 0;  // 0 idle, 1 waiting stop, 2 waiting TIMER_STATE_OFF
+    private var _closeTicks as Number = 0;
+    private var _onClosed as Method? = null;
 
     function initialize() {
     }
 
     function isActive() as Boolean {
-        return _session != null;
+        return _session != null || _closingSession != null;
     }
 
     function isRecording() as Boolean {
@@ -208,9 +219,143 @@ class Recorder {
         _over = over;
     }
 
-    //! Saves the activity (it syncs to Garmin Connect through the phone).
+    //! Staged teardown for Save & exit / Discard & exit: stops recording,
+    //! yields so the firmware settles, calls save()/discard() (with save fallback
+    //! if discard is refused), then waits for Activity.TIMER_STATE_OFF before
+    //! invoking onDone.
+    function closeAsync(discard as Boolean, onDone as Method) as Void {
+        if (_closePhase != 0) {
+            return;
+        }
+        enableGps(false);  // first: no location events left behind the session
+        clearFields();
+        if (_session == null) {
+            onDone.invoke();
+            return;
+        }
+        _closingSession = _session;
+        _session = null;
+        _closingDiscard = discard;
+        _onClosed = onDone;
+        _closeTicks = 0;
+        var session = _closingSession as ActivityRecording.Session;
+        var rec = session.isRecording();
+        var what = discard ? "discard" : "save";
+        Diag.log("activity " + what + " begin rec=" + (rec ? "1" : "0") + " ts=" + timerStateText());
+        if (rec) {
+            try {
+                session.stop();
+            } catch (e) {
+                Diag.error("activity stop threw");
+            }
+            _closePhase = 1;
+        } else {
+            finishClose();
+        }
+        _closeTimer = new Timer.Timer();
+        (_closeTimer as Timer.Timer).start(method(:onCloseTick), CLOSE_TICK_MS, true);
+    }
+
+    function onCloseTick() as Void {
+        _closeTicks += 1;
+        var what = _closingDiscard ? "discard" : "save";
+        if (_closePhase == 1) {
+            var stillRec = _closingSession != null && (_closingSession as ActivityRecording.Session).isRecording();
+            if (!stillRec || _closeTicks >= STOP_WAIT_TICKS) {
+                Diag.log("activity " + what + " stopped ticks=" + _closeTicks.toString() +
+                         " rec=" + (stillRec ? "1" : "0") + " ts=" + timerStateText());
+                _closeTicks = 0;
+                finishClose();
+            }
+            return;
+        }
+        var off = timerStateOff();
+        if ((_closeTicks >= OFF_MIN_TICKS && off) || _closeTicks >= OFF_WAIT_TICKS) {
+            if (off) {
+                Diag.log("activity " + what + " done ticks=" + _closeTicks.toString() + " ts=" + timerStateText());
+            } else {
+                Diag.error("activity " + what + " timeout ts=" + timerStateText());
+            }
+            stopCloseTimer();
+            _closePhase = 0;
+            var cb = _onClosed;
+            _onClosed = null;
+            if (cb != null) {
+                (cb as Method).invoke();
+            }
+        }
+    }
+
+    private function finishClose() as Void {
+        _closePhase = 2;
+        if (_closingSession == null) {
+            return;
+        }
+        var session = _closingSession as ActivityRecording.Session;
+        _closingSession = null;
+        if (!close(session, _closingDiscard) && _closingDiscard) {
+            Diag.error("discard refused: saving instead");
+            close(session, false);
+        }
+    }
+
+    private function stopCloseTimer() as Void {
+        if (_closeTimer != null) {
+            (_closeTimer as Timer.Timer).stop();
+            _closeTimer = null;
+        }
+    }
+
+    private function clearFields() as Void {
+        _us = null;
+        _them = null;
+        _setUs = null;
+        _setThem = null;
+        _setsUs = null;
+        _setsThem = null;
+    }
+
+    private function timerStateOff() as Boolean {
+        var info = Activity.getActivityInfo();
+        if (info == null || !(info has :timerState)) {
+            return true;
+        }
+        var st = info.timerState;
+        return st == null || st == Activity.TIMER_STATE_OFF;
+    }
+
+    private function timerStateText() as String {
+        var info = Activity.getActivityInfo();
+        if (info == null || !(info has :timerState)) {
+            return "?";
+        }
+        var st = info.timerState;
+        if (st == null) {
+            return "?";
+        }
+        if (st == Activity.TIMER_STATE_OFF) {
+            return "OFF";
+        } else if (st == Activity.TIMER_STATE_STOPPED) {
+            return "STOPPED";
+        } else if (st == Activity.TIMER_STATE_PAUSED) {
+            return "PAUSED";
+        } else if (st == Activity.TIMER_STATE_ON) {
+            return "ON";
+        }
+        return st.toString();
+    }
+
+    //! Saves the activity synchronously (e.g. from AppBase.onStop).
     function save() as Void {
         enableGps(false);  // first: no location events left behind the session
+        clearFields();
+        stopCloseTimer();
+        _closePhase = 0;
+        _onClosed = null;
+        if (_closingSession != null) {
+            finishClose();
+            _closePhase = 0;
+        }
         if (_session != null) {
             var session = _session as ActivityRecording.Session;
             _session = null;
@@ -218,12 +363,21 @@ class Recorder {
         }
     }
 
-    //! Throws the activity away. If the watch refuses, it is saved instead:
-    //! an unwanted activity in Garmin Connect is better than a recording left
-    //! running in the background (it blocks sleep tracking and drains the
+    //! Throws the activity away synchronously. If the watch refuses, it is saved
+    //! instead: an unwanted activity in Garmin Connect is better than a recording
+    //! left running in the background (it blocks sleep tracking and drains the
     //! battery; reported on an Enduro 3).
     function discard() as Void {
         enableGps(false);
+        clearFields();
+        stopCloseTimer();
+        _closePhase = 0;
+        _onClosed = null;
+        if (_closingSession != null) {
+            _closingDiscard = true;
+            finishClose();
+            _closePhase = 0;
+        }
         if (_session != null) {
             var session = _session as ActivityRecording.Session;
             _session = null;
@@ -244,12 +398,12 @@ class Recorder {
             }
             var ok = discard ? session.discard() : session.save();
             if (ok) {
-                Diag.log("activity " + what + " ok");
+                Diag.log("activity " + what + " ok ts=" + timerStateText());
                 return true;
             }
-            Diag.error("activity " + what + " failed");
+            Diag.error("activity " + what + " failed ts=" + timerStateText());
         } catch (e) {
-            Diag.error("activity " + what + " threw");
+            Diag.error("activity " + what + " threw ts=" + timerStateText());
         }
         return false;
     }

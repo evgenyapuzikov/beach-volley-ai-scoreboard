@@ -393,16 +393,17 @@ class DiscardView extends WatchUi.View {
 }
 
 class DiscardDelegate extends WatchUi.BehaviorDelegate {
+    private var _client as BoardClient;
     private var _recorder as Recorder;
 
-    function initialize(recorder as Recorder) {
+    function initialize(client as BoardClient, recorder as Recorder) {
         BehaviorDelegate.initialize();
+        _client = client;
         _recorder = recorder;
     }
 
     function onSelect() as Boolean {
-        _recorder.discard();
-        exitApp();
+        closeAndExit(_client, _recorder, true);
         return true;
     }
 
@@ -410,6 +411,52 @@ class DiscardDelegate extends WatchUi.BehaviorDelegate {
         WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
         return true;
     }
+}
+
+//! Shown while Recorder.closeAsync lets the watch firmware finish saving or
+//! discarding the activity before popping the score view.
+class ClosingView extends WatchUi.View {
+    private var _title as String;
+
+    function initialize(title as String) {
+        View.initialize();
+        _title = title;
+    }
+
+    function onUpdate(dc as Graphics.Dc) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();
+        drawQuestion(dc, _title, "please wait", "", "");
+    }
+}
+
+class ClosingDelegate extends WatchUi.BehaviorDelegate {
+    function initialize() {
+        BehaviorDelegate.initialize();
+    }
+
+    function onBack() as Boolean { return true; }
+    function onSelect() as Boolean { return true; }
+    function onMenu() as Boolean { return true; }
+    function onTap(evt as WatchUi.ClickEvent) as Boolean { return true; }
+    function onKey(evt as WatchUi.KeyEvent) as Boolean { return true; }
+
+    function onDone() as Void {
+        exitApp();
+    }
+}
+
+//! Stops BLE/HTTP timers, shows a non-interactive closing screen, and runs
+//! staged session teardown before leaving the app.
+function closeAndExit(client as BoardClient, recorder as Recorder, discard as Boolean) as Void {
+    client.stop();
+    var del = new ClosingDelegate();
+    WatchUi.switchToView(
+        new ClosingView(discard ? "DISCARDING..." : "SAVING..."),
+        del,
+        WatchUi.SLIDE_IMMEDIATE
+    );
+    recorder.closeAsync(discard, del.method(:onDone));
 }
 
 //! Leaves the app the clean way: closing the score screen ends it, and
@@ -474,11 +521,10 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
                 _recorder.resume();
             }
         } else if (id == :save) {
-            _recorder.save();
-            exitApp();
+            closeAndExit(_client, _recorder, false);
             return;
         } else if (id == :discard) {
-            WatchUi.switchToView(new DiscardView(), new DiscardDelegate(_recorder), WatchUi.SLIDE_IMMEDIATE);
+            WatchUi.switchToView(new DiscardView(), new DiscardDelegate(_client, _recorder), WatchUi.SLIDE_IMMEDIATE);
             return;
         } else if (id == :exit) {
             exitApp();
