@@ -51,6 +51,12 @@ or set point, a side switch), the bottom line shows the heart rate while recordi
 (`HR 128`, or `PAUSED`) and the match time: the board's clock with a board (it
 stops at the match end), the watch's own in standalone mode.
 
+**Change of serve:** for 4 seconds after a point that passes the serve to
+the other team (a side-out), the serve indicator is inverted: black on a
+green box on colour screens, a white round window with black text on the
+Instinct. Same team keeps serving: the normal look. Optional vibration:
+phone setting "Vibrate when the serve changes teams" (off by default).
+
 ## Buttons
 
 | Button | Action |
@@ -209,6 +215,7 @@ settings last (a fresh install scores on the watch, without a board).
 | Record activity | on (default) / off |
 | GPS track in the activity | off (default) / on; also **GPS** in the watch menu → Setup (applies at once, kept between starts) |
 | Alerts: switch, set, match end | on (default) / off |
+| Vibrate when the serve changes teams (side-out) | off (default) / on: three quick ticks, no tone (a side switch, set or match alert on the same point wins) |
 | Venu: score with buttons | off (default: tap the screen) / on: START +1 us, BACK +1 them (Buttons mode); also **Controls** in the watch menu → Setup |
 | Vibrate on point | off (default) / on |
 | Sound on errors | on (default) / off |

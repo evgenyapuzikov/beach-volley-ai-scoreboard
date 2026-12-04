@@ -263,6 +263,7 @@ class BoardClient {
             if (_local != null) {
                 (_local as LocalBoard).save();
                 _local = null;
+                state = null;  // the board's state replaces the local match (no alerts between the two)
             }
             if (_ble == null) {
                 _ble = new BleLink(self);
@@ -304,6 +305,7 @@ class BoardClient {
             if (_local != null) {
                 (_local as LocalBoard).save();
                 _local = null;
+                state = null;  // the board's state replaces the local match (no alerts between the two)
             }
             if (status == NO_URL || status == TOKEN || status == LOCAL) {
                 status = OFFLINE;
@@ -401,6 +403,15 @@ class BoardClient {
     var askServe as Boolean = false;
     var scoreShown as Boolean = false;  // ScoreView.onShow / onHide
 
+    //! A point just passed the serve to the other team (a side-out): the
+    //! screen shows the serve indicator inverted until then (nowS()).
+    const SIDE_OUT_S = 4;
+    private var _sideOutUntilS as Number = 0;
+
+    function sideOutShown() as Boolean {
+        return nowS() < _sideOutUntilS;
+    }
+
     private function askServeIfShown() as Void {
         if (askServe && scoreShown) {
             askServe = false;
@@ -482,6 +493,16 @@ class BoardClient {
             publish((_local as LocalBoard).snapshot());
             return;
         }
+        if (_ble != null && status == NOT_PAIRED) {
+            // The board refused this watch (not paired, pairing closed, too
+            // many watches) and the link let go; START tries again, e.g.
+            // after "pair watch" on the board.
+            var pending = Application.Storage.getValue("blePairPending");
+            (_ble as BleLink).start(_bleCode, pending instanceof Number && pending == _bleCode);
+            status = OFFLINE;
+            WatchUi.requestUpdate();
+            return;
+        }
         if (_inFlight == null && _queue.size() == 0) {
             send({"v" => PROTOCOL, "id" => _id, "do" => "sync"});
         }
@@ -538,6 +559,9 @@ class BoardClient {
 
     private function send(msg as Dictionary) as Void {
         if (_ble != null) {
+            if (status == NOT_PAIRED) {
+                return;  // kept in the queue; START reconnects (sync)
+            }
             _inFlight = msg;
             status = SYNCING;
             if (!(_ble as BleLink).send(msg)) {
@@ -656,19 +680,40 @@ class BoardClient {
         var setsBefore = num(prev, "sa") + num(prev, "sb");
         var setsAfter = num(next, "sa") + num(next, "sb");
         if (setsAfter > setsBefore && next["win"] == null) {
-            askServe = true;  // ScoreView asks "First serve" for the next set
+            askServe = true;  // asked from onTick while the score screen shows
+        } else if (setsAfter != setsBefore || num(prev, "a") != num(next, "a") || num(prev, "b") != num(next, "b")) {
+            askServe = false;  // undone, the next set already started, or a new match: no question now
         }
-        if (!setting("Alerts", true)) {
-            return;
+        // A new point in the same set (or the first of the next one) that
+        // moved the serve to the other team: highlight; anything else
+        // (same server, undo, set end, new match) clears it.
+        var rallies = num(next, "a") + num(next, "b");
+        var newPoint = setsAfter == setsBefore &&
+                       ((num(next, "set") == num(prev, "set") && rallies > num(prev, "a") + num(prev, "b")) ||
+                        (num(next, "set") > num(prev, "set") && rallies > 0));
+        var sideOut = newPoint && next["win"] == null && prev["srv"] != null && next["srv"] != null &&
+                      !(next["srv"] as String).equals(prev["srv"] as String);
+        _sideOutUntilS = sideOut ? nowS() + SIDE_OUT_S : 0;
+        var buzzed = false;
+        if (setting("Alerts", true)) {
+            var pointsBefore = num(prev, "a") + num(prev, "b") + setsBefore * 1000;
+            var pointsAfter = rallies + setsAfter * 1000;
+            buzzed = true;
+            if (next["win"] != null && prev["win"] == null) {
+                alert([600, 300, 600, 300, 600], Attention.TONE_SUCCESS);  // match over
+            } else if (setsAfter > setsBefore) {
+                alert([600], Attention.TONE_LAP);                          // set won
+            } else if (next["sw"] == true && pointsAfter > pointsBefore) {
+                alert([150, 150, 150], Attention.TONE_ALERT_HI);           // switch sides
+            } else {
+                buzzed = false;
+            }
         }
-        var pointsBefore = num(prev, "a") + num(prev, "b") + setsBefore * 1000;
-        var pointsAfter = num(next, "a") + num(next, "b") + setsAfter * 1000;
-        if (next["win"] != null && prev["win"] == null) {
-            alert([600, 300, 600, 300, 600], Attention.TONE_SUCCESS);  // match over
-        } else if (setsAfter > setsBefore) {
-            alert([600], Attention.TONE_LAP);                          // set won
-        } else if (next["sw"] == true && pointsAfter > pointsBefore) {
-            alert([150, 150, 150], Attention.TONE_ALERT_HI);           // switch sides
+        if (sideOut && !buzzed && setting("SideOutBuzz", false) && (Attention has :vibrate)) {
+            // Three quick ticks, no tone: unlike every other alert.
+            Attention.vibrate([new Attention.VibeProfile(100, 70), new Attention.VibeProfile(0, 90),
+                               new Attention.VibeProfile(100, 70), new Attention.VibeProfile(0, 90),
+                               new Attention.VibeProfile(100, 70)]);
         }
     }
 

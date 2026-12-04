@@ -27,6 +27,8 @@
   <property id="SyncSeconds" type="number">20</property>
   <!-- Vibration + tone on a side switch, a set won and the match end. -->
   <property id="Alerts" type="boolean">true</property>
+  <!-- Three quick ticks when a point passes the serve to the other team (side-out). -->
+  <property id="SideOutBuzz" type="boolean">false</property>
   <!-- Write GARMIN/APPS/LOGS/<APP>.TXT (one line per action), off by default. -->
   <property id="DebugLog" type="boolean">false</property>
   <!-- Record the match as an activity (heart rate, score) saved to Garmin Connect. -->

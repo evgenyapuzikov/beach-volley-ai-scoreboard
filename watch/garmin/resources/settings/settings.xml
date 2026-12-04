@@ -53,6 +53,9 @@
   <setting propertyKey="@Properties.Alerts" title="@Strings.AlertsTitle">
     <settingConfig type="boolean"/>
   </setting>
+  <setting propertyKey="@Properties.SideOutBuzz" title="@Strings.SideOutBuzzTitle">
+    <settingConfig type="boolean"/>
+  </setting>
   <setting propertyKey="@Properties.ButtonScoring" title="@Strings.ButtonScoringTitle">
     <settingConfig type="boolean"/>
   </setting>

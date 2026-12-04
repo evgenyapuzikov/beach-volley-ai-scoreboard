@@ -103,11 +103,20 @@ class ScoreView extends WatchUi.View {
         }
         var srv = s["srv"];
         var step = sy(dc, 18);
+        var inverted = _client.sideOutShown();  // the serve just changed teams
+        if (inverted) {
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.fillCircle(cx, cy, box != null ? (box.width as Number) / 2 : 30);
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        }
         drawAt(dc, cx, cy - step, Graphics.FONT_XTINY, "SERVE");
         drawAt(dc, cx, cy, Graphics.FONT_SMALL, (srv instanceof String && srv.equals(us)) ? "US" : "THEM");
         var p = s["p"];
         if (p instanceof Number && p > 0) {
             drawAt(dc, cx, cy + step, Graphics.FONT_XTINY, "#" + p.toString());
+        }
+        if (inverted) {
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         }
     }
 
@@ -135,8 +144,21 @@ class ScoreView extends WatchUi.View {
         var ours = srv instanceof String && srv.equals(us);
         var p = s["p"];
         var text = (p instanceof Number && p > 0) ? "SERVE #" + p.toString() : "SERVE";
-        setColor(dc, Graphics.COLOR_GREEN);
-        drawAt(dc, ours ? w * 27 / 100 : w * 73 / 100, y, Graphics.FONT_XTINY, text);
+        var x = ours ? w * 27 / 100 : w * 73 / 100;
+        if (_client.sideOutShown()) {
+            // The serve just changed teams: black on a green box for a few seconds.
+            var font = Graphics.FONT_XTINY;
+            var tw = dc.getTextWidthInPixels(text, font);
+            var th = dc.getFontHeight(font);
+            var pad = th / 4;
+            setColor(dc, Graphics.COLOR_GREEN);
+            dc.fillRoundedRectangle(x - tw / 2 - pad, y - th / 2, tw + 2 * pad, th, pad);
+            dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+            drawAt(dc, x, y, font, text);
+        } else {
+            setColor(dc, Graphics.COLOR_GREEN);
+            drawAt(dc, x, y, Graphics.FONT_XTINY, text);
+        }
         setColor(dc, Graphics.COLOR_WHITE);
     }
 

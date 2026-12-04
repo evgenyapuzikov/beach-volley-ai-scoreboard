@@ -312,10 +312,15 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             _hello = false;
             stopTimer();
             if (result == BleFrames.RESULT_ERROR) {
+                // Refused (not paired, pairing closed, too many watches): only
+                // the user can fix that, so free the board's connection slot
+                // and wait (no rescan); START in the app tries again.
                 lastError = BleFrames.errorText(err);
                 Diag.error("ble: " + lastError);
-                linkState = SETUP;  // connected but may not score
-                _client.onBleProblem(lastError as String);
+                var problem = lastError as String;
+                stop();
+                lastError = problem;
+                _client.onBleProblem(problem);
                 return;
             }
             if (_pair) {
