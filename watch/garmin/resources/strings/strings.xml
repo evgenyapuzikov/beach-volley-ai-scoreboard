@@ -1,18 +1,19 @@
 <strings>
   <string id="AppName">BeachRef</string>
-  <string id="UrlTitle">Scoreboard URL (…/watch)</string>
-  <string id="TokenTitle">Watch token</string>
-  <string id="UseBleTitle">Bluetooth to the board (no phone needed)</string>
-  <string id="BoardCodeTitle">Board code (BR-4821: 4821; watch menu: Find board)</string>
-  <string id="UseBoardTitle">Use scoreboard (off = watch only)</string>
+  <string id="UrlTitle">Scoreboard: URL (…/watch, through the phone)</string>
+  <string id="TokenTitle">Scoreboard: watch token</string>
+  <string id="UseBleTitle">Scoreboard: Bluetooth (no phone needed)</string>
+  <string id="BoardCodeTitle">Scoreboard: board code (BR-4821: 4821; watch menu: Find board)</string>
+  <string id="UseBoardTitle">Scoreboard: use one (off = watch only, the default)</string>
   <string id="TeamTitle">My team</string>
   <string id="TeamA">Team A (first team)</string>
   <string id="TeamB">Team B (second team)</string>
   <string id="TourPlayerTitle">Tournament player #</string>
   <string id="TourPlayerNone">None (use My team)</string>
+  <string id="ButtonScoringTitle">Venu: score with buttons (START us, BACK them) instead of taps</string>
   <string id="VibrateTitle">Vibrate on point</string>
   <string id="ErrorSoundTitle">Sound on errors</string>
-  <string id="SyncTitle">Sync interval (seconds)</string>
+  <string id="SyncTitle">Scoreboard: sync interval (seconds)</string>
   <string id="SyncPrompt">5 to 600; 0 = sync only with START (saves battery)</string>
   <string id="AlertsTitle">Alerts: switch, set, match end</string>
   <string id="DebugLogTitle">Debug log (to LOGS/&lt;app&gt;.TXT, if the file exists)</string>

@@ -288,3 +288,24 @@ function localServeAtStartAndBetweenSets(logger as Logger) as Boolean {
     T.expect(T.at(b.state, "over"), true);
     return true;
 }
+
+(:test)
+function localServeChosenAtNewMatchIsSetup(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 2);
+    T.expect(T.at(b.apply("serve", "B"), "ok"), true);    // "New match" -> They serve
+    T.expect(b.eventCount(), 0);                          // not an undo step
+    T.expect(b.notStarted(), true);
+    T.expect(T.at(b.apply("undo", null), "error"), "nothing_to_undo");
+    b.configure(15, 1, 2, -1, "A");                       // settings at 0-0 apply at once ...
+    T.expect(T.at(b.state, "to"), 15);
+    T.expect(T.at(b.state, "srv"), "B");                  // ... and keep the chosen server
+    b.configure(15, 1, 2, -1, "B");                       // the first-serve setting itself changed
+    T.expect(T.at(b.state, "srv"), "B");
+    b.configure(15, 1, 2, -1, "A");
+    T.expect(T.at(b.state, "srv"), "A");
+    b.apply("point", "A");
+    b.apply("undo", null);                                // back to 0-0 with the setup kept
+    T.expect(T.at(b.state, "to"), 15);
+    T.expect(T.at(b.state, "srv"), "A");
+    return true;
+}

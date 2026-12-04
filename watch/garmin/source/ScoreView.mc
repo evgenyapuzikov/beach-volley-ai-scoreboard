@@ -2,8 +2,9 @@
 //
 // Score screen. Two layouts, both computed from the screen size:
 //
-// Instinct style (a round subscreen at the top right: Instinct 2 / 3, also
-// the Instinct 3 AMOLED), designed on 176x176 and scaled:
+// Instinct style (a round subscreen at the top right: Instinct 2 / 3 Solar;
+// the Instinct 3 AMOLED has none and uses the colour layout), designed on
+// 176x176 and scaled:
 //
 //   SET 2  1-0     ( SERVE )     circle: who serves (US / THEM) and the
 //   ONLINE         (  US   )     player number, "WON"/"LOST" at the end
@@ -14,7 +15,8 @@
 //
 // Instinct 2 font heights (line boxes): XTINY 23, SMALL 24, NUMBER_THAI_HOT 56.
 //
-// Round (no subscreen: fenix 6 / 7):
+// Colour, no subscreen (fenix 6 / 7, Enduro 3, Instinct 3 AMOLED, Venu 4 round;
+// Venu X1 rectangular):
 //
 //          SET 2  1-0
 //            14:05
@@ -155,16 +157,30 @@ class ScoreView extends WatchUi.View {
                (st == BoardClient.SYNCING && _client.pending() == 0);
     }
 
-    //! Big scores, the wearer's team on the left.
+    //! The scoreboard's default team colours (display_ui kDefaultTeamColor):
+    //! team A blue, team B red. The watch protocol carries no colours.
+    const TEAM_A_COLOR = 0x00A0FF;
+    const TEAM_B_COLOR = 0xFF2020;
+
+    //! Big scores, the wearer's team on the left, each in its team's colour
+    //! on colour screens (as on the board), white on black/white ones.
     private function drawScores(dc as Graphics.Dc, s as Dictionary, us as String, them as String,
                                 round as Boolean) as Void {
         var w = dc.getWidth();
         var left = round ? w * 27 / 100 : w / 4 + 2;
         var right = round ? w * 73 / 100 : w * 3 / 4 - 2;
         var y = round ? dc.getHeight() * 52 / 100 : sy(dc, 102);  // below the circle (it ends at y 63 of 176)
+        setColor(dc, teamColor(us));
         drawAt(dc, left, y, Graphics.FONT_NUMBER_THAI_HOT, num(s, us.toLower()).toString());
+        setColor(dc, Graphics.COLOR_WHITE);
         drawAt(dc, w / 2, y, Graphics.FONT_MEDIUM, ":");
+        setColor(dc, teamColor(them));
         drawAt(dc, right, y, Graphics.FONT_NUMBER_THAI_HOT, num(s, them.toLower()).toString());
+        setColor(dc, Graphics.COLOR_WHITE);
+    }
+
+    private function teamColor(team as String) as Graphics.ColorType {
+        return team.equals("A") ? TEAM_A_COLOR : TEAM_B_COLOR;
     }
 
     //! Bottom line: the most important thing right now.
