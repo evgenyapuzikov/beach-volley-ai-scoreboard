@@ -1,7 +1,7 @@
 # Connect IQ Store listing (copy into the developer dashboard)
 
 Files next to this one: `icon_512.png`, screenshots (454×454, one per
-model, from the simulator) `screenshot_instinct3_amoled.png` (set point),
+model, from the simulator) `screenshot_instinct3_amoled.png` (match point),
 `screenshot_enduro3.png` (second set), `screenshot_venu4.png` (timeout), hero image `hero_1440x720.png` (1440×720, made
 by a Pillow script from the icon and a screenshot). Package: `../bin/beachref.iq` (built with
 `monkeyc -e`, see `../README.md`; not in git).
