@@ -20,10 +20,23 @@ EngineHost::EngineHost(uint64_t now_ms, int max_brightness, const display::Therm
   engine_.start_match(cfg, now_ms);
 }
 
+bool EngineHost::call_demo_tool(const std::string& name, const std::string& args_json, uint64_t now_ms) {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (external_control_.load()) return false;
+  voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
+  if (r.ok && name == "start_match") {
+    banners_.clear();
+    demo_match_ = true;
+  }
+  banners_.update(display::make_display_model(engine_, device_), now_ms);
+  return true;
+}
+
 std::string EngineHost::call_tool(const std::string& name, const std::string& args_json,
                                   uint64_t now_ms) {
   std::string json;
   bool ok = false;
+  bool notify = false;
   // Demo matches (before anyone controls the board) stay out of the player
   // list and the match history.
   const bool real = external_control_.load();
@@ -31,16 +44,20 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
     std::lock_guard<std::mutex> lock(mu_);
     const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
     voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
-    if (r.ok && name == "start_match") banners_.clear();
+    if (r.ok && name == "start_match") {
+      banners_.clear();
+      if (real) demo_match_ = false;
+    }
     // Remember who played once a match is decided (stats + name suggestions);
     // an undo of the winning point takes it back, so a re-won match counts once.
     if (r.ok && (name == "start_match" || name == "reset_match")) match_counted_ = false;
-    if (r.ok && name == "undo_last_point" && match_counted_ && !engine_.is_match_over()) {
+    const bool track_real = real && !demo_match_;
+    if (track_real && r.ok && name == "undo_last_point" && match_counted_ && !engine_.is_match_over()) {
       players_.unrecord_match(engine_, winner);
       match_counted_ = false;
       r.json = admin::mark_match_reopened(r.json);  // the admin history drops the match too
     }
-    if (real && r.ok && name == "add_point" && engine_.milestones().match_won) {
+    if (track_real && r.ok && name == "add_point" && engine_.milestones().match_won) {
       players_.record_match(engine_, now_ms);
       match_counted_ = true;
     }
@@ -59,11 +76,12 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
     banners_.update(display::make_display_model(engine_, device_), now_ms);
     json = r.json;
     ok = r.ok;
+    const bool setting = name == "change_brightness" || name == "set_commentary";
+    notify = ok && listener_ && (track_real || setting);
   }
   // Outside the lock: the listener may call back into this object. Settings
   // tools always reach the admin settings (they set the panel brightness).
-  const bool setting = name == "change_brightness" || name == "set_commentary";
-  if ((real || setting) && ok && listener_) listener_(json);
+  if (notify) listener_(json);
   return json;
 }
 
@@ -221,11 +239,15 @@ void EngineHost::display_state(std::string* screen, std::string* banner) {
   }
   const display::DisplayModel model = panel_model(t);
   banners_.update(model, t);
-  if (tournament_screen_.active()) {
+  const display::Banner* b = banners_.current(t);
+  if (b && display::is_overlay_banner(b->kind)) {
+    *screen = "banner";
+    *banner = display::banner_label(*b);
+  } else if (tournament_screen_.active()) {
     *screen = tournament_screen_.name(t);
   } else if (model.phase == Phase::MatchOver) {
     *screen = "match_over";
-  } else if (const display::Banner* b = banners_.current(t)) {
+  } else if (b) {
     *screen = "banner";
     *banner = display::banner_label(*b);
   } else {

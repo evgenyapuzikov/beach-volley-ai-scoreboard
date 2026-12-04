@@ -358,6 +358,34 @@ TEST(ToolDispatcher, ChangeSettingsDropsACapBelowTheNewTarget) {
   EXPECT_EQ(r.engine.config().point_cap, 0);
 }
 
+TEST(ToolDispatcher, ChangeSettingsIsAtomicOnFirstServerError) {
+  Rig r;
+  ASSERT_TRUE(r.call("add_point", R"({"team":"A"})").ok);
+  ASSERT_TRUE(r.call("add_point", R"({"team":"B"})").ok);
+  const ToolResult res =
+      r.call("change_settings", R"({"win_points":15,"first_server_team":"B"})");
+  EXPECT_FALSE(res.ok);
+  EXPECT_FALSE(res.engine_changed);
+  EXPECT_EQ(r.engine.config().win_points, 21);
+}
+
+TEST(ToolDispatcher, ChangeSettingsUpdatesDecidingSetTarget) {
+  Rig r(make_config({"A1", "A2"}, {"B1", "B2"}, 21, 3));
+  for (int i = 0; i < 21; ++i) ASSERT_TRUE(r.call("add_point", R"({"team":"A"})").ok);
+  for (int i = 0; i < 21; ++i) ASSERT_TRUE(r.call("add_point", R"({"team":"B"})").ok);
+  ASSERT_EQ(r.engine.phase(), Phase::SetOver);
+  // Between set 2 and set 3 (deciding set): "play to 11" sets deciding_set_points.
+  ToolResult res = r.call("change_settings", R"({"win_points":11})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_EQ(r.engine.config().deciding_set_points, 11);
+  EXPECT_EQ(r.engine.set_target(2), 11);
+  EXPECT_TRUE(contains(res.json, "Deciding set to 11 points.")) << res.json;
+  for (int i = 0; i < 10; ++i) ASSERT_TRUE(r.call("add_point", R"({"team":"A"})").ok);
+  EXPECT_FALSE(r.engine.is_match_over());
+  ASSERT_TRUE(r.call("add_point", R"({"team":"A"})").ok);  // 11-0 wins set 3 and the match
+  EXPECT_TRUE(r.engine.is_match_over());
+}
+
 TEST(ToolDispatcher, TeamTimeouts) {
   Rig r;
   ToolResult res = r.call("start_timeout", R"({"team":"B"})");

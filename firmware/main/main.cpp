@@ -54,11 +54,14 @@ void display_task(void* arg) {
       a->panel->set_brightness(s.brightness);
       applied_brightness = s.brightness;
     }
+    const display::Banner* overlay = s.banners.current(t);
     if (s.boot_screen) {
       display::render_boot(canvas, s.boot_text, s.model.device, t - s.boot_started_ms);
       canvas.present();
     } else if (s.pairing_left_s > 0) {
       display::render_pairing(canvas, s.pairing_board, s.pairing_left_s, s.model.device, t);
+    } else if (overlay && display::is_overlay_banner(overlay->kind)) {
+      display::render_frame(canvas, s.model, s.banners, t);
     } else if (s.tournament.active()) {
       s.tournament.render(canvas, s.model, t);
       canvas.present();
@@ -72,10 +75,13 @@ void display_task(void* arg) {
 #if CONFIG_BEACHREF_DEMO_MATCH
 void demo_task(void* arg) {
   auto* host = static_cast<fw::EngineHost*>(arg);
-  host->call_tool("start_match",
-                  R"({"team_a_name":"Sharks","team_a_players":["Kirill","Max"],)"
-                  R"("team_b_name":"Gulls","team_b_players":["Olga","Ira"],"best_of_sets":3})",
-                  now_ms());
+  if (!host->call_demo_tool("start_match",
+                            R"({"team_a_name":"Sharks","team_a_players":["Kirill","Max"],)"
+                            R"("team_b_name":"Gulls","team_b_players":["Olga","Ira"],"best_of_sets":3})",
+                            now_ms())) {
+    ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+    vTaskDelete(nullptr);
+  }
   uint32_t rng = 0x2468ACEu;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2500));
@@ -84,8 +90,17 @@ void demo_task(void* arg) {
       vTaskDelete(nullptr);
     }
     if (host->match_over()) {
-      vTaskDelay(pdMS_TO_TICKS(10000));  // let the match-over screen show
-      host->call_tool("reset_match", "{}", now_ms());
+      for (int i = 0; i < 20; ++i) {  // let the match-over screen show (~10 s)
+        vTaskDelay(pdMS_TO_TICKS(500));
+        if (host->external_control()) {
+          ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+          vTaskDelete(nullptr);
+        }
+      }
+      if (!host->call_demo_tool("reset_match", "{}", now_ms())) {
+        ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+        vTaskDelete(nullptr);
+      }
       continue;
     }
     rng = rng * 1664525u + 1013904223u;
@@ -93,7 +108,10 @@ void demo_task(void* arg) {
     const char* reason = ((rng >> 8) % 10 == 0) ? "ace" : "normal";
     char args[64];
     std::snprintf(args, sizeof args, R"({"team":"%s","reason":"%s"})", team_a ? "A" : "B", reason);
-    host->call_tool("add_point", args, now_ms());
+    if (!host->call_demo_tool("add_point", args, now_ms())) {
+      ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+      vTaskDelete(nullptr);
+    }
   }
 }
 #endif

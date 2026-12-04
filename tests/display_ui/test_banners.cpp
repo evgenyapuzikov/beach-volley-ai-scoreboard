@@ -365,12 +365,12 @@ TEST(BreakTimer, ScreenShowsMinutesAndSecondsAndScore) {
   MemoryCanvas c;
   const DisplayModel m = make_display_model(r.engine);
   render_frame(c, m, r.director, r.now);  // "10:00": 58 px wide, centred
-  EXPECT_GT(count_color(c, colors::kNeutral, Rect{3, 2, 12, 24}), 10);   // the "1"
-  EXPECT_GT(count_color(c, colors::kNeutral, Rect{47, 2, 14, 24}), 40);  // the last "0"
+  EXPECT_GT(count_color(c, colors::kBreak, Rect{3, 2, 12, 24}), 10);   // the "1"
+  EXPECT_GT(count_color(c, colors::kBreak, Rect{47, 2, 14, 24}), 40);  // the last "0"
   EXPECT_GT(count_color(c, colors::kClock, Rect{0, 27, 64, 5}), 5);      // "2-0"
   render_frame(c, m, r.director, r.now + 600000 - 59000);  // "0:59": narrower
-  EXPECT_EQ(count_color(c, colors::kNeutral, Rect{0, 0, 9, 27}), 0);
-  EXPECT_GT(count_color(c, colors::kNeutral, Rect{9, 2, 46, 24}), 100);
+  EXPECT_EQ(count_color(c, colors::kBreak, Rect{0, 0, 9, 27}), 0);
+  EXPECT_GT(count_color(c, colors::kBreak, Rect{9, 2, 46, 24}), 100);
 }
 
 TEST(BreakTimer, BigTimeFormat) {

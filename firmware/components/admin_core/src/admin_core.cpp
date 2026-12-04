@@ -481,19 +481,41 @@ bool AdminCore::session_valid(const HttpRequest& req, std::string* token) {
 
 bool AdminCore::authorized(const HttpRequest& req) { return pin_json_.empty() || session_valid(req); }
 
-HttpResponse AdminCore::login(const std::string& pin) {
-  const uint64_t now = p_.clock->monotonic_ms();
-  if (now < locked_until_ms_)
-    return error(429, "too many attempts, retry in " + std::to_string((locked_until_ms_ - now + 999) / 1000) + " s");
-  if (pin_json_.empty()) return error(409, "no PIN set");
-  if (!pin_matches(pin)) {
-    if (++failed_logins_ >= kMaxFailedLogins) {
-      failed_logins_ = 0;
-      locked_until_ms_ = now + kLockoutMs;
-    }
-    return error(401, "wrong PIN");
+uint64_t AdminCore::lockout_remaining_ms(const std::string& client, uint64_t now) const {
+  const auto it = login_attempts_.find(client);
+  if (it == login_attempts_.end() || now >= it->second.locked_until_ms) return 0;
+  return it->second.locked_until_ms - now;
+}
+
+void AdminCore::record_pin_failure(const std::string& client, uint64_t now) {
+  for (auto it = login_attempts_.begin(); it != login_attempts_.end();) {
+    const bool locked = now < it->second.locked_until_ms;
+    const bool decayed = now >= it->second.last_fail_ms + kFailDecayMs;
+    if (!locked && decayed) it = login_attempts_.erase(it);
+    else ++it;
   }
-  failed_logins_ = 0;
+  auto it = login_attempts_.find(client);
+  if (it == login_attempts_.end() && login_attempts_.size() >= kMaxLockoutClients) {
+    auto oldest = std::min_element(login_attempts_.begin(), login_attempts_.end(),
+                                   [](const auto& a, const auto& b) {
+                                     if (a.second.last_fail_ms != b.second.last_fail_ms)
+                                       return a.second.last_fail_ms < b.second.last_fail_ms;
+                                     return a.second.locked_until_ms < b.second.locked_until_ms;
+                                   });
+    if (oldest != login_attempts_.end()) login_attempts_.erase(oldest);
+  }
+  LoginAttempts& a = login_attempts_[client];
+  if (a.failed > 0 && now >= a.last_fail_ms + kFailDecayMs) a.failed = 0;
+  a.last_fail_ms = now;
+  if (++a.failed >= kMaxFailedLogins) {
+    a.failed = 0;
+    a.locked_until_ms = now + kLockoutMs;
+  }
+}
+
+void AdminCore::clear_pin_failures(const std::string& client) { login_attempts_.erase(client); }
+
+HttpResponse AdminCore::issue_session(uint64_t now) {
   uint8_t raw[32];
   p_.random->fill(raw, sizeof raw);
   const std::string token = crypto::base64url(raw, sizeof raw);
@@ -505,6 +527,19 @@ HttpResponse AdminCore::login(const std::string& pin) {
   return r;
 }
 
+HttpResponse AdminCore::login(const std::string& client, const std::string& pin) {
+  const uint64_t now = p_.clock->monotonic_ms();
+  if (const uint64_t rem = lockout_remaining_ms(client, now))
+    return error(429, "too many attempts, retry in " + std::to_string((rem + 999) / 1000) + " s");
+  if (pin_json_.empty()) return error(409, "no PIN set");
+  if (!pin_matches(pin)) {
+    record_pin_failure(client, now);
+    return error(401, "wrong PIN");
+  }
+  clear_pin_failures(client);
+  return issue_session(now);
+}
+
 // ---- request entry ------------------------------------------------------------------------------
 
 HttpResponse AdminCore::handle(const HttpRequest& req) {
@@ -512,7 +547,7 @@ HttpResponse AdminCore::handle(const HttpRequest& req) {
   const std::string path = url_decode(req.target.substr(0, q), false);
   const std::string query = q == std::string::npos ? "" : req.target.substr(q + 1);
 
-  if ((req.method == "POST" || req.method == "PUT" || req.method == "DELETE") && !req.body.empty()) {
+  if (req.method == "POST" || req.method == "PUT" || req.method == "DELETE") {
     std::string ctype = req.header("Content-Type");
     ctype = trim(ctype.substr(0, ctype.find(';')));
     if (ctype != "application/json") return error(415, "Content-Type must be application/json");
@@ -561,16 +596,17 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     const std::string sub = parts.size() > 1 ? parts[1] : "";
     if (m == "GET" && sub.empty() && parts.size() == 1) {
       const uint64_t now = p_.clock->monotonic_ms();
+      const uint64_t rem = lockout_remaining_ms(req.client_id, now);
       JsonWriter w;
       w.begin_object().kv("ok", true).kv("pin_set", pin_set()).kv("authenticated", authorized(req));
-      w.kv("locked_seconds", static_cast<uint64_t>(locked_until_ms_ > now ? (locked_until_ms_ - now) / 1000 : 0));
+      w.kv("locked_seconds", static_cast<uint64_t>(rem / 1000));
       w.end_object();
       return json_response(200, std::move(w).str());
     }
     if (m == "POST" && sub == "login") {
       std::string pin;
       str_field("pin", &pin);
-      return login(pin);
+      return login(req.client_id, pin);
     }
     if (m == "POST" && sub == "logout") {
       std::string token;
@@ -580,15 +616,22 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
       return r;
     }
     if (m == "PUT" && sub == "pin") {
+      const uint64_t now = p_.clock->monotonic_ms();
       if (pin_set()) {
         if (!authorized(req)) return error(401, "PIN required");
+        if (const uint64_t rem = lockout_remaining_ms(req.client_id, now))
+          return error(429, "too many attempts, retry in " + std::to_string((rem + 999) / 1000) + " s");
         std::string current;
-        if (!str_field("current_pin", &current) || !pin_matches(current)) return error(403, "current PIN is wrong");
+        if (!str_field("current_pin", &current) || !pin_matches(current)) {
+          record_pin_failure(req.client_id, now);
+          return error(403, "current PIN is wrong");
+        }
       }
       std::string pin, why;
       str_field("pin", &pin);
       if (!set_pin(pin, &why)) return error(400, why);
-      return login(pin);  // stay logged in
+      login_attempts_.clear();
+      return issue_session(now);  // stay logged in
     }
     return error(404, "not found");
   }

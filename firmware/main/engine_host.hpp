@@ -56,6 +56,10 @@ class EngineHost : public admin::MatchBackend {
   /// Runs one LLM-contract tool (prompts/tools.json) and returns its JSON
   /// result. The single entry point for every way of changing the match.
   std::string call_tool(const std::string& name, const std::string& args_json, uint64_t now_ms);
+  /// Runs a tool on behalf of the demo task; returns false without touching
+  /// the engine if external control has already taken over. Never records players
+  /// or match history.
+  bool call_demo_tool(const std::string& name, const std::string& args_json, uint64_t now_ms);
 
   /// Set once at startup, before other tasks call tools.
   void set_tool_listener(ToolListener listener) { listener_ = std::move(listener); }
@@ -111,6 +115,7 @@ class EngineHost : public admin::MatchBackend {
   voice::ToolDispatcher dispatcher_{engine_, &policy_};
   display::BannerDirector banners_;
   PlayerRegistry players_;
+  bool demo_match_ = false;     // the match on the board started as a demo
   bool match_counted_ = false;  // the match on the board is in players_ (won)
   display::DeviceStatus device_;
   static constexpr uint64_t kAddressScreenMs = 15000;  // show_address tool

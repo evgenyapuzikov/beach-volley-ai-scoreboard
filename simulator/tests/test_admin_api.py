@@ -35,7 +35,7 @@ class Client:
 
     def req(self, method, path, body=None, raw=None, ctype="application/json"):
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        headers = {"Content-Type": ctype} if data is not None else {}
+        headers = {"Content-Type": ctype} if (ctype and (data is not None or method in ("POST", "PUT", "DELETE"))) else {}
         r = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
         try:
             with self.opener.open(r, timeout=10) as resp:
@@ -110,6 +110,8 @@ class AdminApiTest(unittest.TestCase):
     def test_rejects_non_json_writes(self):
         status, r = self.c.post("/api/v1/match/point", raw=b"team=A", ctype="application/x-www-form-urlencoded")
         self.assertEqual(status, 415)
+        self.assertEqual(self.c.req("POST", "/api/v1/match/reset", raw=b"", ctype=None)[0], 415)
+        self.assertEqual(self.c.req("DELETE", "/api/v1/history", ctype=None)[0], 415)
 
     # ---- match ---------------------------------------------------------------------------
 

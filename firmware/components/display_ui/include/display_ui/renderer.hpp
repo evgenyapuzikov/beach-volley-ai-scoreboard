@@ -65,6 +65,7 @@ namespace colors {
 inline constexpr Rgb kSwitch = Rgb::from_hex(0xFFD000);   // flashing yellow
 inline constexpr Rgb kTimeout = Rgb::from_hex(0xFF8000);  // orange
 inline constexpr Rgb kNeutral = Rgb::from_hex(0xC0C0C0);  // both-teams banners, separators
+inline constexpr Rgb kBreak = Rgb::from_hex(0xA0A0A0);    // break timer big digits (stays <= 2.0 A)
 inline constexpr Rgb kBootText = Rgb::from_hex(0xA0A0A0);
 inline constexpr Rgb kMessage = Rgb::from_hex(0xD0D0D0);  // free-text running line
 inline constexpr Rgb kClock = Rgb::from_hex(0x707070);  // dim grey: secondary info

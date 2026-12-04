@@ -164,6 +164,7 @@ Status MatchEngine::update_config(const MatchConfig& config, std::string* error)
     state_.milestones.set_point = now.set_point;
     state_.milestones.match_point = now.match_point;
   }
+  history_.clear();  // settings changes are not undoable; don't restore snapshots from old rules
   return Status::Ok;
 }
 

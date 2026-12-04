@@ -176,11 +176,11 @@ class AdminBridge:
 
     def _call(self, method: str, target: str, data: dict | None = None):
         body = json.dumps(data) if data is not None else ""
-        headers = [["Content-Type", "application/json"]] if body else []
+        headers = [["Content-Type", "application/json"]] if (body or method in ("POST", "PUT", "DELETE")) else []
         r = self.sim.call({"cmd": "http", "method": method, "target": target, "headers": headers, "body": body})
         return r["status"], r["headers"], json.loads(r["body"])
 
-    def handle(self, method: str, raw_path: str, headers, body: bytes):
+    def handle(self, method: str, raw_path: str, headers, body: bytes, client: str = ""):
         """Returns (status, extra_headers, body_bytes, content_type), or
         ("stream", generator) for Server-Sent Events."""
         path = raw_path.split("?", 1)[0]
@@ -195,6 +195,7 @@ class AdminBridge:
             "cmd": "http", "method": method, "target": raw_path,
             "headers": [[k, v] for k, v in headers.items()],
             "body": body.decode("utf-8", "replace"),
+            "client": client,
         })
         if not r.get("ok"):
             msg = json.dumps({"ok": False, "error": r.get("error", "simulator error")}).encode("utf-8")
@@ -266,7 +267,7 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 self._send_json({"ok": False, "error": "body too large"}, 413)
                 return True
             body = self.rfile.read(length) if length else b""
-            result = admin.handle(method, self.path, self.headers, body)
+            result = admin.handle(method, self.path, self.headers, body, self.client_address[0])
             if result[0] == "stream":
                 self._sse(result[1])
                 return True
@@ -376,7 +377,13 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
             if self.path != "/api/cmd":
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
             length = int(self.headers.get("Content-Length") or 0)
+            if ctype != "application/json":
+                if length > 0:
+                    self._discard_body(length)
+                self._send_json({"ok": False, "error": "Content-Type must be application/json"}, 415)
+                return
             if length <= 0 or length > MAX_BODY:
                 self._discard_body(length)
                 self._send_json({"ok": False, "error": "bad request body size"}, 400)

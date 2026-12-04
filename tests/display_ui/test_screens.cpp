@@ -143,6 +143,25 @@ TEST(Screens, GoldenBootMarquee) {
   EXPECT_TRUE(matches_golden("boot_marquee_2s", c));
 }
 
+TEST(Screens, BootAddressScrollFinishesBeforeReturningToQr) {
+  const std::string addr = "beachref.local 192.168.4.1";
+  const DeviceStatus dev{WifiState::Connected, false, false};
+  const int tw = text_width("BEACHREF.LOCAL 192.168.4.1", TextStyle::Banner);
+  const uint64_t scroll_ms = static_cast<uint64_t>(tw + L::kWidth) * L::kScrollMsPerPixel;
+  ASSERT_GT(scroll_ms, L::kAddressAlternateMs);
+
+  MemoryCanvas past_5s, qr_again;
+  // 6 s into the text phase (t = 11000 ms): still scrolling text (only in y 9..22),
+  // not cut back to the QR code (which occupies y 3..27) at 5 s.
+  render_boot(past_5s, addr, dev, L::kAddressAlternateMs + 6000);
+  EXPECT_EQ(count_lit(past_5s, {0, 2, 30, 6}), 0);
+  EXPECT_GT(count_color(past_5s, colors::kBootText, {0, L::kBannerY, 64, 14}), 0);
+
+  // Once the full scroll completes, it alternates back to the QR code.
+  render_boot(qr_again, addr, dev, L::kAddressAlternateMs + scroll_ms + 100);
+  EXPECT_GT(count_lit(qr_again, {0, 2, 30, 6}), 25);
+}
+
 TEST(Screens, GoldenAddressQr) {
   MemoryCanvas c;
   render_boot(c, "beachref.local 192.168.43.57", DeviceStatus{WifiState::Connected, false, false}, 1000);
@@ -285,4 +304,38 @@ TEST(Screens, ClimateHeatColours) {
   EXPECT_EQ(first_lit(draw_banner(*d.current(0), 0)), colors::kSwitch);
   d.show_climate(true, 60, 30, 8, 0);
   EXPECT_EQ(first_lit(draw_banner(*d.current(0), 0)), colors::kStatusError);
+}
+
+TEST(Frame, OverlaysTakePriorityOverMatchOver) {
+  MatchEngine e = et::make_engine(et::make_config());
+  et::add_points(e, Team::A, 21);
+  ASSERT_TRUE(e.is_match_over());
+  const DeviceStatus dev{WifiState::Connected, false, false};
+  const DisplayModel m = make_display_model(e, dev);
+
+  auto check_overlay = [&](BannerDirector& d, uint64_t during_ms, uint64_t after_ms) {
+    MemoryCanvas active, expired, match_over;
+    render_frame(active, m, d, during_ms);
+    render_match_over(match_over, m, during_ms);
+    draw_status_pixel(match_over, dev, during_ms);
+    EXPECT_NE(active.to_rgb_bytes(), match_over.to_rgb_bytes());
+
+    d.update(m, after_ms);
+    render_frame(expired, m, d, after_ms);
+    render_match_over(match_over, m, after_ms);
+    draw_status_pixel(match_over, dev, after_ms);
+    EXPECT_EQ(expired.to_rgb_bytes(), match_over.to_rgb_bytes());
+  };
+
+  BannerDirector d_break;
+  d_break.start_break(60, 1000);
+  check_overlay(d_break, 2000, 65000);  // past break + 3 s TIME banner
+
+  BannerDirector d_msg;
+  d_msg.show_message("HELLO", 4, 1000);
+  check_overlay(d_msg, 2000, 6000);
+
+  BannerDirector d_climate;
+  d_climate.show_climate(true, 41, 30, 8, 1000);
+  check_overlay(d_climate, 2000, 10000);
 }

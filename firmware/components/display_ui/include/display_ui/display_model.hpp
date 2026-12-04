@@ -73,6 +73,10 @@ struct DisplayModel {
 
 /// Fallback when a configured team colour is black (invisible on the panel).
 inline constexpr Rgb kDefaultTeamColor[2] = {Rgb::from_hex(0x00A0FF), Rgb::from_hex(0xFF2020)};
+/// Maximum R+G+B channel sum for team score colours (keeps bright custom
+/// colours such as #FFFFFF within the 1.5 A / 2.0 A panel power budget).
+inline constexpr int kMaxTeamColorSum = 420;
+Rgb clamp_team_color(Rgb c);
 
 DisplayModel make_display_model(const MatchEngine& engine, const DeviceStatus& device = {});
 

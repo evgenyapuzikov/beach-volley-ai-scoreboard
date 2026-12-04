@@ -119,7 +119,7 @@ class Board:
     def http(self, method: str, path: str, body=None, cookie: str | None = None):
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.base + path, data=data, method=method)
-        if data is not None:
+        if data is not None or method in ("POST", "PUT", "DELETE"):
             req.add_header("Content-Type", "application/json")
         if cookie:
             req.add_header("Cookie", cookie)

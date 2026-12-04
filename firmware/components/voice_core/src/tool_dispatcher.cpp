@@ -362,8 +362,9 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     return r;
   } else if (name == "change_settings") {
     MatchConfig cfg = engine_.config();
+    int win_points = cfg.win_points;
     std::string first;
-    const bool ok = opt_int(args, "win_points", &cfg.win_points) &&
+    const bool ok = opt_int(args, "win_points", &win_points) &&
                     opt_int(args, "side_switch_interval", &cfg.side_switch_interval) &&
                     opt_int(args, "side_switch_at", &cfg.side_switch_at) &&
                     opt_int(args, "best_of_sets", &cfg.best_of_sets) &&
@@ -380,8 +381,26 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     Team first_team = Team::A;
     if (!first.empty() && !parse_team(first, &first_team))
       return failure(name, "\"first_server_team\" must be \"A\" or \"B\"");
-    if (cfg.win_points != engine_.config().win_points && cfg.point_cap != 0 && cfg.point_cap <= cfg.win_points)
-      cfg.point_cap = 0;  // a cap below the new target would be invalid: drop it
+    if (!first.empty()) {
+      const bool at_set_start =
+          engine_.phase() == Phase::SetOver ||
+          (engine_.phase() == Phase::InProgress && engine_.score(Team::A) == 0 && engine_.score(Team::B) == 0);
+      if (!at_set_start)
+        return failure(name, "the first server can only be chosen before the first point of a set");
+    }
+    if (args.get("win_points")) {
+      const bool in_decider =
+          (engine_.phase() == Phase::InProgress && engine_.is_deciding_set(engine_.current_set())) ||
+          (engine_.phase() == Phase::SetOver && engine_.is_deciding_set(engine_.current_set() + 1));
+      if (in_decider) {
+        cfg.deciding_set_points = win_points;
+        if (cfg.deciding_set_point_cap != 0 && cfg.deciding_set_point_cap <= cfg.deciding_set_points)
+          cfg.deciding_set_point_cap = 0;
+      } else {
+        cfg.win_points = win_points;
+        if (cfg.point_cap != 0 && cfg.point_cap <= cfg.win_points) cfg.point_cap = 0;
+      }
+    }
     std::string why;
     const Status s = engine_.update_config(cfg, &why);
     if (s != Status::Ok) return failure(name, why.empty() ? to_string(s) : why);
@@ -459,14 +478,21 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
   std::string said = announcement(engine_);
   if (name == "change_settings") {
     const MatchConfig& c = engine_.config();
-    said = "Sets to " + std::to_string(c.win_points) + " points" +
-           (c.best_of_sets > 1 ? ", best of " + std::to_string(c.best_of_sets) : std::string(", one set")) +
-           ". " + side_switch_phrase(engine_.side_switch_interval(engine_.current_set()), c.side_switch_at) + " " + said;
+    const int active_set = (engine_.phase() == Phase::SetOver && engine_.current_set() + 1 < c.best_of_sets)
+                               ? engine_.current_set() + 1
+                               : engine_.current_set();
+    const bool decider = engine_.is_deciding_set(active_set);
+    said = (decider ? "Deciding set to " + std::to_string(engine_.set_target(active_set)) + " points."
+                    : "Sets to " + std::to_string(c.win_points) + " points" +
+                          (c.best_of_sets > 1 ? ", best of " + std::to_string(c.best_of_sets) : std::string(", one set")) +
+                          ".") +
+           " " + side_switch_phrase(engine_.side_switch_interval(active_set), c.side_switch_at) + " " + said;
     w.key("settings").begin_object();
     w.kv("win_points", c.win_points).kv("best_of_sets", c.best_of_sets);
-    w.kv("side_switch_interval", engine_.side_switch_interval(engine_.current_set()));
+    w.kv("side_switch_interval", engine_.side_switch_interval(active_set));
     w.kv("side_switch_at", c.side_switch_at);
     w.kv("players_per_team", c.players_per_team);
+    if (c.best_of_sets > 1) w.kv("deciding_set_points", c.deciding_set_points);
     w.end_object();
   } else if (name == "start_timeout") {
     const std::string who = r.timeout.has_team ? " " + engine_.config().team(r.timeout.team).name : "";

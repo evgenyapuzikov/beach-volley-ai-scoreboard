@@ -145,6 +145,24 @@ TEST(UpdateConfig, NotAfterTheMatch) {
   EXPECT_EQ(e.update_config(with(e.config(), 25)), Status::InvalidState);
 }
 
+TEST(UpdateConfig, ClearsUndoHistoryAfterFirstPoint) {
+  auto e = make_engine(make_config());
+  add_points(e, Team::A, 12);
+  add_points(e, Team::B, 10);
+  e.add_point(Team::A);  // 13-10
+  add_points(e, Team::B, 2);  // 13-12
+  ASSERT_EQ(e.update_config(with(e.config(), 11)), Status::Ok);
+  EXPECT_FALSE(e.can_undo());
+  EXPECT_EQ(e.undo_last_point(), Status::NothingToUndo);
+  EXPECT_EQ(e.score(Team::A), 13);
+  EXPECT_EQ(e.score(Team::B), 12);
+  // New points scored after the settings change remain undoable up to 13-12.
+  e.add_point(Team::B);  // 13-13
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  EXPECT_EQ(e.score(Team::B), 12);
+  EXPECT_EQ(e.undo_last_point(), Status::NothingToUndo);
+}
+
 // ---- Team timeouts -----------------------------------------------------------------
 
 TEST(Timeouts, OnePerTeamPerSet) {
