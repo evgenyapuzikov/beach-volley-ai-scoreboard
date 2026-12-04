@@ -152,6 +152,18 @@ std::string json_text(const JsonValue& v) {
   return std::move(w).str();
 }
 
+JsonValue without_cmd_meta(const JsonValue& req) {
+  JsonValue out;
+  out.type = JsonValue::Type::Object;
+  for (std::size_t i = 0; i < req.keys.size(); ++i) {
+    const std::string& k = req.keys[i];
+    if (k == "cmd" || k == "now_ms") continue;
+    out.keys.push_back(k);
+    out.items.push_back(req.items[i]);
+  }
+  return out;
+}
+
 // Tools that change the match: saved so the match survives a restart.
 bool changes_match(const std::string& tool) {
   return tool == "start_match" || tool == "add_point" || tool == "undo_last_point" ||
@@ -555,9 +567,9 @@ std::string Session::handle(const std::string& line, uint64_t clock_ms) {
     return std::move(w).str();
   }
 
-  // Direct form, e.g. {"cmd":"add_point","team":"A"} (extra keys are ignored).
+  // Direct form, e.g. {"cmd":"add_point","team":"A"} (cmd / now_ms stripped).
   for (const std::string& tool : voice::ToolDispatcher::tool_names())
-    if (cmd == tool) return run_tool(cmd, req).json;
+    if (cmd == tool) return run_tool(cmd, without_cmd_meta(req)).json;
 
   // LLM form: {"cmd":"tool","name":"add_point","args":{"team":"A"}}.
   if (cmd == "tool") {

@@ -83,6 +83,31 @@ bool parse_team(const std::string& s, Team* out) {
   else return false;
   return true;
 }
+bool parse_point_reason(const std::string& s, PointReason* out) {
+  for (int i = 0; i < static_cast<int>(PointReason::kCount); ++i) {
+    const auto r = static_cast<PointReason>(i);
+    if (s == to_string(r)) {
+      *out = r;
+      return true;
+    }
+  }
+  return false;
+}
+bool check_keys(const JsonValue& a, std::initializer_list<const char*> allowed, std::string* bad) {
+  for (const std::string& k : a.keys) {
+    bool found = false;
+    for (const char* ok : allowed)
+      if (k == ok) {
+        found = true;
+        break;
+      }
+    if (!found) {
+      *bad = k;
+      return false;
+    }
+  }
+  return true;
+}
 bool parse_color(const std::string& s, uint32_t* out) {
   if (s.size() != 7 || s[0] != '#') return false;
   uint32_t v = 0;
@@ -257,25 +282,37 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
   bool with_events = false;
   ToolResult r;
 
+  std::string unknown;
+  auto reject_unknown = [&args, &unknown](std::initializer_list<const char*> allowed) {
+    return !check_keys(args, allowed, &unknown);
+  };
+
   if (name == "add_point") {
+    if (reject_unknown({"team", "reason"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     std::string team_s, reason_s = "normal";
     Team team = Team::A;
+    PointReason reason = PointReason::Normal;
     if (!opt_string(args, "team", &team_s) || !parse_team(team_s, &team))
       return failure(name, "\"team\" must be \"A\" or \"B\"");
-    if (!opt_string(args, "reason", &reason_s)) return failure(name, "\"reason\" must be a string");
-    status = engine_.add_point(team, point_reason_from_string(reason_s), now_ms).status;
+    if (!opt_string(args, "reason", &reason_s) || !parse_point_reason(reason_s, &reason))
+      return failure(name, "\"reason\" must be \"normal\", \"ace\", \"block\", \"out\" or \"net\"");
+    status = engine_.add_point(team, reason, now_ms).status;
     changed = status == Status::Ok;
     with_events = changed;
     if (changed) break_until_ms_ = 0;  // play resumed: the panel ends the countdown
   } else if (name == "undo_last_point") {
+    if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     status = engine_.undo_last_point();
     changed = status == Status::Ok;
   } else if (name == "query_status") {
+    if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     // read-only
   } else if (name == "swap_sides") {
+    if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     engine_.swap_sides();
     changed = true;
   } else if (name == "set_sides") {
+    if (reject_unknown({"left_team"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     std::string s;
     Team left = Team::A;
     if (!opt_string(args, "left_team", &s) || !parse_team(s, &left))
@@ -283,10 +320,16 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     engine_.set_left_team(left);
     changed = true;
   } else if (name == "reset_match") {
+    if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     engine_.reset_match(now_ms);
     if (policy_) policy_->reset();
     changed = true;
   } else if (name == "start_match") {
+    if (reject_unknown({"win_points", "best_of_sets", "deciding_set_points", "point_cap", "deciding_set_point_cap",
+                        "side_switch_interval", "side_switch_at", "technical_timeout_at", "players_per_team",
+                        "win_by_two", "auto_swap_sides", "technical_timeout_enabled", "team_a_name", "team_b_name",
+                        "team_a_players", "team_b_players", "team_a_color", "team_b_color", "first_server_team"}))
+      return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     MatchConfig cfg;
     std::string first = "A", color_a, color_b;
     const bool ok =
@@ -323,6 +366,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     if (policy_) policy_->reset();
     changed = true;
   } else if (name == "show_text") {
+    if (reject_unknown({"text", "seconds"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     std::string text;
     int seconds = 5;
     if (!opt_string(args, "text", &text) || !opt_int(args, "seconds", &seconds))
@@ -342,6 +386,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     r.json = std::move(w).str();
     return r;
   } else if (name == "show_climate") {
+    if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     r.show_climate = true;
     JsonWriter w;
     w.begin_object().kv("ok", true).kv("tool", name);
@@ -361,6 +406,9 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     r.json = std::move(w).str();
     return r;
   } else if (name == "change_settings") {
+    if (reject_unknown({"win_points", "side_switch_interval", "side_switch_at", "best_of_sets", "players_per_team",
+                        "first_server_team"}))
+      return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     MatchConfig cfg = engine_.config();
     int win_points = cfg.win_points;
     std::string first;
@@ -408,15 +456,13 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
       return failure(name, "the first server can only be chosen before the first point of a set");
     changed = true;
   } else if (name == "start_timeout") {
+    if (reject_unknown({"team", "seconds"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     std::string team_s;
     int seconds = kTimeoutSeconds;
     if (!opt_string(args, "team", &team_s) || !opt_int(args, "seconds", &seconds))
       return failure(name, "start_timeout: \"team\" must be a string and \"seconds\" an integer");
     if (seconds < kMinTimeoutSeconds || seconds > kMaxTimeoutSeconds)
       return failure(name, "\"seconds\" must be 10..120");
-    r.timeout.start = true;
-    r.timeout.seconds = static_cast<uint32_t>(seconds);
-    break_until_ms_ = 0;  // the timeout replaces a running break on the panel
     if (!team_s.empty()) {
       if (!parse_team(team_s, &r.timeout.team)) return failure(name, "\"team\" must be \"A\" or \"B\"");
       r.timeout.has_team = true;
@@ -426,15 +472,21 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
       if (s != Status::Ok) return failure(name, "a timeout is only possible during a set");
       changed = true;
     }
+    r.timeout.start = true;
+    r.timeout.seconds = static_cast<uint32_t>(seconds);
+    break_until_ms_ = 0;  // the timeout replaces a running break on the panel
   } else if (name == "end_timeout" || name == "stop_timer") {
+    if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     r.timeout.end = true;
     break_until_ms_ = 0;
   } else if (name == "pair_watch") {
+    if (reject_unknown({"seconds"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     int seconds = kPairingSeconds;
     if (!opt_int(args, "seconds", &seconds)) return failure(name, "pair_watch: \"seconds\" must be an integer");
     if (seconds < 10 || seconds > 600) return failure(name, "\"seconds\" must be 10..600");
     r.pairing_seconds = seconds;
   } else if (name == "start_timer") {
+    if (reject_unknown({"seconds"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     int seconds = 0;
     if (!args.get("seconds") || !opt_int(args, "seconds", &seconds))
       return failure(name, "start_timer: \"seconds\" (integer) is required");
@@ -445,8 +497,10 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     r.timeout.seconds = static_cast<uint32_t>(seconds);
     break_until_ms_ = now_ms + static_cast<uint64_t>(seconds) * 1000u;
   } else if (name == "show_address") {
+    if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     r.show_address = true;
   } else if (name == "change_brightness") {
+    if (reject_unknown({"step", "percent"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     int step = 0, percent = -1;
     if (!opt_int(args, "step", &step) || !opt_int(args, "percent", &percent))
       return failure(name, "change_brightness: \"step\" and \"percent\" must be integers");
@@ -460,6 +514,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     brightness_percent_ = target;
     r.brightness_percent = target;
   } else if (name == "set_commentary") {
+    if (reject_unknown({"level"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     std::string level_s;
     CommentaryLevel level = CommentaryLevel::Helpful;
     if (!opt_string(args, "level", &level_s) || !parse_commentary_level(level_s, &level))

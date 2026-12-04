@@ -185,7 +185,7 @@ extern "C" void app_main(void) {
   xTaskCreatePinnedToCore(display_task, "display", 6144, &display_args, 5, nullptr, 1);
 
 #if CONFIG_BEACHREF_DEMO_MATCH
-  xTaskCreate(demo_task, "demo", 4096, &host, 3, nullptr);
+  xTaskCreate(demo_task, "demo", 6144, &host, 3, nullptr);
   ESP_LOGI(kTag, "demo match running (CONFIG_BEACHREF_DEMO_MATCH)");
 #endif
 }

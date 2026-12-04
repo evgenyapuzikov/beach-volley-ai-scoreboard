@@ -184,6 +184,7 @@ class AdminCore {
   static constexpr uint64_t kLockoutMs = 60 * 1000;
   static constexpr uint64_t kFailDecayMs = 15ull * 60 * 1000;
   static constexpr std::size_t kMaxLockoutClients = 16;
+  static constexpr std::size_t kMaxSessions = 16;
   static constexpr std::size_t kMaxHistory = 50;
   static constexpr std::size_t kMaxNetworks = 5;
   /// Watch protocol (docs/watch_protocol.md): version and how many watches'

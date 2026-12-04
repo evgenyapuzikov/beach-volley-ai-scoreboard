@@ -9,7 +9,8 @@ The SPA files and the `/events` stream are served by the adapters. Any change he
 must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 
 - Base path `/api/v1`. JSON in and out (`Content-Type: application/json` is
-  required on requests with a body; other types get **415**).
+  required on all `POST`, `PUT` and `DELETE` requests, with or without a body;
+  other types get **415**).
 - Success: `{"ok": true, ...}`. Errors: `{"ok": false, "error": "..."}` with
   **400** bad input, **401** PIN session required, **403** wrong current PIN,
   **404** unknown, **409** conflicts with the match state, **429** login
@@ -162,7 +163,7 @@ Every reply is `{ok, tournament}`:
 ## LLM (PIN)
 
 `GET /llm` → `{provider, model, api_key_set}`.
-`PUT /llm {provider?, model?, api_key?}`: `provider` is `gemini` / `openrouter`
+`PUT /llm {provider?, model?, api_key?}`: `provider` is `gemini` / `openrouter` / `openrouter_audio`
 / `openai` / `anthropic` / `groq`; `model` is 0–64 chars, `""` = the
 provider's default (a new provider without a model resets it to `""`);
 `api_key` is write-only, and `""` removes it. The simulator's voice service

@@ -111,7 +111,7 @@
       <h3>Standings</h3>
       <table class="tbl" id="tourTable"></table>
       <h3>Table</h3>
-      <div class="scroll"><table class="grid" id="tourGrid"></table></div>
+      <div class="scroll"><table class="matrix" id="tourGrid"></table></div>
       <h3>Games <span class="hint" id="tourProgress"></span></h3>
       <ul id="tourGames" class="list"></ul>
       <div class="row"><button id="tourEnd" class="danger">End tournament</button></div>
@@ -216,7 +216,7 @@
     <h2>Admin PIN</h2>
     <input id="loginPin" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN" required>
     <p id="loginErr" class="err" role="alert"></p>
-    <div class="row"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Unlock</button></div>
+    <div class="row"><button class="primary" value="ok">Unlock</button><button value="cancel" formnovalidate>Cancel</button></div>
   </form>
 </dialog>
 

@@ -18,6 +18,7 @@ Header: [`match_engine/match_engine.hpp`](../firmware/components/match_engine/in
 | `point_cap` | `0` (none) | regular sets; must be > `win_points`, ≤ 255 |
 | `deciding_set_point_cap` | `0` (none) | deciding set; must be > `deciding_set_points` |
 | `side_switch_interval` | `-1` (auto) | auto = 7 when the set target ≥ 21, else 5; `0` = no side switches (no `SWITCH` banner, no `<-->` sign, no automatic swap, `points_until_side_switch` is `null`); `1..255` = every N points in every set |
+| `side_switch_at` | `0` (off) | instead of the interval: switch once per set when a team first reaches this score (e.g. `6` in tournament games to `11`); `0..255` |
 | `auto_swap_sides` | `true` | swap the board orientation at each side switch |
 | `technical_timeout_enabled` | `true` | |
 | `technical_timeout_at` | `21` | flagged at this set total, only in sets whose target ≥ it |
@@ -33,7 +34,7 @@ without touching the running match if the config is bad.
 `change_settings` tool, voice "play to fifteen"): before the first point
 anything may change (the match restarts at 0-0, keeping sides, clock and a
 "left serves" choice). After it only `win_points`, `deciding_set_points`, the
-caps, `side_switch_interval`, `auto_swap_sides`, the technical timeout and
+caps, `side_switch_interval`, `side_switch_at`, `auto_swap_sides`, the technical timeout and
 `timeouts_per_set`, plus `best_of_sets` while no set is finished. The current
 set must not already be won under the new rules (13-10 → "play to 11" is
 refused; 16-15 → "play to 15" is fine with win-by-two). Set/match point and

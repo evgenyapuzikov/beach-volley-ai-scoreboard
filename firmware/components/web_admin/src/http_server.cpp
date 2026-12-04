@@ -184,7 +184,7 @@ void events_task(void*) {
         ok = send_chunk(c.req, "data: {\"status\":" + status + "}\n\n");
         c.last = status;
         c.last_send_ms = t;
-      } else if (t - c.last_send_ms >= 15000) {
+      } else if (t - c.last_send_ms >= 5000) {
         ok = send_chunk(c.req, ": keep-alive\n\n");  // detects closed connections too
         c.last_send_ms = t;
       }
@@ -274,7 +274,7 @@ bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* li
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.stack_size = 8192;  // JSON + PBKDF2 for the PIN
   config.uri_match_fn = httpd_uri_match_wildcard;
-  config.max_open_sockets = 7;
+  config.max_open_sockets = 10;
   config.lru_purge_enable = true;  // phones open many connections
   config.core_id = 0;              // keep the display task (core 1) undisturbed
   httpd_handle_t server = nullptr;

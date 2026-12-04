@@ -35,12 +35,12 @@ class MatchEngine {
   /// Changes the settings of the running match ("play to 15", "switch every
   /// 5"). Before the first point any setting may change (the match restarts
   /// at 0-0 with the same sides and clock). After it only win_points,
-  /// deciding_set_points, the caps, side_switch_interval, auto_swap_sides,
-  /// the technical timeout and timeouts_per_set may change, plus best_of_sets
-  /// while no set is finished; the current set must not already be won under
-  /// the new rules. Side switches keep counting the set total (the next one
-  /// is at the next multiple of the new interval). Not undoable: undo only
-  /// reverts points. InvalidConfig / InvalidState with `error` otherwise.
+  /// deciding_set_points, the caps, side_switch_interval, side_switch_at,
+  /// auto_swap_sides, the technical timeout and timeouts_per_set may change, plus
+  /// best_of_sets while no set is finished; the current set must not already be
+  /// won under the new rules. Side switches keep counting the set total (the
+  /// next one is at the next multiple of the new interval). Not undoable: undo
+  /// only reverts points. InvalidConfig / InvalidState with `error` otherwise.
   Status update_config(const MatchConfig& config, std::string* error = nullptr);
 
   /// Moves from Phase::SetOver into the next set. Called implicitly by

@@ -5,7 +5,7 @@
 // radio, so no saved-network handling, scan or setup hotspot; everything on
 // top (HTTP server, admin page, REST API, NVS, LittleFS, SNTP, mDNS) is the
 // board's own code. Port 80 is reached from the host through QEMU's hostfwd
-// (firmware/tools/qemu.sh).
+// (firmware/tools/qemu.py).
 #include "sdkconfig.h"
 
 #if CONFIG_BEACHREF_TARGET_QEMU

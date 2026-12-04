@@ -16,8 +16,9 @@ http://{$SITE_HOST} {
 {$SITE_HOST}:8080 {
 	encode gzip
 
-	# Watch endpoints: open, like on the board (they only change the score; set a
-	# watch token on the admin page to protect them).
+	# Watch endpoint: open, like on the board (scoring, timeouts/timers, new
+	# match, settings, and tournament next_game; set a watch token on the
+	# admin page to protect it).
 	@watch path /watch
 	handle @watch {
 		reverse_proxy app:8064

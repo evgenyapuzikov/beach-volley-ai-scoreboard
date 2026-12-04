@@ -50,7 +50,31 @@ def system_prompt(persona: dict, status: dict, language: str = "English") -> str
 
 # ---- Score guard ------------------------------------------------------------------------
 
-_PAIR = re.compile(r"\b(\d{1,3})\s*(?:-|–|:|to)\s*(\d{1,3})\b")
+_PAIR = re.compile(r"\b(\d{1,3})\s*(-|–|:|to)\s*(\d{1,3})\b", re.IGNORECASE)
+_CLOCK_AMPM = re.compile(r"^\s*(?:am|pm)\b", re.IGNORECASE)
+_RUN_WORD = re.compile(r"^\s+(?:run|streak)\b", re.IGNORECASE)
+
+
+def _ignore_pair(text: str, m: re.Match) -> bool:
+    sep = m.group(2)
+    right = m.group(3)
+    tail = text[m.end():]
+    if sep == ":" and ((len(right) == 2 and right.startswith("0")) or _CLOCK_AMPM.match(tail)):
+        return True
+    if int(right) == 0 and _RUN_WORD.match(tail):
+        return True
+    return False
+
+
+def _scrub_scores(text: str, status: dict) -> str:
+    """Replaces numeric scores in previous replies so stale numbers do not
+    re-enter future prompts (CLAUDE.md invariant #1)."""
+    out = _PAIR.sub(lambda m: m.group(0) if _ignore_pair(text, m) else "<score>", text)
+    for team in ("A", "B"):
+        name = status["teams"][team]
+        out = re.sub(r"(" + re.escape(name) + r"\s*(?:,|:|on|have|has)?\s+)\d{1,3}\b",
+                     r"\1<score>", out, flags=re.IGNORECASE)
+    return out
 
 
 def score_violations(text: str, status: dict, extra_pairs: list[tuple[int, int]] = ()) -> list[str]:
@@ -66,7 +90,9 @@ def score_violations(text: str, status: dict, extra_pairs: list[tuple[int, int]]
         allowed |= {(x, y), (y, x)}
     bad = []
     for m in _PAIR.finditer(text):
-        pair = (int(m.group(1)), int(m.group(2)))
+        if _ignore_pair(text, m):
+            continue
+        pair = (int(m.group(1)), int(m.group(3)))
         if pair not in allowed:
             bad.append(m.group(0))
     for team in ("A", "B"):
@@ -151,5 +177,5 @@ class Referee:
             result.guarded = True
         result.text = final
         if final:
-            self.memory = (self.memory + [final])[-MEMORY_TURNS:]
+            self.memory = (self.memory + [_scrub_scores(final, fresh)])[-MEMORY_TURNS:]
         return result

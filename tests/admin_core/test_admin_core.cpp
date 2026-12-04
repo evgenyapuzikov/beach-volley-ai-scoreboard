@@ -393,6 +393,8 @@ TEST_F(AdminCoreTest, WifiNetworks) {
   EXPECT_EQ(err(req("DELETE", "/api/v1/wifi/networks/Home")), "unknown network");
   EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/N%200").status, 404);  // decoded "N 0"
   EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/N0").status, 200);
+  EXPECT_EQ(req("POST", "/api/v1/wifi/networks", R"({"ssid":"Cafe/Bar"})").status, 200);
+  EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/Cafe%2FBar").status, 200);
   EXPECT_EQ(parse(req("GET", "/api/v1/wifi/scan")).get("networks")->items.size(), 1u);
 }
 
@@ -1021,4 +1023,54 @@ TEST_F(AdminCoreTest, WatchNextGameAndTournamentFields) {
   EXPECT_EQ(r.get("s")->get("tg")->text, "2/15");  // waiting for game 2 ...
   EXPECT_TRUE(r.get("s")->get("tq")->boolean);
   EXPECT_EQ(r.get("s")->get("tp")->text, "12|34");  // ... while game 1's result is on the board
+}
+
+TEST_F(AdminCoreTest, LockedClientIsNotEvictedByUnlockedFailuresAndSessionsAreBounded) {
+  auto req_from = [this](const std::string& method, const std::string& target, const std::string& body,
+                         const std::string& cid) {
+    HttpRequest r;
+    r.method = method;
+    r.target = target;
+    r.body = body;
+    r.client_id = cid;
+    r.headers.push_back({"content-type", "application/json"});
+    return core.handle(r);
+  };
+
+  set_pin("1234");
+  cookie.clear();
+  for (int i = 0; i < AdminCore::kMaxFailedLogins; ++i)
+    EXPECT_EQ(req_from("POST", "/api/v1/auth/login", R"({"pin":"9999"})", "10.0.0.1").status, 401);
+  EXPECT_EQ(req_from("POST", "/api/v1/auth/login", R"({"pin":"1234"})", "10.0.0.1").status, 429);
+
+  // Fill remaining lockout slots with newer unlocked single failures: locked client stays locked.
+  for (std::size_t i = 0; i < AdminCore::kMaxLockoutClients + 4; ++i) {
+    clock.ms += 10;
+    EXPECT_EQ(req_from("POST", "/api/v1/auth/login", R"({"pin":"9999"})",
+                       "10.0.1." + std::to_string(i + 1)).status, 401);
+  }
+  EXPECT_EQ(req_from("POST", "/api/v1/auth/login", R"({"pin":"1234"})", "10.0.0.1").status, 429);
+
+  // Sessions are capped at kMaxSessions (oldest dropped first).
+  std::vector<std::string> issued;
+  for (std::size_t i = 0; i < AdminCore::kMaxSessions + 2; ++i) {
+    clock.ms += 1000;
+    ++random.next;  // stride 33 (coprime to 256) avoids 8-call uint8_t wraparound
+    HttpResponse res = req_from("POST", "/api/v1/auth/login", R"({"pin":"1234"})", "10.0.2.1");
+    ASSERT_EQ(res.status, 200);
+    std::string sc;
+    for (const auto& h : res.headers)
+      if (h.first == "Set-Cookie") sc = h.second.substr(0, h.second.find(';'));
+    issued.push_back(sc);
+  }
+  HttpRequest old_req{"GET", "/api/v1/settings", {{"Cookie", issued.front()}}, "", "10.0.2.1"};
+  EXPECT_EQ(core.handle(old_req).status, 401);
+  HttpRequest new_req{"GET", "/api/v1/settings", {{"Cookie", issued.back()}}, "", "10.0.2.1"};
+  EXPECT_EQ(core.handle(new_req).status, 200);
+
+  // Case-insensitive Content-Type (RFC 9110) is accepted.
+  HttpRequest upper_ct{
+      "POST", "/api/v1/match/point", {{"Content-Type", "Application/JSON; charset=utf-8"}}, R"({"team":"A"})",
+      "10.0.2.1"};
+  EXPECT_EQ(core.handle(upper_ct).status, 200);
 }

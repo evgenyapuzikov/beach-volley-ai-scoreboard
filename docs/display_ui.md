@@ -8,8 +8,10 @@ no platform headers, no exceptions/RTTI, no clock reads. It only *reads* the
 | Header | Purpose |
 |---|---|
 | [`canvas.hpp`](../firmware/components/display_ui/include/display_ui/canvas.hpp) | `Rgb`, `ICanvas`, `MemoryCanvas`, `frame_stats()` (lit pixels, estimated current) |
-| [`fonts.hpp`](../firmware/components/display_ui/include/display_ui/fonts.hpp) | 12×24 score digits, 5×7 text (Banner style = 5×14), 3×5 tiny digits |
-| [`display_model.hpp`](../firmware/components/display_ui/include/display_ui/display_model.hpp) | `DisplayModel` snapshot + `make_display_model(engine, device_status)` |
+| [`fonts.hpp`](../firmware/components/display_ui/include/display_ui/fonts.hpp) | 12×24 score digits (`varsity` / `classic`, 5 styles via `DigitLook`), 5×7 text (Banner = 5×14), 3×5 tiny digits |
+| [`qr.hpp`](../firmware/components/display_ui/include/display_ui/qr.hpp) | QR code generator (versions 1–2, level L, alphanumeric) for the `HTTP://<ip>` screen |
+| [`tournament_screen.hpp`](../firmware/components/display_ui/include/display_ui/tournament_screen.hpp) | Pairing, game result, and final standings screens between tournament games |
+| [`display_model.hpp`](../firmware/components/display_ui/include/display_ui/display_model.hpp) | `DisplayModel` snapshot + `make_display_model(engine, device_status)` (incl. `digit_font`/`digit_style`) |
 | [`banner_director.hpp`](../firmware/components/display_ui/include/display_ui/banner_director.hpp) | Which banner to show, when, for how long |
 | [`thermal.hpp`](../firmware/components/display_ui/include/display_ui/thermal.hpp) | Overheat dimming from the box temperature; panel brightness from the admin setting |
 | [`renderer.hpp`](../firmware/components/display_ui/include/display_ui/renderer.hpp) | Layout constants, screens, `render_frame()` |
@@ -25,8 +27,10 @@ banners.update(m, now_ms);
 render_frame(canvas, m, banners, now_ms);   // ends with canvas.present()
 ```
 
-`render_frame` shows the match-over screen if the match is decided, else the
-active banner, else the scoreboard; the status pixel is drawn on every screen.
+`render_frame` shows overlay banners (`Countdown`, `Break`, `TimeUp`,
+`Message`, `Climate`) first, else `match_over` if the match is decided, else
+any active game banner, else the scoreboard; the status pixel is drawn on
+every screen.
 
 ## Scoreboard layout
 

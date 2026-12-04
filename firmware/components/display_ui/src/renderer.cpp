@@ -57,6 +57,24 @@ void draw_team_score(ICanvas& canvas, int score, int area_x, Rgb color, DigitLoo
   draw_text(canvas, s, area_x + (kTeamAreaWidth - w) / 2, y, color, TextStyle::Banner);
 }
 
+void draw_big_countdown(ICanvas& canvas, int seconds, Rgb color, DigitLook look) {
+  if (seconds < 0) seconds = 0;
+  const std::string s = std::to_string(seconds);
+  if (s.size() <= 3) {
+    const int n = static_cast<int>(s.size());
+    const int w = n * kScoreDigitWidth + (n - 1) * kDigitGap;
+    int x = (kWidth - w) / 2;
+    for (char c : s) {
+      draw_score_digit(canvas, c - '0', x, kDigitY, color, look);
+      x += kScoreDigitWidth + kDigitGap;
+    }
+    return;
+  }
+  const int w = text_width(s, TextStyle::Banner);
+  const int y = kDigitY + (kScoreDigitHeight - text_height(TextStyle::Banner)) / 2;
+  draw_text(canvas, s, (kWidth - w) / 2, y, color, TextStyle::Banner);
+}
+
 void draw_big_time(ICanvas& canvas, int seconds, Rgb color, DigitLook look) {
   if (seconds < 0) seconds = 0;
   const int minutes = seconds / 60;
@@ -226,7 +244,7 @@ void render_banner(ICanvas& canvas, const DisplayModel& model, const Banner& ban
     if (banner.kind == BannerKind::Break) {
       draw_big_time(canvas, left, banner_color(model, banner), model.digits);
     } else {
-      draw_team_score(canvas, left, (kWidth - kTeamAreaWidth) / 2, banner_color(model, banner), model.digits);
+      draw_big_countdown(canvas, left, banner_color(model, banner), model.digits);
     }
     const std::string score = std::to_string(model.team(model.left_team).score) + "-" +
                               std::to_string(model.team(model.right_team()).score);

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -27,7 +28,11 @@ class JsonWriter {
     return *this;
   }
 
-  JsonWriter& value(const std::string& s) { return value(s.c_str()); }
+  JsonWriter& value(const std::string& s) {
+    comma();
+    write_string(s.data(), s.size());
+    return *this;
+  }
   JsonWriter& value(const char* s) {
     comma();
     write_string(s);
@@ -81,10 +86,11 @@ class JsonWriter {
     if (!first_ && !out_.empty()) out_ += ',';
     first_ = false;
   }
-  void write_string(const char* s) {
+  void write_string(const char* s) { write_string(s, std::strlen(s)); }
+  void write_string(const char* s, std::size_t len) {
     out_ += '"';
-    for (const char* p = s; *p; ++p) {
-      const auto c = static_cast<unsigned char>(*p);
+    for (std::size_t i = 0; i < len; ++i) {
+      const auto c = static_cast<unsigned char>(s[i]);
       switch (c) {
         case '"': out_ += "\\\""; break;
         case '\\': out_ += "\\\\"; break;

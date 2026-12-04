@@ -81,13 +81,13 @@ std::vector<std::string> split_path(const std::string& route) {
   std::string cur;
   for (char c : route) {
     if (c == '/') {
-      if (!cur.empty()) parts.push_back(cur);
+      if (!cur.empty()) parts.push_back(url_decode(cur, false));
       cur.clear();
     } else {
       cur += c;
     }
   }
-  if (!cur.empty()) parts.push_back(cur);
+  if (!cur.empty()) parts.push_back(url_decode(cur, false));
   if (parts.empty()) parts.push_back("");
   return parts;
 }
@@ -497,7 +497,10 @@ void AdminCore::record_pin_failure(const std::string& client, uint64_t now) {
   auto it = login_attempts_.find(client);
   if (it == login_attempts_.end() && login_attempts_.size() >= kMaxLockoutClients) {
     auto oldest = std::min_element(login_attempts_.begin(), login_attempts_.end(),
-                                   [](const auto& a, const auto& b) {
+                                   [now](const auto& a, const auto& b) {
+                                     const bool a_locked = now < a.second.locked_until_ms;
+                                     const bool b_locked = now < b.second.locked_until_ms;
+                                     if (a_locked != b_locked) return !a_locked;
                                      if (a.second.last_fail_ms != b.second.last_fail_ms)
                                        return a.second.last_fail_ms < b.second.last_fail_ms;
                                      return a.second.locked_until_ms < b.second.locked_until_ms;
@@ -516,6 +519,16 @@ void AdminCore::record_pin_failure(const std::string& client, uint64_t now) {
 void AdminCore::clear_pin_failures(const std::string& client) { login_attempts_.erase(client); }
 
 HttpResponse AdminCore::issue_session(uint64_t now) {
+  for (auto it = sessions_.begin(); it != sessions_.end();) {
+    if (it->second <= now) it = sessions_.erase(it);
+    else ++it;
+  }
+  while (sessions_.size() >= kMaxSessions) {
+    auto oldest = std::min_element(sessions_.begin(), sessions_.end(),
+                                   [](const auto& a, const auto& b) { return a.second < b.second; });
+    if (oldest == sessions_.end()) break;
+    sessions_.erase(oldest);
+  }
   uint8_t raw[32];
   p_.random->fill(raw, sizeof raw);
   const std::string token = crypto::base64url(raw, sizeof raw);
@@ -544,17 +557,17 @@ HttpResponse AdminCore::login(const std::string& client, const std::string& pin)
 
 HttpResponse AdminCore::handle(const HttpRequest& req) {
   const std::size_t q = req.target.find('?');
-  const std::string path = url_decode(req.target.substr(0, q), false);
+  const std::string raw_path = req.target.substr(0, q);
   const std::string query = q == std::string::npos ? "" : req.target.substr(q + 1);
 
   if (req.method == "POST" || req.method == "PUT" || req.method == "DELETE") {
     std::string ctype = req.header("Content-Type");
-    ctype = trim(ctype.substr(0, ctype.find(';')));
+    ctype = lower(trim(ctype.substr(0, ctype.find(';'))));
     if (ctype != "application/json") return error(415, "Content-Type must be application/json");
   }
-  if (path == "/watch") return watch(req);
-  if (path.rfind("/api/v1/", 0) != 0) return error(404, "not found");
-  return route(req, path.substr(8), query);
+  if (url_decode(raw_path, false) == "/watch") return watch(req);
+  if (raw_path.rfind("/api/v1/", 0) != 0) return error(404, "not found");
+  return route(req, raw_path.substr(8), query);
 }
 
 HttpResponse AdminCore::run_tool(const std::string& name, const std::string& args_json) {

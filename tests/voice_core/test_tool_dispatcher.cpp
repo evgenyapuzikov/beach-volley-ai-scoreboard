@@ -122,6 +122,10 @@ TEST(ToolDispatcher, ArgumentErrors) {
   EXPECT_TRUE(contains(r.call("fly").json, R"(unknown tool \"fly\")"));
   EXPECT_TRUE(contains(r.call("start_match", R"({"best_of_sets":2})").json, "best_of_sets"));
   EXPECT_TRUE(contains(r.call("start_match", R"({"win_points":"21"})").json, "wrong type"));
+  EXPECT_TRUE(contains(r.call("start_match", R"({"unknown_extra":42})").json, "unknown parameter"));
+  EXPECT_TRUE(contains(r.call("change_settings", R"({"points_to_win":15})").json, "unknown parameter"));
+  EXPECT_TRUE(contains(r.call("undo_last_point", R"({"x":1})").json, "unknown parameter"));
+  EXPECT_TRUE(contains(r.call("add_point", R"({"team":"A","reason":"spike"})").json, R"(\"reason\")"));
   EXPECT_EQ(r.engine.state().total_points, 0u);
 }
 
@@ -141,8 +145,7 @@ TEST(ToolDispatcher, StartMatchWithContractParameters) {
   Rig r;
   const ToolResult res = r.call("start_match", R"({"win_points":15,"best_of_sets":3,
       "point_cap":17,"team_a_name":"Sharks","team_a_players":["Kirill","Max"],
-      "team_b_name":"Gulls","team_b_players":["Olga","Ira"],"first_server_team":"B",
-      "unknown_extra":42})");
+      "team_b_name":"Gulls","team_b_players":["Olga","Ira"],"first_server_team":"B"})");
   ASSERT_TRUE(res.ok) << res.json;
   const MatchConfig& c = r.engine.config();
   EXPECT_EQ(c.win_points, 15);
@@ -490,4 +493,15 @@ TEST(ToolDispatcher, ChangeBrightnessStepsFromTheCurrentSetting) {
   EXPECT_FALSE(r.call("change_brightness", R"({"percent":2})").ok);
   EXPECT_FALSE(r.call("change_brightness", R"({"step":"up"})").ok);
   EXPECT_EQ(r.call("query_status").brightness_percent, -1);  // other tools leave it
+}
+
+TEST(ToolDispatcher, FailedStartTimeoutPreservesRunningBreakTimer) {
+  MatchEngine e;
+  ToolDispatcher d(e);
+  ASSERT_TRUE(d.call("start_timeout", R"({"team":"A"})", 1000).ok);  // Team A uses its 1 timeout
+  ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 2000).ok);
+  EXPECT_FALSE(d.call("start_timeout", R"({"team":"A"})", 3000).ok);  // CapacityExceeded
+  EXPECT_EQ(d.break_seconds_left(3000), 119u);
+  EXPECT_FALSE(d.call("start_timeout", R"({"team":"C"})", 3000).ok);  // bad team
+  EXPECT_EQ(d.break_seconds_left(3000), 119u);
 }

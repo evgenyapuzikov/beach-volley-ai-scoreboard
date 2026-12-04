@@ -7,5 +7,5 @@ nvs_keys,  data, nvs_keys, 0x10000,  0x1000,
 factory,   app,  factory,  0x20000,  0x600000,
 # ESP-SR wake-word / command models (Phase 4C).
 model,     data, spiffs,   0x620000, 0x400000,
-# LittleFS: web_ui (gzipped), prompts/, sound clips (Phase 4B/4C).
+# LittleFS: match history and player registry; prompts/ and sound clips in Phase 4C (web_ui is embedded in factory).
 storage,   data, littlefs, 0xA20000, 0x400000,

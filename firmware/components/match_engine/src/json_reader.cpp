@@ -148,7 +148,36 @@ class Parser {
       if (c == '"') return true;
       if (c < 0x20) return fail("control character in string");
       if (c != '\\') {
-        *out += static_cast<char>(c);
+        if (c < 0x80) {
+          *out += static_cast<char>(c);
+          continue;
+        }
+        auto next_cont = [this](unsigned char* b) {
+          if (eof()) return false;
+          *b = static_cast<unsigned char>(s_[i_++]);
+          return (*b & 0xC0) == 0x80;
+        };
+        unsigned char b1 = 0, b2 = 0, b3 = 0;
+        if (c >= 0xC2 && c <= 0xDF) {
+          if (!next_cont(&b1)) return fail("invalid UTF-8 in string");
+          *out += static_cast<char>(c);
+          *out += static_cast<char>(b1);
+        } else if (c >= 0xE0 && c <= 0xEF) {
+          if (!next_cont(&b1) || !next_cont(&b2)) return fail("invalid UTF-8 in string");
+          if ((c == 0xE0 && b1 < 0xA0) || (c == 0xED && b1 >= 0xA0)) return fail("invalid UTF-8 in string");
+          *out += static_cast<char>(c);
+          *out += static_cast<char>(b1);
+          *out += static_cast<char>(b2);
+        } else if (c >= 0xF0 && c <= 0xF4) {
+          if (!next_cont(&b1) || !next_cont(&b2) || !next_cont(&b3)) return fail("invalid UTF-8 in string");
+          if ((c == 0xF0 && b1 < 0x90) || (c == 0xF4 && b1 > 0x8F)) return fail("invalid UTF-8 in string");
+          *out += static_cast<char>(c);
+          *out += static_cast<char>(b1);
+          *out += static_cast<char>(b2);
+          *out += static_cast<char>(b3);
+        } else {
+          return fail("invalid UTF-8 in string");
+        }
         continue;
       }
       if (eof()) break;
@@ -175,6 +204,7 @@ class Parser {
           } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
             return fail("unpaired surrogate");
           }
+          if (cp == 0) return fail("NUL character in string");
           append_utf8(out, cp);
           break;
         }
