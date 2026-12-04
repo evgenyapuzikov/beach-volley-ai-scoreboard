@@ -10,6 +10,7 @@
   <string id="TeamB">Team B (second team)</string>
   <string id="TourPlayerTitle">Tournament player #</string>
   <string id="TourPlayerNone">None (use My team)</string>
+  <string id="SideOutBuzzTitle">Vibrate when the serve changes teams (side-out)</string>
   <string id="ButtonScoringTitle">Venu: score with buttons (START us, BACK them) instead of taps</string>
   <string id="VibrateTitle">Vibrate on point</string>
   <string id="ErrorSoundTitle">Sound on errors</string>
