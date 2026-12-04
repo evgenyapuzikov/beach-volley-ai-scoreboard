@@ -42,3 +42,7 @@ epix2pro47mm.resourcePath = $(epix2pro47mm.resourcePath);resources-icon60
 epix2pro51mm.resourcePath = $(epix2pro51mm.resourcePath);resources-icon60
 fr965.resourcePath = $(fr965.resourcePath);resources-icon65
 fenix847mm.resourcePath = $(fenix847mm.resourcePath);resources-icon65
+venu3.resourcePath = $(venu3.resourcePath);resources-icon70
+venu3s.resourcePath = $(venu3s.resourcePath);resources-icon70
+vivoactive5.resourcePath = $(vivoactive5.resourcePath);resources-icon56
+vivoactive6.resourcePath = $(vivoactive6.resourcePath);resources-icon54

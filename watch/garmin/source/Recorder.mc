@@ -94,6 +94,13 @@ class Recorder {
         }
     }
 
+    //! The phone app changed the GPS setting: apply it (no write back).
+    function syncGps() as Void {
+        if (_session != null) {
+            enableGps(gpsSetting());
+        }
+    }
+
     private function enableGps(on as Boolean) as Void {
         if (!(Toybox has :Position) || on == _gps) {
             return;

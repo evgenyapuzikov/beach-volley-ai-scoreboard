@@ -46,12 +46,16 @@ class ScoreView extends WatchUi.View {
         _recorder = recorder;
     }
 
+    //! The client asks "Next set: serve" only while this screen shows.
+    function onShow() as Void {
+        _client.scoreShown = true;
+    }
+
+    function onHide() as Void {
+        _client.scoreShown = false;
+    }
+
     function onUpdate(dc as Graphics.Dc) as Void {
-        if (_client.askServe) {
-            // A set ended (not the match): who serves the next one?
-            _client.askServe = false;
-            WatchUi.pushView(firstServeMenu("Next set: serve"), new FirstServeDelegate(_client), WatchUi.SLIDE_UP);
-        }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         var s = _client.state;

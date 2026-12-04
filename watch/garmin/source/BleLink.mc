@@ -37,6 +37,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     const FIND_MS = 8000;
     const SCAN_MS = 8000;    // looking for the board: scan this long ...
     const PAUSE_MS = 12000;  // ... then rest this long
+    const CONNECT_MS = 10000;  // found but not connected by then: search again
 
     var linkState as Number = IDLE;
     var lastError as String? = null;  // "not paired", "pairing closed", ...
@@ -56,13 +57,14 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     private var _hello as Boolean = false;       // HELLO / PAIR waiting for its State frame
     private var _lastCounter as Number = -1;
     private var _timer as Timer.Timer = new Timer.Timer();
-    private var _timerFor as Symbol? = null;  // :reply, :rescan, :scanPause, :find
+    private var _timerFor as Symbol? = null;  // :reply, :rescan, :scanPause, :connect, :find
     private var _found as Dictionary = {};     // Find board: name -> pairing open
     private var _onFound as Method? = null;
     private var _registered as Boolean = false;
     private var _busy as Boolean = false;         // a GATT request awaits its callback
     private var _needInfo as Boolean = false;     // read Info once the link is free
     private var _queued as ByteArray? = null;     // intent write waiting for the link
+    private var _serviceUuid as BluetoothLowEnergy.Uuid? = null;  // made once (every advertisement is checked)
 
     function initialize(client as BoardClient) {
         BleDelegate.initialize();
@@ -169,6 +171,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                 linkState = CONNECTING;
                 try {
                     _device = BluetoothLowEnergy.pairDevice(result);
+                    startTimer(:connect, CONNECT_MS);  // the board may leave range right now
                 } catch (e) {
                     Diag.error("ble: connect failed");
                     retryLater();
@@ -181,6 +184,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     function onConnectedStateChanged(device as BluetoothLowEnergy.Device,
                                      state as BluetoothLowEnergy.ConnectionState) as Void {
         if (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
+            stopTimer();  // :connect
             var service = device.getService(BluetoothLowEnergy.stringToUuid(BleFrames.SERVICE));
             if (service == null) {
                 Diag.error("ble: no BeachRef service");
@@ -216,6 +220,11 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, status as BluetoothLowEnergy.Status) as Void {
         _busy = false;
+        if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
+            Diag.error("ble: subscribe failed");
+            retryLater();  // at once, not after the HELLO timeout
+            return;
+        }
         readInfo();  // 2.
     }
 
@@ -265,6 +274,12 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                                    status as BluetoothLowEnergy.Status) as Void {
         _busy = false;
         if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
+            if (_hello) {  // HELLO / PAIR did not go out: no State frame will answer it
+                _hello = false;
+                Diag.error("ble: hello write failed");
+                retryLater();
+                return;
+            }
             fail();  // the client retries the same seq
         }
         next();
@@ -376,7 +391,10 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     }
 
     private function hasService(r as BluetoothLowEnergy.ScanResult) as Boolean {
-        var want = BluetoothLowEnergy.stringToUuid(BleFrames.SERVICE);
+        if (_serviceUuid == null) {
+            _serviceUuid = BluetoothLowEnergy.stringToUuid(BleFrames.SERVICE);
+        }
+        var want = _serviceUuid as BluetoothLowEnergy.Uuid;
         var uuids = r.getServiceUuids();
         for (var u = uuids.next(); u != null; u = uuids.next()) {
             if ((u as BluetoothLowEnergy.Uuid).equals(want)) {
@@ -506,6 +524,11 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             if (linkState == SCANNING) {
                 scan(true);
                 startTimer(:scanPause, SCAN_MS);
+            }
+        } else if (what == :connect) {
+            if (linkState == CONNECTING) {
+                Diag.error("ble: connect timeout");
+                retryLater();
             }
         } else if (what == :scanPause) {
             if (linkState == SCANNING) {  // not found in this burst: rest, then again
