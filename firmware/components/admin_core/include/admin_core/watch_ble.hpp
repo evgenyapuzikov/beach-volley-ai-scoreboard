@@ -81,11 +81,9 @@ bool decode_intent(const uint8_t* data, std::size_t len, Intent* out);
 std::string watch_id_hex(const std::array<uint8_t, kWatchIdSize>& id);
 
 /// The body of the equivalent POST /watch request (docs/watch_protocol.md),
-/// with a 32-bit `seq` (AdminCore widens the 16-bit one). `standard_switch`
-/// is the board's standard side-switch interval now (7 or 5), used for
-/// kSwitchStandard. "" for HELLO / PAIR (no /watch equivalent).
-std::string watch_request(const Intent& intent, const std::string& protocol_id, uint32_t seq,
-                          int standard_switch);
+/// with a 32-bit `seq` (AdminCore widens the 16-bit one). "" for HELLO / PAIR
+/// (no /watch equivalent).
+std::string watch_request(const Intent& intent, const std::string& protocol_id, uint32_t seq);
 
 /// The State frame from the compact state `s` (JSON object text, as in a
 /// /watch reply), the ack for this connection and the change counter.

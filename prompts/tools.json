@@ -38,7 +38,7 @@
         "type": "object",
         "properties": {
           "win_points": {"type": "integer", "minimum": 1, "maximum": 255, "description": "Points to win a set."},
-          "side_switch_interval": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Switch sides every N points of the set total; 0 = no side switches. Turns off side_switch_at."},
+          "side_switch_interval": {"type": "integer", "minimum": -1, "maximum": 255, "description": "Switch sides every N points of the set total; -1 = standard (7 in sets to 21, 5 in sets to 15), 0 = no side switches. Turns off side_switch_at."},
           "side_switch_at": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Instead of the interval: switch sides once per set, when a team first reaches this score (e.g. 6). 0 = off."},
           "best_of_sets": {"type": "integer", "enum": [1, 3, 5], "description": "Number of sets, best of (only until a set is finished)."},
           "players_per_team": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Players per team, e.g. 2 for 2v2 (only before the first point)."},

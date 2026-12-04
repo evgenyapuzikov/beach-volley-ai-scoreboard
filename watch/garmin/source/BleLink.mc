@@ -94,15 +94,10 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     function stop() as Void {
         stopTimer();
+        var hadPending = _pending != null;
+        var dev = _device;
         if (linkState == SCANNING || linkState == FINDING) {
             scan(false);
-        }
-        if (_device != null) {
-            try {
-                BluetoothLowEnergy.unpairDevice(_device as BluetoothLowEnergy.Device);
-            } catch (e) {
-                // already gone
-            }
         }
         _device = null;
         _intent = null;
@@ -112,6 +107,16 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         _hello = false;
         clearGatt();
         linkState = IDLE;
+        if (dev != null) {
+            try {
+                BluetoothLowEnergy.unpairDevice(dev);
+            } catch (e) {
+                // already gone
+            }
+        }
+        if (hadPending) {
+            _client.onBleCancelled();
+        }
     }
 
     function isReady() as Boolean {
@@ -184,6 +189,14 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     function onConnectedStateChanged(device as BluetoothLowEnergy.Device,
                                      state as BluetoothLowEnergy.ConnectionState) as Void {
         if (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
+            if (linkState != CONNECTING) {
+                try {
+                    BluetoothLowEnergy.unpairDevice(device);
+                } catch (e) {
+                    // ignore
+                }
+                return;
+            }
             stopTimer();  // :connect
             var service = device.getService(BluetoothLowEnergy.stringToUuid(BleFrames.SERVICE));
             if (service == null) {
@@ -213,6 +226,9 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                 readInfo();
             }
         } else {
+            if (linkState == IDLE || linkState == FINDING || _device == null) {
+                return;
+            }
             Diag.log("ble: disconnected");
             lost();
         }
@@ -220,6 +236,9 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, status as BluetoothLowEnergy.Status) as Void {
         _busy = false;
+        if (linkState != SETUP) {
+            return;
+        }
         if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
             Diag.error("ble: subscribe failed");
             retryLater();  // at once, not after the HELLO timeout
@@ -231,6 +250,9 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     function onCharacteristicRead(characteristic as BluetoothLowEnergy.Characteristic,
                                   status as BluetoothLowEnergy.Status, value as ByteArray) as Void {
         _busy = false;
+        if (linkState != SETUP && linkState != READY) {
+            return;
+        }
         if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
             if (linkState == SETUP) {
                 Diag.error("ble: info read failed");
@@ -273,6 +295,9 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     function onCharacteristicWrite(characteristic as BluetoothLowEnergy.Characteristic,
                                    status as BluetoothLowEnergy.Status) as Void {
         _busy = false;
+        if (linkState != SETUP && linkState != READY) {
+            return;
+        }
         if (status != BluetoothLowEnergy.STATUS_SUCCESS) {
             if (_hello) {  // HELLO / PAIR did not go out: no State frame will answer it
                 _hello = false;
@@ -308,7 +333,10 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         }
         var result = d["result"] as Number;
         var err = d["error"] as Number;
-        if (_hello) {
+        if (linkState == SETUP) {
+            if (!_hello || (d["ack"] as Number) != BleFrames.HELLO_ACK) {
+                return;  // ignore unsolicited State notifications during setup
+            }
             _hello = false;
             stopTimer();
             if (result == BleFrames.RESULT_ERROR) {
@@ -334,6 +362,9 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             _client.onBleReady(s);
             return;
         }
+        if (linkState != READY) {
+            return;
+        }
         var msg = _pending;
         if (msg != null) {
             var seq = msg["seq"];
@@ -341,6 +372,14 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             if (isAck) {
                 _pending = null;
                 stopTimer();
+                if (result == BleFrames.RESULT_ERROR && err == BleFrames.ERROR_NOT_PAIRED) {
+                    var problem = BleFrames.errorText(err);
+                    Diag.error("ble: " + problem);
+                    stop();
+                    lastError = problem;
+                    _client.onBleProblem(problem);
+                    return;
+                }
                 _lastCounter = d["counter"] as Number;
                 _client.onReceive(200, {"ok" => result != BleFrames.RESULT_ERROR, "dup" => result == BleFrames.RESULT_DUP,
                                         "error" => BleFrames.errorText(err), "s" => s});

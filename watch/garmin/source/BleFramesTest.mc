@@ -12,9 +12,12 @@ function bleEncodesIntents(logger as Logger) as Boolean {
     T.expect(T.hex(BleFrames.encodeIntent({"do" => "timer", "seq" => 5, "seconds" => 180})), T.hex([0x15, 5, 0, 0, 0xB4, 0]b));
     T.expect(T.hex(BleFrames.encodeIntent({"do" => "settings", "seq" => 6, "team" => "A", "win_points" => 15,
                                      "side_switch_interval" => 5})), T.hex([0x18, 6, 0, 1, 15, 0, 5, 0xFF]b));
+    T.expect(T.hex(BleFrames.encodeIntent({"do" => "settings", "seq" => 6, "side_switch_interval" => -1})),
+             T.hex([0x18, 6, 0, 0, 0, 0, 0xFF, 0xFF]b));
     T.expect(T.hex(BleFrames.encodeIntent({"do" => "sync"})), T.hex([0x10, 0, 0, 0]b));
     T.expect(T.hex(BleFrames.encodeIntent({"do" => "next_game", "seq" => 9})), T.hex([0x19, 9, 0, 0]b));
-    T.expect(T.hex(BleFrames.encodeHello(true, [1, 2, 3, 4, 5, 6, 7, 8]b)), T.hex([2, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7, 8]b));
+    T.expect(T.hex(BleFrames.encodeHello(true, [1, 2, 3, 4, 5, 6, 7, 8]b)),
+             T.hex([2, 0xFF, 0xFF, 1, 1, 2, 3, 4, 5, 6, 7, 8]b));
     T.expect(BleFrames.seq16(65535), 65535);
     T.expect(BleFrames.seq16(65536), 1);  // wraps, as the board expects
     T.expect(BleFrames.boardName(482), "BR-0482");

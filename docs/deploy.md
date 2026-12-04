@@ -42,7 +42,7 @@ so a leaked password can cost at most that project's budget. Each AI referee
 turn is one or a few Flash-Lite requests.
 
 `/watch` stays open (no password), as on the board, so a watch can reach it:
-it can only change the score. Scanners do probe the port, so **set a watch
+it handles watch scoring, timeouts/timers, new match, match settings, and tournament `next_game`. Scanners do probe the port, so **set a watch
 token** (`BEACHREF_WATCH_TOKEN` in `.env`) before sharing the URL with a watch
 app ([watch_protocol.md](watch_protocol.md)).
 

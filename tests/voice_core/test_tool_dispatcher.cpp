@@ -327,6 +327,13 @@ TEST(ToolDispatcher, ChangeSettingsDuringTheMatch) {
   ASSERT_TRUE(res.ok) << res.json;
   EXPECT_EQ(r.engine.config().side_switch_at, 0);
   EXPECT_TRUE(contains(res.json, "Sides switch every 7 points.")) << res.json;
+  res = r.call("change_settings", R"({"side_switch_at":11})");
+  ASSERT_TRUE(res.ok) << res.json;
+  res = r.call("change_settings", R"({"side_switch_interval":-1})");
+  ASSERT_TRUE(res.ok) << res.json;
+  EXPECT_EQ(r.engine.config().side_switch_interval, MatchConfig::kSideSwitchAuto);
+  EXPECT_EQ(r.engine.config().side_switch_at, 0);
+  EXPECT_FALSE(r.call("change_settings", R"({"side_switch_interval":-2})").ok);
   EXPECT_FALSE(r.call("change_settings", R"({"side_switch_at":256})").ok);
 }
 

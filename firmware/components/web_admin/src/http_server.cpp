@@ -217,7 +217,7 @@ esp_err_t handle(httpd_req_t* req) {
     if (n <= 0) return ESP_FAIL;  // connection closed
     got += static_cast<size_t>(n);
   }
-  for (const char* h : {"Content-Type", "Cookie"}) {
+  for (const char* h : {"Content-Type", "Cookie", "X-BeachRef-Token"}) {
     std::string v = header(req, h);
     if (!v.empty()) ar.headers.push_back({h, std::move(v)});
   }
