@@ -49,6 +49,9 @@ class LocalBoard {
         var saved = Application.Storage.getValue("local");
         if (saved instanceof Dictionary && saved["to"] instanceof Number && saved["t0"] instanceof Number) {
             state = saved as Dictionary;
+            if (state["points"] instanceof Number) {
+                _points = state["points"] as Number;
+            }
             var base = Application.Storage.getValue("localBase");
             var ev = Application.Storage.getValue("localEv");
             if (base instanceof Dictionary && ev instanceof Array) {
@@ -64,12 +67,14 @@ class LocalBoard {
     }
 
     //! Match settings: at once if no point has been played yet (or there is
-    //! no match), otherwise with the next new match. A first server chosen
-    //! at 0-0 ("New match": We / They serve) stays unless the first-serve
-    //! setting itself changed.
+    //! no match). During a match, changing winning points also applies at once
+    //! if the current set is not already decided; all other settings apply with
+    //! the next new match. A first server chosen at 0-0 ("New match": We / They
+    //! serve) stays unless the first-serve setting itself changed.
     function configure(points as Number, bestOf as Number, players as Number, switchEvery as Number,
                        first as String) as Void {
         var prevFirst = _first;
+        var prevPoints = _points;
         _points = points < 5 ? 5 : (points > 99 ? 99 : points);
         _bestOf = bestOf == 3 ? 3 : 1;
         _players = players < 1 ? 1 : (players > 4 ? 4 : players);
@@ -81,6 +86,24 @@ class LocalBoard {
             if (_first.equals(prevFirst) && chosen instanceof String && !chosen.equals(_first)) {
                 setFirst(chosen);
                 _base = copy(state);
+            }
+        } else if (_points != prevPoints && state["win"] == null) {
+            var a = state["a"] as Number;
+            var b = state["b"] as Number;
+            var hi = a > b ? a : b;
+            var lo = a > b ? b : a;
+            var alreadyWon = state["over"] != true && hi >= _points && hi - lo >= 2;
+            if (!alreadyWon) {
+                state["points"] = _points;
+                if (state["over"] != true) {
+                    state["to"] = _points;
+                    updatePoints();
+                }
+                // Fold the settings change into the undo base (like MatchEngine::update_config)
+                // so undo stays consistent from this point forward.
+                _base = copy(state);
+                _events = [] as Array<Number>;
+                _baseDirty = true;
             }
         }
     }

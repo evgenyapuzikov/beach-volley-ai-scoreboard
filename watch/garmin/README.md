@@ -229,8 +229,10 @@ settings last (a fresh install scores on the watch, without a board).
 | Debug log | off (default) / on |
 
 The "Without board" settings take effect at once if no point has been played
-yet, otherwise with the next new match. With a board, its own settings apply
-(e.g. voice "switch every five", "left serves").
+yet; during a match, changing **Points to win** also applies at once (as long
+as the current set is not already decided), while all other settings apply
+with the next new match. With a board, its own settings apply (e.g. voice
+"switch every five", "left serves").
 
 ## Activity recording
 

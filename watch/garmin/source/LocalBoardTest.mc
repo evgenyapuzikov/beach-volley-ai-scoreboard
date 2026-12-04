@@ -201,12 +201,59 @@ function localSettingsApplyBeforeTheFirstPoint(logger as Logger) as Boolean {
     T.expect(T.at(b.state, "to"), 15);
     T.expect(T.at(b.state, "srv"), "B");
     b.apply("point", "A");
-    b.configure(11, 1, 2, -1, "A");            // match running: next match
-    T.expect(T.at(b.state, "to"), 15);
+    b.configure(11, 1, 2, -1, "A");            // match running: winning points apply at once, other settings next match
+    T.expect(T.at(b.state, "to"), 11);
+    T.expect(T.at(b.state, "bestOf"), 3);
+    T.expect(T.at(b.state, "first"), "B");
     T.expect(T.at(b.state, "a"), 1);
     b.apply("new_match", null);
     T.expect(T.at(b.state, "to"), 11);
+    T.expect(T.at(b.state, "bestOf"), 1);
+    T.expect(T.at(b.state, "srv"), "A");
     T.expect(T.at(b.snapshot(), "el") != null, true);  // the match clock runs
+    return true;
+}
+
+(:test)
+function localChangeWinningPointsMidMatch(logger as Logger) as Boolean {
+    // 1. Increase 15 -> 21 while at set/match point (14-12).
+    var b = T.fresh(15, 1, 2);
+    T.scoreTimes(b, "A", 14);
+    T.scoreTimes(b, "B", 12);
+    T.expect(T.at(b.state, "sp"), "A");
+    T.expect(T.at(b.state, "mp"), "A");
+    b.configure(21, 1, 2, -1, "A");
+    T.expect(T.at(b.state, "to"), 21);
+    T.expect(T.at(b.state, "sp"), null);
+    T.expect(T.at(b.state, "mp"), null);
+    b.apply("point", "A");  // 15-12: continues instead of winning
+    T.expect(T.at(b.state, "a"), 15);
+    T.expect(T.at(b.state, "win"), null);
+    T.expect(T.at(b.apply("undo", null), "ok"), true);
+    T.expect(T.at(b.state, "a"), 14);
+    T.expect(T.at(b.state, "to"), 21);
+    T.expect(T.at(b.apply("undo", null), "error"), "nothing_to_undo");
+
+    // 2. Lowering 21 -> 15 when already 16-12 is rejected for the current set.
+    var c = T.fresh(21, 1, 2);
+    T.scoreTimes(c, "A", 16);
+    T.scoreTimes(c, "B", 12);
+    c.configure(15, 1, 2, -1, "A");
+    T.expect(T.at(c.state, "to"), 21);  // stays 21 until new_match
+    c.apply("new_match", null);
+    T.expect(T.at(c.state, "to"), 15);
+
+    // 3. Best of 3 deciding set stays at 15 when configure() does not change points.
+    var d = T.fresh(21, 3, 2);
+    T.scoreTimes(d, "A", 21);  // A wins set 1
+    T.scoreTimes(d, "B", 21);  // B wins set 2
+    d.apply("point", "A");     // starts set 3 (deciding set to 15)
+    T.expect(T.at(d.state, "set"), 3);
+    T.expect(T.at(d.state, "to"), 15);
+    d.configure(21, 3, 2, -1, "A");
+    T.expect(T.at(d.state, "to"), 15);
+    T.expect(T.at(d.apply("undo", null), "ok"), true);
+    T.expect(T.at(d.state, "a"), 0);
     return true;
 }
 
