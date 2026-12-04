@@ -1,7 +1,7 @@
 # Connect IQ Store listing (copy into the developer dashboard)
 
 Files next to this one: `icon_512.png`, screenshots (454×454, one per
-model, from the simulator) `screenshot_instinct3_amoled.png` (set point),
+model, from the simulator) `screenshot_instinct3_amoled.png` (match point),
 `screenshot_enduro3.png` (second set), `screenshot_venu4.png` (timeout), hero image `hero_1440x720.png` (1440×720, made
 by a Pillow script from the icon and a screenshot). Package: `../bin/beachref.iq` (built with
 `monkeyc -e`, see `../README.md`; not in git).
@@ -19,7 +19,8 @@ Beach volleyball scoring from your wrist: with a BeachRef scoreboard or on its o
 Track beach volleyball scores, sets, serving team and server, side switches and timeouts on your Garmin watch: on its own on any court, or connected live over Bluetooth to an open-source BeachRef LED scoreboard.
 
 KEY FEATURES
-- One button per team: DOWN for your team, UP for the opponent (Venu 4 / X1: tap your team's half of the screen)
+- One button per team: DOWN for your team, UP for the opponent (Venu 4 / X1: tap your team's half of the screen, or score with the two buttons)
+- Big scores in the team colours (blue / red, as on the BeachRef scoreboard) on colour screens
 - Tracks points, sets, the serving team and the serving player
 - Alerts (vibration and tone) for set point, match point, side switches, sets won and the match end
 - Side switches every 7 / 5 points, every 5 or 7, once at 6, 8 or 11, or never
@@ -33,7 +34,7 @@ CONTROLS
 - BACK: undo the last point (asks first; START confirms)
 - START: new match once the match is over
 - Hold UP: menu (timeouts, break timer, new match, match settings, setup, save or discard and exit)
-- Venu 4 / X1: tap your team's half of the screen, or switch to Buttons (Setup > Controls): START +1 your team, BACK +1 opponent, hold BACK for the menu, hold START to undo
+- Venu 4 / X1: tap your team's half of the screen (long-press it for the menu), or switch to Buttons (Setup > Controls): START +1 your team, BACK +1 opponent, hold BACK for the menu, hold START to undo
 
 PERMISSIONS
 - Fit / FitContributor: records the match as an activity with the score
