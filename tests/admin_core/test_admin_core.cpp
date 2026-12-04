@@ -139,7 +139,8 @@ class AdminCoreTest : public ::testing::Test {
     r.method = method;
     r.target = target;
     r.body = body;
-    if (!body.empty()) r.headers.push_back({"content-type", "application/json; charset=utf-8"});
+    if (!body.empty() || method == "POST" || method == "PUT" || method == "DELETE")
+      r.headers.push_back({"content-type", "application/json; charset=utf-8"});
     if (with_cookie && !cookie.empty()) r.headers.push_back({"Cookie", "other=1; " + cookie});
     HttpResponse resp = core.handle(r);
     for (const auto& h : resp.headers)
@@ -230,6 +231,41 @@ TEST_F(AdminCoreTest, LockoutAfterFiveFailures) {
   EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"1234"})").status, 200);
 }
 
+TEST_F(AdminCoreTest, CurrentPinCountsTowardLockoutAndCannotChangeWhileLocked) {
+  set_pin("1234");
+  const std::string saved_cookie = cookie;
+  for (int i = 0; i < 5; ++i)
+    EXPECT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":"5678","current_pin":"0000"})").status, 403);
+  // 6th attempt (even with the right PIN) is locked out and leaves PIN & session unchanged.
+  EXPECT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":"5678","current_pin":"1234"})").status, 429);
+  cookie = saved_cookie;
+  EXPECT_EQ(req("GET", "/api/v1/settings").status, 200);  // session not cleared by failed 429
+  clock.ms += AdminCore::kLockoutMs;
+  EXPECT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":"5678","current_pin":"1234"})").status, 200);
+}
+
+TEST_F(AdminCoreTest, PerClientLockoutIsIsolatedAndDecays) {
+  set_pin("1234");
+  auto as_client = [this](const std::string& ip, const std::string& pin) {
+    HttpRequest r;
+    r.method = "POST";
+    r.target = "/api/v1/auth/login";
+    r.body = R"({"pin":")" + pin + "\"}";
+    r.client_id = ip;
+    r.headers = {{"Content-Type", "application/json"}};
+    return core.handle(r);
+  };
+  for (int i = 0; i < 5; ++i) EXPECT_EQ(as_client("192.168.4.2", "0000").status, 401);
+  EXPECT_EQ(as_client("192.168.4.2", "1234").status, 429);
+  // Another device is unaffected.
+  EXPECT_EQ(as_client("192.168.4.3", "1234").status, 200);
+  // 4 typos decay after 15 minutes so old typos do not accumulate across days.
+  for (int i = 0; i < 4; ++i) EXPECT_EQ(as_client("192.168.4.4", "0000").status, 401);
+  clock.ms += AdminCore::kFailDecayMs;
+  for (int i = 0; i < 4; ++i) EXPECT_EQ(as_client("192.168.4.4", "0000").status, 401);
+  EXPECT_EQ(as_client("192.168.4.4", "1234").status, 200);
+}
+
 TEST_F(AdminCoreTest, SessionExpires) {
   set_pin("1234");
   clock.ms += AdminCore::kSessionTtlMs;
@@ -243,6 +279,14 @@ TEST_F(AdminCoreTest, ContentTypeAndRouting) {
   r.body = R"({"team":"A"})";
   r.headers.push_back({"Content-Type", "text/plain"});
   EXPECT_EQ(core.handle(r).status, 415);
+  for (const auto& m_t : {std::pair<const char*, const char*>{"POST", "/api/v1/match/reset"},
+                          std::pair<const char*, const char*>{"POST", "/api/v1/match/undo"},
+                          std::pair<const char*, const char*>{"DELETE", "/api/v1/history"}}) {
+    HttpRequest bodiless;
+    bodiless.method = m_t.first;
+    bodiless.target = m_t.second;
+    EXPECT_EQ(core.handle(bodiless).status, 415) << m_t.second;
+  }
   EXPECT_EQ(req("GET", "/api/v1/nope").status, 404);
   EXPECT_EQ(req("GET", "/elsewhere").status, 404);
   EXPECT_EQ(req("POST", "/api/v1/match/point", "[1]").status, 400);

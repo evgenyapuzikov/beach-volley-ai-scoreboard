@@ -65,10 +65,10 @@ class ServerTest(unittest.TestCase):
         cls.httpd.server_close()
         cls.sim.close()
 
-    def post(self, body, raw=None):
+    def post(self, body, raw=None, ctype="application/json"):
         data = raw if raw is not None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + "/api/cmd", data=data,
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": ctype})
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
                 return r.status, json.loads(r.read())
@@ -107,6 +107,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post({"cmd": "quit"})[0], 400)  # reserved for the server
         self.assertEqual(self.post({"nocmd": 1})[0], 400)
         self.assertEqual(self.post(None, raw=b"{oops")[0], 400)
+        self.assertEqual(self.post({"cmd": "status"}, ctype="text/plain")[0], 415)
         self.assertEqual(self.post(None, raw=b"x" * (server.MAX_BODY + 1))[0], 400)
         # The sim is still alive afterwards.
         self.assertTrue(self.post({"cmd": "status"})[1]["ok"])

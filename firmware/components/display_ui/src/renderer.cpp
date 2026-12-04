@@ -139,7 +139,7 @@ Rgb banner_color(const DisplayModel& model, const Banner& b) {
     case BannerKind::TimeUp: return colors::kTimeout;
     case BannerKind::Message:
     case BannerKind::Climate: return colors::kMessage;
-    case BannerKind::Break:
+    case BannerKind::Break: return colors::kBreak;
     case BannerKind::LastPoint: return colors::kNeutral;
     case BannerKind::Countdown:
     case BannerKind::SetWon:
@@ -147,7 +147,7 @@ Rgb banner_color(const DisplayModel& model, const Banner& b) {
     case BannerKind::SetPoint:
     case BannerKind::Ace: break;
   }
-  return b.both_teams ? colors::kNeutral : model.team(b.team).color;
+  return b.both_teams ? colors::kNeutral : clamp_team_color(model.team(b.team).color);
 }
 
 }  // namespace
@@ -172,8 +172,10 @@ void render_scoreboard(ICanvas& canvas, const DisplayModel& model, uint64_t now_
   canvas.clear();
   const Team left = model.left_team;
   const Team right = model.right_team();
-  draw_team_score(canvas, model.team(left).score, kLeftAreaX, model.team(left).color, model.digits);
-  draw_team_score(canvas, model.team(right).score, kRightAreaX, model.team(right).color, model.digits);
+  draw_team_score(canvas, model.team(left).score, kLeftAreaX, clamp_team_color(model.team(left).color),
+                  model.digits);
+  draw_team_score(canvas, model.team(right).score, kRightAreaX, clamp_team_color(model.team(right).color),
+                  model.digits);
 
   // Bottom row: sets won under each team's score, match clock in the centre.
   if (model.best_of_sets > 1) {
@@ -264,7 +266,7 @@ void render_match_over(ICanvas& canvas, const DisplayModel& model, uint64_t now_
   const TeamView& w = model.team(model.winner);
   // Name flashes 700 ms on / 300 ms off; the marquee keeps moving meanwhile.
   if (now_ms % 1000 < 700)
-    draw_marquee(canvas, upper(w.name), 1, w.color, TextStyle::Banner, now_ms);
+    draw_marquee(canvas, upper(w.name), 1, clamp_team_color(w.color), TextStyle::Banner, now_ms);
 
   const Team left = model.left_team;
   const Team right = model.right_team();
@@ -275,8 +277,8 @@ void render_match_over(ICanvas& canvas, const DisplayModel& model, uint64_t now_
     lv = last[slot(left)];
     rv = last[slot(right)];
   }
-  draw_pair(canvas, lv, model.team(left).color, rv, model.team(right).color, 0, kWidth, 17,
-            TextStyle::Banner);
+  draw_pair(canvas, lv, clamp_team_color(model.team(left).color), rv,
+            clamp_team_color(model.team(right).color), 0, kWidth, 17, TextStyle::Banner);
 }
 
 std::string address_qr_text(const std::string& text) {
@@ -331,7 +333,18 @@ void render_boot(ICanvas& canvas, const std::string& text, const DeviceStatus& d
                  uint64_t elapsed_ms) {
   canvas.clear();
   const std::string qr = address_qr_text(text);
-  const bool show_qr = !qr.empty() && (elapsed_ms / kAddressAlternateMs) % 2 == 0;
+  const std::string upper_text = upper(text);
+  bool show_qr = false;
+  uint64_t since = elapsed_ms;
+  if (!qr.empty()) {
+    const int tw = text_width(upper_text, TextStyle::Banner);
+    const uint64_t scroll_ms =
+        tw > kWidth ? static_cast<uint64_t>(tw + kWidth) * kScrollMsPerPixel : 0;
+    const uint64_t text_ms = std::max<uint64_t>(kAddressAlternateMs, scroll_ms);
+    const uint64_t phase = elapsed_ms % (kAddressAlternateMs + text_ms);
+    show_qr = phase < kAddressAlternateMs;
+    since = show_qr ? phase : phase - kAddressAlternateMs;
+  }
   int w = 0;
   if (show_qr) {
     const int total = qr_encode(qr).size + 4;
@@ -344,9 +357,7 @@ void render_boot(ICanvas& canvas, const std::string& text, const DeviceStatus& d
       draw_text(canvas, line.first, x0 + (area - text_width(line.first, TextStyle::Small)) / 2, line.second,
                 colors::kBootText, TextStyle::Small);
   } else {
-    // With a QR code, each text phase scrolls from the start again.
-    const uint64_t since = qr.empty() ? elapsed_ms : elapsed_ms % kAddressAlternateMs;
-    draw_marquee(canvas, upper(text), kBannerY, colors::kBootText, TextStyle::Banner, since);
+    draw_marquee(canvas, upper_text, kBannerY, colors::kBootText, TextStyle::Banner, since);
   }
   draw_status_pixel(canvas, device, elapsed_ms);
 }
@@ -367,9 +378,12 @@ void render_pairing(ICanvas& canvas, const std::string& board_name, uint32_t sec
 
 void render_frame(ICanvas& canvas, const DisplayModel& model, const BannerDirector& banners,
                   uint64_t now_ms) {
-  if (model.phase == Phase::MatchOver) {
+  const Banner* b = banners.current(now_ms);
+  if (b && is_overlay_banner(b->kind)) {
+    render_banner(canvas, model, *b, now_ms);
+  } else if (model.phase == Phase::MatchOver) {
     render_match_over(canvas, model, now_ms);
-  } else if (const Banner* b = banners.current(now_ms)) {
+  } else if (b) {
     render_banner(canvas, model, *b, now_ms);
   } else {
     render_scoreboard(canvas, model, now_ms);

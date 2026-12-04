@@ -37,6 +37,7 @@ struct HttpRequest {
   std::string target;                                       // path with optional ?query
   std::vector<std::pair<std::string, std::string>> headers;  // as received
   std::string body;
+  std::string client_id;  // optional peer address for per-client PIN lockout
 
   /// Case-insensitive header lookup ("" if absent).
   std::string header(const std::string& name) const;
@@ -181,6 +182,8 @@ class AdminCore {
   static constexpr uint64_t kSessionTtlMs = 12ull * 3600 * 1000;
   static constexpr int kMaxFailedLogins = 5;
   static constexpr uint64_t kLockoutMs = 60 * 1000;
+  static constexpr uint64_t kFailDecayMs = 15ull * 60 * 1000;
+  static constexpr std::size_t kMaxLockoutClients = 16;
   static constexpr std::size_t kMaxHistory = 50;
   static constexpr std::size_t kMaxNetworks = 5;
   /// Watch protocol (docs/watch_protocol.md): version and how many watches'
@@ -284,7 +287,11 @@ class AdminCore {
   bool authorized(const HttpRequest& req);
   bool pin_matches(const std::string& pin) const;
   bool set_pin(const std::string& pin, std::string* error);
-  HttpResponse login(const std::string& pin);
+  uint64_t lockout_remaining_ms(const std::string& client, uint64_t now) const;
+  void record_pin_failure(const std::string& client, uint64_t now);
+  void clear_pin_failures(const std::string& client);
+  HttpResponse issue_session(uint64_t now);
+  HttpResponse login(const std::string& client, const std::string& pin);
 
   HttpResponse route(const HttpRequest& req, const std::string& path, const std::string& query);
   HttpResponse watch(const HttpRequest& req);
@@ -367,8 +374,12 @@ class AdminCore {
   std::map<std::string, BleSeq> ble_seqs_;
   std::string ble_last_state_;
   uint16_t ble_counter_ = 0;
-  int failed_logins_ = 0;
-  uint64_t locked_until_ms_ = 0;
+  struct LoginAttempts {
+    int failed = 0;
+    uint64_t last_fail_ms = 0;
+    uint64_t locked_until_ms = 0;
+  };
+  std::map<std::string, LoginAttempts> login_attempts_;
 };
 
 }  // namespace beachref::admin

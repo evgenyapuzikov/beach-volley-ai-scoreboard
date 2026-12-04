@@ -104,3 +104,92 @@ TEST(PowerBudget, FullWhiteEstimateIsCalibrationPoint) {
   c.clear(Rgb{255, 255, 255});
   EXPECT_DOUBLE_EQ(frame_stats(c).estimated_amps, 8.2);
 }
+
+TEST_P(PowerBudgetLooks, BreakAndTimeoutStayWithinWorstCase) {
+  const DigitLook look = GetParam();
+  DisplayModel m = model(28, 28, Team::A, 3);
+  m.digits = look;
+
+  for (uint32_t secs : {600u, 538u, 88u}) {  // "10:00", "8:58", "1:28"
+    BannerDirector d;
+    d.start_break(secs, 0);
+    MemoryCanvas c;
+    render_frame(c, m, d, 0);
+    EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps)
+        << digit_font_name(look.font) << "/" << digit_style_name(look.style) << " break " << secs;
+  }
+
+  BannerDirector d_to;
+  d_to.start_timeout(false, Team::A, 88, 0);  // "88" neutral orange
+  MemoryCanvas c_to;
+  render_frame(c_to, m, d_to, 0);
+  EXPECT_LE(frame_stats(c_to).estimated_amps, kMaxWorstAmps);
+}
+
+TEST_P(PowerBudgetLooks, WhiteTeamColorsClampedWithinBudget) {
+  const DigitLook look = GetParam();
+  MatchConfig cfg = beachref::test::make_config();
+  cfg.team_a.color_rgb = 0xFFFFFFu;
+  cfg.team_b.color_rgb = 0xFFFFFFu;
+  cfg.best_of_sets = 3;
+  cfg.players_per_team = 2;
+  MatchEngine e = beachref::test::make_engine(cfg);
+  DisplayModel base = make_display_model(e);
+  base.digits = look;
+  base.teams[0].sets = base.teams[1].sets = 1;
+  base.server_number = 2;
+  base.milestones.side_switch_due = true;
+
+  double sum_amps = 0, worst_amps = 0;
+  int frames = 0;
+  for (int a = 0; a <= 30; ++a)
+    for (int b = 0; b <= 30; ++b) {
+      base.teams[0].score = a;
+      base.teams[1].score = b;
+      MemoryCanvas c;
+      render_scoreboard(c, base, kClockAt2828);
+      const double amps = frame_stats(c).estimated_amps;
+      sum_amps += amps;
+      worst_amps = std::max(worst_amps, amps);
+      ++frames;
+    }
+  EXPECT_LE(sum_amps / frames, kMaxAverageAmps)
+      << digit_font_name(look.font) << "/" << digit_style_name(look.style);
+  EXPECT_LE(worst_amps, kMaxWorstAmps)
+      << digit_font_name(look.font) << "/" << digit_style_name(look.style);
+}
+
+TEST(PowerBudget, AllOtherScreensStayWithinWorstCase) {
+  DisplayModel m = model(28, 26, Team::A, 1);
+  for (BannerKind k : {BannerKind::TimeUp, BannerKind::LastPoint}) {
+    Banner b;
+    b.kind = k;
+    MemoryCanvas c;
+    render_banner(c, m, b, 0);
+    EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps) << banner_text(k);
+  }
+  {
+    BannerDirector d;
+    d.show_message("WWWWWWWWWWWWWWWW", 5, 0);
+    MemoryCanvas c;
+    render_banner(c, m, *d.current(0), 1000);
+    EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps);
+  }
+  {
+    BannerDirector d;
+    d.show_climate(true, 65, 99, 8, 0);
+    MemoryCanvas c;
+    render_banner(c, m, *d.current(0), 0);
+    EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps);
+  }
+  {
+    MemoryCanvas c;
+    render_pairing(c, "BR-8888", 120, {}, 0);
+    EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps);
+  }
+  {
+    MemoryCanvas c;
+    render_boot(c, "beachref.local 192.168.43.57", {}, 0);  // QR screen
+    EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps);
+  }
+}

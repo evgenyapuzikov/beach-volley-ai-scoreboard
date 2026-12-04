@@ -31,6 +31,13 @@ enum class BannerKind : uint8_t {
   LastPoint,  // "LAST" over "POINT": match point for both teams
 };
 
+/// Operator overlays (timeouts, break timers, messages, climate) cover
+/// match-over and tournament status screens until they expire or are cleared.
+inline bool is_overlay_banner(BannerKind kind) {
+  return kind == BannerKind::Countdown || kind == BannerKind::Break || kind == BannerKind::TimeUp ||
+         kind == BannerKind::Message || kind == BannerKind::Climate;
+}
+
 const char* banner_text(BannerKind kind);  // "SET WON", "SWITCH", ... ("" for Message/Climate)
 uint32_t banner_duration_ms(BannerKind kind);
 

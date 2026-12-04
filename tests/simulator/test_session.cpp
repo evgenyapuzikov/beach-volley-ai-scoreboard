@@ -517,3 +517,24 @@ TEST(SimSession, BrightnessByVoiceReachesPanelAndAdminSettings) {
   ASSERT_TRUE(ok(call(s, R"({"cmd":"change_brightness","step":-15})")));
   EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})"), R"("brightness":0.7)"));
 }
+
+TEST(SimSession, OverlaysShowOnTopOfTournamentScreen) {
+  Session s;
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"http","method":"POST","target":"/api/v1/tournament",)"
+                         R"("headers":[["Content-Type","application/json"]],)"
+                         R"("body":"{\"names\":[\"A\",\"B\",\"C\",\"D\",\"E\"]}"})",
+                      1000)));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})", 1500), R"("screen":"tournament_pairing")"));
+
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"start_timer","seconds":30})", 2000)));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})", 2500), R"("banner":"BREAK")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"http","method":"GET","target":"/api/v1/status"})", 2500),
+                       R"(\"banner\":\"BREAK\")"));
+
+  // Once the break and TIME banner expire, the tournament pairing returns.
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})", 36000), R"("screen":"tournament_pairing")"));
+
+  ASSERT_TRUE(ok(call(s, R"({"cmd":"show_climate"})", 40000)));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})", 40500), R"("banner":"BOX --C RH --%")"));
+  EXPECT_TRUE(contains(call(s, R"({"cmd":"frame"})", 50000), R"("screen":"tournament_pairing")"));
+}

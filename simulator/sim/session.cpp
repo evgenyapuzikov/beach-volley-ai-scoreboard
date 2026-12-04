@@ -374,7 +374,8 @@ std::string Session::local_command(const JsonValue& req) {
 std::string Session::http(const JsonValue& req) {
   admin::HttpRequest r;
   if (!opt_string(req, "method", &r.method) || !opt_string(req, "target", &r.target) ||
-      !opt_string(req, "body", &r.body) || r.method.empty() || r.target.empty())
+      !opt_string(req, "body", &r.body) || !opt_string(req, "client", &r.client_id) ||
+      r.method.empty() || r.target.empty())
     return error("http: \"method\" and \"target\" must be strings, \"body\" a string");
   if (const JsonValue* h = req.get("headers")) {
     if (!h->is(JsonValue::Type::Array)) return error("http: \"headers\" must be [[name, value], ...]");
@@ -416,11 +417,15 @@ void Session::display_state(std::string* screen, std::string* banner) {
   }
   const display::DisplayModel model = panel_model(now_ms_);
   banners_.update(model, now_ms_);
-  if (tournament_screen_.active()) {
+  const display::Banner* b = banners_.current(now_ms_);
+  if (b && display::is_overlay_banner(b->kind)) {
+    *screen = "banner";
+    *banner = display::banner_label(*b);
+  } else if (tournament_screen_.active()) {
     *screen = tournament_screen_.name(now_ms_);
   } else if (model.phase == Phase::MatchOver) {
     *screen = "match_over";
-  } else if (const display::Banner* b = banners_.current(now_ms_)) {
+  } else if (b) {
     *screen = "banner";
     *banner = display::banner_label(*b);
   } else {
@@ -731,6 +736,7 @@ std::string Session::frame_response(uint64_t now_ms) {
 
   const display::DisplayModel model = panel_model(now_ms);
   banners_.update(model, now_ms);  // also when the boot screen covers it: timeouts run out
+  const display::Banner* b = banners_.current(now_ms);
   const uint32_t pairing_left = admin_ ? admin_->pairing_seconds_left() : 0;
   if (now_ms < boot_until_ms_) {
     display::render_boot(canvas, boot_text_, device_, now_ms - boot_start_ms_);
@@ -739,6 +745,11 @@ std::string Session::frame_response(uint64_t now_ms) {
   } else if (pairing_left > 0) {
     display::render_pairing(canvas, admin::ble::board_name(admin_->board_code()), pairing_left, device_, now_ms);
     screen = "pairing";
+  } else if (b && display::is_overlay_banner(b->kind)) {
+    display::render_frame(canvas, model, banners_, now_ms);
+    screen = "banner";
+    banner = display::banner_label(*b);
+    has_banner = true;
   } else if (tournament_screen_.active()) {
     tournament_screen_.render(canvas, model, now_ms);
     screen = tournament_screen_.name(now_ms);
@@ -746,7 +757,7 @@ std::string Session::frame_response(uint64_t now_ms) {
     display::render_frame(canvas, model, banners_, now_ms);
     if (model.phase == Phase::MatchOver) {
       screen = "match_over";
-    } else if (const display::Banner* b = banners_.current(now_ms)) {
+    } else if (b) {
       screen = "banner";
       banner = display::banner_label(*b);
       has_banner = true;

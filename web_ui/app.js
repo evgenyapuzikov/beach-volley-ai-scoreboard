@@ -12,8 +12,8 @@ let teamsKey = "";
 // ---- API with PIN handling ----------------------------------------------------------
 async function api(method, path, body, retried) {
   const opt = { method, credentials: "same-origin", headers: {} };
+  if (method !== "GET" && method !== "HEAD") opt.headers["Content-Type"] = "application/json";
   if (body !== undefined) {
-    opt.headers["Content-Type"] = "application/json";
     opt.body = JSON.stringify(body);
   }
   let res;
@@ -115,6 +115,7 @@ function showStatus(s) {
 // Box climate (SHTC3 inside the enclosure, so hotter than the air on court).
 async function loadClimate() {
   const r = await tryApi("GET", "/status");
+  if (r && r.status) showStatus(r.status);
   const c = r && r.climate;
   const el = $("climate");
   el.hidden = !c;
@@ -127,14 +128,24 @@ async function loadClimate() {
 function connect() {
   const es = new EventSource(API + "/events");
   es.onopen = () => $("live").classList.add("on");
-  es.onerror = () => $("live").classList.remove("on");
+  es.onerror = () => {
+    $("live").classList.remove("on");
+    if (es.readyState === EventSource.CLOSED) {
+      es.close();
+      setTimeout(connect, 5000);
+    }
+  };
   es.onmessage = (ev) => {
     showStatus(JSON.parse(ev.data).status);
     if ($("tab-tourney").classList.contains("active")) loadTourneySoon();
   };
 }
 
-const act = (path, body) => tryApi("POST", "/match/" + path, body || {});
+const act = async (path, body) => {
+  const r = await tryApi("POST", "/match/" + path, body || {});
+  if (r && r.status) showStatus(r.status);
+  return r;
+};
 
 function splitNames(v) {
   return String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -237,7 +248,7 @@ async function loadTourney() {
     if (tour.phase === "waiting") next += `<div class="row"><button class="primary" id="tourGo">Next game</button></div>`;
   }
   $("tourNext").innerHTML = next;
-  if ($("tourGo")) $("tourGo").onclick = async () => { if (await tryApi("POST", "/tournament/next")) { loadTourney(); showTab("score"); } };
+  if ($("tourGo")) $("tourGo").onclick = async () => { if (await tryApi("POST", "/tournament/next", {})) { loadTourney(); showTab("score"); } };
 
   let t = "<tr><th>#</th><th>Player</th><th>W</th><th>+/-</th><th>G</th></tr>";
   for (const s of tour.standings)
@@ -521,7 +532,7 @@ function wire() {
       loadSettings();
     }
   };
-  $("logout").onclick = async () => { if (await tryApi("POST", "/auth/logout")) toast("Logged out"); };
+  $("logout").onclick = async () => { if (await tryApi("POST", "/auth/logout", {})) toast("Logged out"); };
 }
 
 async function checkPin() {

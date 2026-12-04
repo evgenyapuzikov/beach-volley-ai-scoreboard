@@ -16,6 +16,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "internal.hpp"
+#include "lwip/inet.h"
+#include "lwip/sockets.h"
 #include "sdkconfig.h"
 
 // Embedded by CMakeLists.txt (target_add_binary_data ... RENAME_TO).
@@ -68,6 +70,7 @@ const char* status_line(int code) {
     case 403: return "403 Forbidden";
     case 404: return "404 Not Found";
     case 405: return "405 Method Not Allowed";
+    case 408: return "408 Request Timeout";
     case 409: return "409 Conflict";
     case 413: return "413 Content Too Large";
     case 415: return "415 Unsupported Media Type";
@@ -123,6 +126,24 @@ esp_err_t redirect_to_page(httpd_req_t* req) {
   return httpd_resp_sendstr(req, "<a href=\"/\">BeachRef setup</a>");
 }
 
+std::string peer_ip(httpd_req_t* req) {
+  const int fd = httpd_req_to_sockfd(req);
+  if (fd < 0) return {};
+  sockaddr_storage addr{};
+  socklen_t len = sizeof(addr);
+  if (getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) return {};
+  char buf[INET6_ADDRSTRLEN] = {};
+  if (addr.ss_family == AF_INET) {
+    const auto* a = reinterpret_cast<const sockaddr_in*>(&addr);
+    return inet_ntop(AF_INET, &a->sin_addr, buf, sizeof(buf)) ? buf : "";
+  }
+  if (addr.ss_family == AF_INET6) {
+    const auto* a = reinterpret_cast<const sockaddr_in6*>(&addr);
+    return inet_ntop(AF_INET6, &a->sin6_addr, buf, sizeof(buf)) ? buf : "";
+  }
+  return {};
+}
+
 // ---- Server-Sent Events ----------------------------------------------------------
 
 struct EventClient {
@@ -133,6 +154,7 @@ struct EventClient {
 };
 std::mutex g_events_mu;
 std::vector<EventClient> g_events;
+size_t g_events_active = 0;
 
 bool send_chunk(httpd_req_t* req, const std::string& s) {
   return httpd_resp_send_chunk(req, s.data(), static_cast<ssize_t>(s.size())) == ESP_OK;
@@ -150,6 +172,7 @@ void events_task(void*) {
     const std::string status = g.match->status_json();
     const uint64_t t = now_ms();
     std::vector<EventClient> alive;
+    size_t closed = 0;
     for (EventClient& c : clients) {
       bool ok = true;
       if (!c.started) {
@@ -169,9 +192,11 @@ void events_task(void*) {
         alive.push_back(std::move(c));
       } else {
         httpd_req_async_handler_complete(c.req);
+        ++closed;
       }
     }
     std::lock_guard<std::mutex> lock(g_events_mu);
+    g_events_active -= closed;
     for (EventClient& c : alive) g_events.push_back(std::move(c));
   }
 }
@@ -179,11 +204,16 @@ void events_task(void*) {
 esp_err_t start_events(httpd_req_t* req) {
   {
     std::lock_guard<std::mutex> lock(g_events_mu);
-    if (g_events.size() >= static_cast<size_t>(CONFIG_BEACHREF_EVENT_CLIENTS))
+    if (g_events_active >= static_cast<size_t>(CONFIG_BEACHREF_EVENT_CLIENTS))
       return send_json_error(req, 503, "too many live views, close one");
+    ++g_events_active;
   }
   httpd_req_t* copy = nullptr;
-  if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) return send_json_error(req, 500, "async failed");
+  if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) {
+    std::lock_guard<std::mutex> lock(g_events_mu);
+    --g_events_active;
+    return send_json_error(req, 500, "async failed");
+  }
   std::lock_guard<std::mutex> lock(g_events_mu);
   g_events.push_back(EventClient{copy, false, std::string(), 0});
   return ESP_OK;
@@ -209,11 +239,15 @@ esp_err_t handle(httpd_req_t* req) {
   admin::HttpRequest ar;
   ar.method = method_name(req->method);
   ar.target = target;
+  ar.client_id = peer_ip(req);
   ar.body.resize(req->content_len);
   size_t got = 0;
   while (got < req->content_len) {
     const int n = httpd_req_recv(req, ar.body.data() + got, req->content_len - got);
-    if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+    if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+      send_json_error(req, 408, "request timeout");
+      return ESP_FAIL;
+    }
     if (n <= 0) return ESP_FAIL;  // connection closed
     got += static_cast<size_t>(n);
   }

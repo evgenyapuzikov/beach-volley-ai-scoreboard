@@ -5,6 +5,17 @@
 
 namespace beachref::display {
 
+Rgb clamp_team_color(Rgb c) {
+  if (c.is_black()) return c;
+  const int sum = static_cast<int>(c.r) + c.g + c.b;
+  if (sum <= kMaxTeamColorSum) return c;
+  return Rgb{
+      static_cast<uint8_t>(static_cast<int>(c.r) * kMaxTeamColorSum / sum),
+      static_cast<uint8_t>(static_cast<int>(c.g) * kMaxTeamColorSum / sum),
+      static_cast<uint8_t>(static_cast<int>(c.b) * kMaxTeamColorSum / sum),
+  };
+}
+
 DisplayModel make_display_model(const MatchEngine& engine, const DeviceStatus& device) {
   DisplayModel m;
   const MatchConfig& cfg = engine.config();
@@ -13,6 +24,7 @@ DisplayModel make_display_model(const MatchEngine& engine, const DeviceStatus& d
     v.name = cfg.team(t).name;
     v.color = Rgb::from_hex(cfg.team(t).color_rgb);
     if (v.color.is_black()) v.color = kDefaultTeamColor[slot(t)];
+    v.color = clamp_team_color(v.color);
     v.score = engine.score(t);
     v.sets = engine.sets_won(t);
     v.players = engine.team_size(t);
