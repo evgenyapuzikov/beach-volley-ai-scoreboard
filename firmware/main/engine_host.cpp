@@ -43,6 +43,13 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
   {
     std::lock_guard<std::mutex> lock(mu_);
     const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
+    // Taking over from the demo via watch "new_match" or UI "reset" must drop
+    // demo teams and re-enable history/player recording.
+    if (real && demo_match_ && name == "reset_match") {
+      engine_.start_match(MatchConfig{}, now_ms);
+      banners_.clear();
+      demo_match_ = false;
+    }
     voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
     if (r.ok && name == "start_match") {
       banners_.clear();

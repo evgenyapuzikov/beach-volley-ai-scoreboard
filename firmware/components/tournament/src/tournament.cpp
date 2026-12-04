@@ -2,6 +2,8 @@
 #include "tournament/tournament.hpp"
 
 #include <algorithm>
+#include <cerrno>
+#include <climits>
 #include <cstdlib>
 
 #include "match_engine/json_reader.hpp"
@@ -32,9 +34,13 @@ bool in_pair(const std::array<int, 2>& p, int player) { return p[0] == player ||
 
 bool plays(const Game& g, int player) { return in_pair(g.pairs[0], player) || in_pair(g.pairs[1], player); }
 
-long int_of(const JsonValue* v, long fallback) {
-  if (!v || !v->is(JsonValue::Type::Number)) return fallback;
-  return std::strtol(v->text.c_str(), nullptr, 10);
+int int_of(const JsonValue* v, int fallback) {
+  if (!v || !v->is(JsonValue::Type::Number) || v->text.empty()) return fallback;
+  errno = 0;
+  char* end = nullptr;
+  const long n = std::strtol(v->text.c_str(), &end, 10);
+  if (errno == ERANGE || end != v->text.c_str() + v->text.size() || n < INT_MIN || n > INT_MAX) return fallback;
+  return static_cast<int>(n);
 }
 
 bool valid_name(const std::string& n) {

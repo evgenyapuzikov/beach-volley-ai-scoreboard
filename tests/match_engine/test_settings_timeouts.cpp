@@ -221,3 +221,15 @@ TEST(Timeouts, RejectsBadLimit) {
   c.timeouts_per_set = -1;
   EXPECT_FALSE(MatchEngine::validate_config(c, &err));
 }
+
+TEST(SettingsMidMatch, ZeroZeroUpdateKeepsStartingServerAndTimeouts) {
+  auto e = make_engine(make_config({"A1", "A2"}, {"B1", "B2"}, 21, 3));
+  ASSERT_EQ(e.set_starting_server(Team::A, 1), Status::Ok);
+  ASSERT_EQ(e.take_timeout(Team::B), Status::Ok);
+  MatchConfig next = e.config();
+  next.win_points = 15;
+  ASSERT_EQ(e.update_config(next), Status::Ok);
+  EXPECT_EQ(e.config().win_points, 15);
+  EXPECT_EQ(e.current_server_name(), "A2");
+  EXPECT_EQ(e.timeouts_taken(Team::B), 1);
+}

@@ -64,7 +64,8 @@ class ScoreGuardTest(unittest.TestCase):
 
     def test_accepts_engine_scores(self):
         for text in ["Sharks 12, Gulls 10.", "It's 12-10.", "10 to 12 now", "Sets 1-0.",
-                     "Nice block! Kirill to serve.", "Gulls have 10"]:
+                     "Nice block! Kirill to serve.", "Gulls have 10",
+                     "It's 12:05 pm and Gulls are on a 4-0 run!"]:
             self.assertEqual(score_violations(text, self.STATUS), [], text)
 
     def test_rejects_made_up_scores(self):
@@ -164,6 +165,18 @@ class RefereeTest(unittest.TestCase):
         last = self.fake.conversations[-1].requests[0]["text"]
         self.assertIn(f"reply {MEMORY_TURNS}", last)
         self.assertNotIn("reply 0", last)
+
+    def test_memory_scrubs_prior_scores(self):
+        self.fake.add(Reply(calls=[call("add_point", team="A")]),
+                      Reply(text="Sharks 1, Gulls 0 (1-0)."))
+        self.ref.turn(text="point Sharks")
+        self.fake.add(Reply(calls=[call("add_point", team="A")]),
+                      Reply(text="Sharks 2, Gulls 0."))
+        self.ref.turn(text="point Sharks")
+        prev = self.fake.conversations[-1].requests[0]["text"]
+        self.assertNotIn("Sharks 1", prev)
+        self.assertNotIn("1-0", prev)
+        self.assertIn("<score>", prev)
 
     def test_audio_is_forwarded(self):
         self.fake.add(Reply(text="Got it."))

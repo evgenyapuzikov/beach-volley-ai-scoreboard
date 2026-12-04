@@ -109,6 +109,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.post(None, raw=b"{oops")[0], 400)
         self.assertEqual(self.post({"cmd": "status"}, ctype="text/plain")[0], 415)
         self.assertEqual(self.post(None, raw=b"x" * (server.MAX_BODY + 1))[0], 400)
+        self.assertIsNone(server._parse_content_length({"Content-Length": "-5"}))
+        self.assertIsNone(server._parse_content_length({"Content-Length": "abc"}))
+        # /healthz reports 200 ok while healthy.
+        status, _, body = self.get("/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"ok")
         # The sim is still alive afterwards.
         self.assertTrue(self.post({"cmd": "status"})[1]["ok"])
 

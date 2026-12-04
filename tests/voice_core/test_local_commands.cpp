@@ -415,3 +415,27 @@ TEST(CommandSet, TournamentCommandsAndSayValues) {
   EXPECT_NE(parse_error(R"([{"id":"a","phrases":["X"],"tool":"query_status","say":"sits"}])").find("score"),
             std::string::npos);
 }
+
+TEST(LocalCommands, ArgsMatchToolsJsonSchema) {
+  json::JsonValue tools_root;
+  std::string err;
+  ASSERT_TRUE(json::parse_json(read_file("tools.json"), &tools_root, &err)) << err;
+  const json::JsonValue* tools = tools_root.get("tools");
+  ASSERT_NE(tools, nullptr);
+  const CommandSet set = real_commands();
+  for (const LocalCommand& cmd : set.commands()) {
+    if (cmd.control.size() || cmd.args_json.empty()) continue;
+    json::JsonValue args;
+    ASSERT_TRUE(json::parse_json(cmd.args_json, &args, &err)) << cmd.id << ": " << err;
+    const json::JsonValue* schema = nullptr;
+    for (const json::JsonValue& t : tools->items) {
+      const json::JsonValue* nm = t.get("name");
+      if (nm && nm->text == cmd.tool) schema = &t;
+    }
+    ASSERT_NE(schema, nullptr) << cmd.id << " -> " << cmd.tool;
+    const json::JsonValue* props = schema->get("parameters")->get("properties");
+    ASSERT_NE(props, nullptr);
+    for (const std::string& k : args.keys)
+      EXPECT_NE(props->get(k.c_str()), nullptr) << cmd.id << " uses undeclared arg \"" << k << "\" for " << cmd.tool;
+  }
+}

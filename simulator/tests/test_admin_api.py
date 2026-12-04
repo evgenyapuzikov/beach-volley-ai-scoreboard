@@ -451,6 +451,31 @@ class AdminApiTest(unittest.TestCase):
             self.assertTrue(line.startswith("data: "), line)
             self.assertIn("score", json.loads(line[6:])["status"])
 
+    def test_trust_proxy_uses_rightmost_forwarded_ip_for_lockout(self):
+        self.stop()
+        self.httpd, self.sim = server.serve(SIM, "127.0.0.1", 0, str(self.state), "1234",
+                                            log=self.logs.append, trust_proxy=True)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+        def login_from(pin, xff):
+            req = urllib.request.Request(
+                self.base + "/api/v1/auth/login",
+                data=json.dumps({"pin": pin}).encode(),
+                headers={"Content-Type": "application/json", "X-Forwarded-For": xff},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                return e.code
+
+        for _ in range(5):
+            self.assertEqual(login_from("9999", "203.0.113.1"), 401)
+        self.assertEqual(login_from("1234", "203.0.113.1"), 429)
+        self.assertEqual(login_from("1234", "203.0.113.2"), 200)
+
 
 class WebUiBudgetTest(unittest.TestCase):
     """CLAUDE.md: the admin SPA must stay under 50 KB gzipped (LittleFS)."""

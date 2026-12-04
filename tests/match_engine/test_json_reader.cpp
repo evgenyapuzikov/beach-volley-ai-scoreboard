@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "match_engine/json_reader.hpp"
+#include "match_engine/json_writer.hpp"
 
 using beachref::json::JsonValue;
 using beachref::json::parse_json;
@@ -54,9 +55,22 @@ TEST(JsonReader, RejectsMalformedInput) {
   EXPECT_FALSE(parses(R"("bad \x escape")"));
   EXPECT_FALSE(parses(R"("\ud83d")"));        // lone high surrogate
   EXPECT_FALSE(parses(R"("\ude00")"));        // lone low surrogate
+  EXPECT_FALSE(parses(R"("\u0000")"));        // embedded NUL
   EXPECT_FALSE(parses(R"("\u12")"));
+  EXPECT_FALSE(parses(std::string("\"") + "\x80" + "\""));          // stray continuation
+  EXPECT_FALSE(parses(std::string("\"") + "\xC0\xAF" + "\""));      // overlong 2-byte
+  EXPECT_FALSE(parses(std::string("\"") + "\xED\xA0\x80" + "\""));  // UTF-16 surrogate
+  EXPECT_FALSE(parses(std::string("\"") + "\xF4\x90\x80\x80" + "\""));  // above U+10FFFF
+  EXPECT_FALSE(parses(std::string("\"") + "\xC3" + "\""));          // truncated
   EXPECT_FALSE(parses(R"("unterminated)"));
   EXPECT_FALSE(parses("{} extra"));
+}
+
+TEST(JsonWriter, EscapesEmbeddedNulInString) {
+  beachref::json::JsonWriter w;
+  const std::string s(std::string("a\0b", 3));
+  w.value(s);
+  EXPECT_EQ(std::move(w).str(), R"("a\u0000b")");
 }
 
 TEST(JsonReader, ErrorReportsOffset) {

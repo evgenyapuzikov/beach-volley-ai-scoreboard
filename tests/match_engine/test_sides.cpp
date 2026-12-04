@@ -209,3 +209,18 @@ TEST(SideSwitchAt, ValidatedAndInTheConfigJson) {
   ASSERT_EQ(e.start_match(c, 0), Status::Ok);
   EXPECT_NE(e.to_json().find(R"("side_switch_at":8)"), std::string::npos);
 }
+
+TEST(Sides, PointsUntilSwitchBetweenSetsUsesNextSet) {
+  MatchConfig c = make_config({"A1"}, {"B1"}, 21, 3);
+  c.side_switch_at = 6;
+  auto e = make_engine(c);
+  add_points(e, Team::A, 21);
+  ASSERT_EQ(e.phase(), Phase::SetOver);
+  EXPECT_EQ(e.points_until_side_switch(), 6);
+
+  auto d = make_engine(make_config({"A1"}, {"B1"}, 21, 3));
+  add_points(d, Team::A, 21);
+  add_points(d, Team::B, 21);
+  ASSERT_EQ(d.phase(), Phase::SetOver);
+  EXPECT_EQ(d.points_until_side_switch(), 5);  // deciding set is to 15 -> interval 5
+}

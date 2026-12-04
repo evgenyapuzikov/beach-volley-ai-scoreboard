@@ -72,18 +72,18 @@ serve (section 2).
    sitting out `ZHENYA`, and who serves. Nothing is spoken yet and points are
    not counted.
 3. **"Next game"** (voice "next game", the watch's START, or the phone):
-   the board speaks the pairing with player numbers: *"Game two. Player one
-   and player three on the left, player two and player five on the right.
-   Player three serves."* The panel switches to the scoreboard at 0:0.
+   the board speaks the pairing with player numbers: *"Game two. Player five
+   with player two on the left, player one with player three on the right.
+   Player five serves. Player four sits out."* The panel switches to the scoreboard at 0:0.
 4. **The game:** scored like any match (voice, watch, phone). Side switch,
    set point and game point banners as usual; undo works.
-5. **Game over:** the panel shows the result (`11:7`) and short standings, the
-   voice says the result and the leader (*"Eleven seven. Player three leads
-   with three wins."*). Until "next game", undoing the last point reopens the
-   game. Then the next pairing is shown (step 2).
-6. **After the last game:** final standings, spoken (*"Tournament over. First
-   place, player five, six wins…"*) and shown on the panel (names and places,
-   scrolling), and in full on the phone.
+5. **Game over:** the panel shows the result (`11:7`) and short standings, and
+   until "next game", undoing the last point reopens the game. The board
+   reports the pairing and leader when asked (*"standings"*, *"what game"*) or
+   when starting the next game. Then the next pairing is shown (step 2).
+6. **After the last game:** final standings are shown on the panel (names and
+   places, scrolling) and in full on the phone, and spoken on request
+   (*"standings"* → *"Tournament over. Place 1: player 5, 6 wins…"*).
 
 The players can also ask at any time: "standings", "who sits out", "who
 serves", "what game" (voice) or look at the phone.

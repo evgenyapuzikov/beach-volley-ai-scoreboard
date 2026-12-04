@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.head.repo.full_name == github.repository && format('refs/heads/{0}', github.head_ref) || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,7 +19,7 @@ jobs:
     name: Platform-free core check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Reject ESP-IDF / Arduino / FreeRTOS includes in pure components
         run: |
           set -euo pipefail
@@ -36,18 +36,15 @@ jobs:
   native-tests:
     name: Tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    # Windows runs as a portability check (MSVC, Windows sockets) but does not
-    # fail the workflow: development and the required checks are Linux / WSL.
-    continue-on-error: ${{ matrix.non_blocking == true }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: linux-gcc,    os: ubuntu-latest,  cc: gcc,   cxx: g++ }
           - { name: linux-clang,  os: ubuntu-latest,  cc: clang, cxx: clang++ }
-          - { name: windows-msvc, os: windows-latest, cc: cl,    cxx: cl, non_blocking: true }
+          - { name: windows-msvc, os: windows-latest, cc: cl,    cxx: cl }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
         shell: bash
         env:
@@ -63,7 +60,7 @@ jobs:
     name: Tests (ASan + UBSan)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
         env:
           CC: clang
@@ -82,7 +79,7 @@ jobs:
     name: Library build (-fno-exceptions -fno-rtti)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel
@@ -98,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1.1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build
         shell: bash
         run: |
@@ -118,7 +115,7 @@ jobs:
           idf.py size-components > build/size-components.txt
           head -40 build/size-components.txt
       - name: Upload firmware
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: beachref-firmware-esp32s3
           path: |
@@ -136,7 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1.1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install QEMU
         shell: bash
         run: |

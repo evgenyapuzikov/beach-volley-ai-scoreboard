@@ -383,3 +383,17 @@ TEST(BreakTimer, BigTimeFormat) {
   EXPECT_EQ(count_color(c, colors::kNeutral, Rect{54, 0, 10, 32}), 0);
   EXPECT_GT(count_color(c, colors::kNeutral, Rect{24, 2, 2, 24}), 8);  // colon dots
 }
+
+TEST(TimeoutCountdown, LongTimeoutUsesFullHeightDigitsAbove99) {
+  using beachref::display::test::count_color;
+  using beachref::display::test::kColorA;
+  using beachref::display::test::Rect;
+  Rig r;
+  r.director.start_timeout(true, Team::A, 120, r.now);
+  MemoryCanvas c;
+  const DisplayModel m = make_display_model(r.engine);
+  render_frame(c, m, r.director, r.now);
+  // 120 uses three 12x24 digits (40 px centred from x=12, y=2..25).
+  EXPECT_GT(count_color(c, kColorA, Rect{12, 2, 40, 5}), 10);   // top rows (banner font wouldn't reach y=2)
+  EXPECT_GT(count_color(c, kColorA, Rect{12, 21, 40, 5}), 10);  // bottom rows
+}

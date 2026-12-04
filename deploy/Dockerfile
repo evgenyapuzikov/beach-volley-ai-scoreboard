@@ -33,7 +33,9 @@ COPY simulator/voice/make_clips.py simulator/voice/make_clips.py
 RUN python simulator/voice/make_clips.py --out /out/clips
 
 ARG VOSK_MODEL=vosk-model-small-en-us-0.15
+ARG VOSK_SHA256=30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498
 RUN curl -fsSL -o /tmp/model.zip "https://alphacephei.com/vosk/models/${VOSK_MODEL}.zip" \
+ && echo "${VOSK_SHA256}  /tmp/model.zip" | sha256sum -c - \
  && unzip -q /tmp/model.zip -d /tmp \
  && mv "/tmp/${VOSK_MODEL}" /out/vosk-model \
  && rm /tmp/model.zip

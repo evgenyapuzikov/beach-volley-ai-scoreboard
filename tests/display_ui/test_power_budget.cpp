@@ -192,4 +192,11 @@ TEST(PowerBudget, AllOtherScreensStayWithinWorstCase) {
     render_boot(c, "beachref.local 192.168.43.57", {}, 0);  // QR screen
     EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps);
   }
+  {
+    BannerDirector d;
+    d.start_timeout(false, Team::A, 120, 0);
+    MemoryCanvas c;
+    render_banner(c, m, *d.current(0), 0);
+    EXPECT_LE(frame_stats(c).estimated_amps, kMaxWorstAmps);
+  }
 }

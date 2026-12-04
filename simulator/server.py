@@ -70,33 +70,73 @@ MAX_BODY = 16 * 1024
 DISCARD_MAX = 4 * 1024 * 1024  # rejected bodies up to this size are read and dropped
 STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change
 EVENTS_INTERVAL_S = 0.25  # admin status stream
+SIM_TIMEOUT_S = 10.0
+
+
+def _readline_timeout(pipe, timeout: float) -> str:
+    box: list[str] = []
+
+    def _read() -> None:
+        try:
+            box.append(pipe.readline())
+        except Exception:
+            box.append("")
+
+    t = threading.Thread(target=_read, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive():
+        raise TimeoutError("beachref_sim timed out")
+    return box[0] if box else ""
 
 
 class Sim:
     """Thread-safe line-protocol client for the beachref_sim child process."""
 
-    def __init__(self, exe: str | list[str], args: list[str] | None = None):
+    def __init__(self, exe: str | list[str], args: list[str] | None = None,
+                 timeout_s: float = SIM_TIMEOUT_S, auto_restart: bool = True):
+        self._cmd = ([exe] if isinstance(exe, str) else list(exe)) + (args or [])
+        self._timeout_s = timeout_s
+        self.auto_restart = auto_restart
+        self._closed = False
+        self._lock = threading.RLock()
+        # Called as fn(request, response) after every call, outside the lock.
+        self.listeners: list = []
+        # Called inside the lock right after auto-restarting a crashed child.
+        self.on_restart: list = []
+        self._spawn()
+
+    def _spawn(self) -> None:
         self._proc = subprocess.Popen(
-            ([exe] if isinstance(exe, str) else list(exe)) + (args or []),
+            self._cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             bufsize=1,
         )
-        self._lock = threading.Lock()
-        # Called as fn(request, response) after every call, outside the lock.
-        self.listeners: list = []
+
+    def alive(self) -> bool:
+        return not self._closed and self._proc.poll() is None
 
     def call(self, request: dict) -> dict:
         line = json.dumps(request, ensure_ascii=False)
         with self._lock:
             if self._proc.poll() is not None:
-                raise RuntimeError(f"beachref_sim exited with code {self._proc.returncode}")
+                if self._closed or not self.auto_restart:
+                    raise RuntimeError(f"beachref_sim exited with code {self._proc.returncode}")
+                self._spawn()
+                for fn in self.on_restart:
+                    fn()
             assert self._proc.stdin and self._proc.stdout
             self._proc.stdin.write(line + "\n")
             self._proc.stdin.flush()
-            reply = self._proc.stdout.readline()
+            try:
+                reply = _readline_timeout(self._proc.stdout, self._timeout_s)
+            except TimeoutError as e:
+                self._proc.kill()
+                self._proc.wait()
+                raise RuntimeError("beachref_sim timed out") from e
         if not reply:
             raise RuntimeError("beachref_sim closed its output")
         resp = json.loads(reply)
@@ -105,6 +145,7 @@ class Sim:
         return resp
 
     def close(self) -> None:
+        self._closed = True
         try:
             self.call({"cmd": "quit"})
         except Exception:  # already gone
@@ -156,21 +197,27 @@ class AdminBridge:
 
     def __init__(self, sim: Sim, pin: str | None = None, watch_token: str | None = None):
         self.sim = sim
+        self.pin = pin
+        self.watch_token = watch_token
+        self._configure()
+        sim.on_restart.append(self._configure)
+
+    def _configure(self) -> None:
         # Local voice commands (prompts/commands.json): the C++ router in beachref_sim.
         commands = ROOT.parent / "prompts" / "commands.json"
         if commands.is_file():
-            r = sim.call({"cmd": "set_commands", "json": commands.read_text(encoding="utf-8")})
+            r = self.sim.call({"cmd": "set_commands", "json": commands.read_text(encoding="utf-8")})
             if not r.get("ok"):
                 raise SystemExit(f"prompts/commands.json: {r.get('error')}")
         names = sorted(p.stem for p in PERSONAS_DIR.glob("*.json")) if PERSONAS_DIR.is_dir() else []
         config = {"cmd": "admin_config", "personas": names or ["classic"]}
-        if watch_token:  # memory-only secret in the simulator: set at every start
-            config["watch_token"] = watch_token
-        r = sim.call(config)
+        if self.watch_token:  # memory-only secret in the simulator: set at every start
+            config["watch_token"] = self.watch_token
+        r = self.sim.call(config)
         if not r.get("ok"):
             raise SystemExit(f"--watch-token: {r.get('error')}")
-        if pin and not self._call("GET", "/api/v1/auth")[2].get("pin_set"):
-            status, _, body = self._call("PUT", "/api/v1/auth/pin", {"pin": pin})
+        if self.pin and not self._call("GET", "/api/v1/auth")[2].get("pin_set"):
+            status, _, body = self._call("PUT", "/api/v1/auth/pin", {"pin": self.pin})
             if status != 200:
                 raise SystemExit(f"--pin: {body.get('error')}")
 
@@ -240,7 +287,27 @@ def watch_log_line(client: str, method: str, path: str, headers, body: bytes,
     })
 
 
-def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
+def _parse_content_length(headers) -> int | None:
+    raw = headers.get("Content-Length")
+    if raw is None or raw == "":
+        return 0
+    raw = raw.strip()
+    if not raw.isdigit():
+        return None
+    return int(raw)
+
+
+def _client_ip(headers, direct_ip: str, trust_proxy: bool) -> str:
+    if trust_proxy:
+        xff = (headers.get("X-Forwarded-For") or "").strip()
+        if xff:
+            hop = xff.split(",")[-1].strip()
+            if hop:
+                return hop
+    return direct_ip
+
+
+def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print, trust_proxy: bool = False):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BeachRefSim/1.0"
 
@@ -261,20 +328,24 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
             path = self.path.split("?", 1)[0]
             if not (path.startswith("/api/v1/") or path.startswith("/admin") or path in WATCH_PATHS):
                 return False
-            length = int(self.headers.get("Content-Length") or 0)
+            length = _parse_content_length(self.headers)
+            if length is None:
+                self.close_connection = True
+                self._send_json({"ok": False, "error": "bad Content-Length"}, 400)
+                return True
             if length > MAX_BODY:
                 self._discard_body(length)
                 self._send_json({"ok": False, "error": "body too large"}, 413)
                 return True
             body = self.rfile.read(length) if length else b""
-            result = admin.handle(method, self.path, self.headers, body, self.client_address[0])
+            client = _client_ip(self.headers, self.client_address[0], trust_proxy)
+            result = admin.handle(method, self.path, self.headers, body, client)
             if result[0] == "stream":
                 self._sse(result[1])
                 return True
             status, extra, payload, ctype = result
             if path in WATCH_PATHS:
-                log(watch_log_line(self.client_address[0], method, self.path, self.headers, body,
-                                   status, payload))
+                log(watch_log_line(client, method, self.path, self.headers, body, status, payload))
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(payload)))
@@ -327,7 +398,11 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 length -= len(chunk)
 
         def _voice_post(self) -> None:
-            length = int(self.headers.get("Content-Length") or 0)
+            length = _parse_content_length(self.headers)
+            if length is None:
+                self.close_connection = True
+                self._send_json({"ok": False, "error": "bad Content-Length"}, 400)
+                return
             if length <= 0 or length > voice.max_body:
                 self._discard_body(length)
                 self._send_json({"ok": False, "error": "bad audio size"}, 413 if length > 0 else 400)
@@ -340,6 +415,9 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 return
             path = self.path.split("?", 1)[0]
             if path == "/healthz":
+                if not sim.alive():
+                    self._send_json({"ok": False, "error": "beachref_sim not running"}, 503)
+                    return
                 self._send_bytes(b"ok", "text/plain")
             elif path == "/api/voice":
                 if voice is None:
@@ -378,7 +456,11 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-            length = int(self.headers.get("Content-Length") or 0)
+            length = _parse_content_length(self.headers)
+            if length is None:
+                self.close_connection = True
+                self._send_json({"ok": False, "error": "bad Content-Length"}, 400)
+                return
             if ctype != "application/json":
                 if length > 0:
                     self._discard_body(length)
@@ -426,13 +508,16 @@ def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print):
 def serve(sim_exe: str | list[str], host: str, port: int, state_path: str | None = None,
           pin: str | None = None, voice_factory=None,
           log=lambda line: print(line, flush=True),
-          watch_token: str | None = None) -> tuple[ThreadingHTTPServer, Sim]:
+          watch_token: str | None = None,
+          trust_proxy: bool | None = None) -> tuple[ThreadingHTTPServer, Sim]:
     """voice_factory(sim) -> web_voice.VoiceService turns on /api/voice.
     log(line) receives one line per /watch request."""
+    if trust_proxy is None:
+        trust_proxy = os.environ.get("BEACHREF_TRUST_PROXY") == "1"
     sim = Sim(sim_exe, ["--state", sim_path(state_path, sim_exe)] if state_path else None)
     admin = AdminBridge(sim, pin, watch_token)
     voice = voice_factory(sim) if voice_factory else None
-    httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin, voice, log))
+    httpd = ThreadingHTTPServer((host, port), make_handler(sim, admin, voice, log, trust_proxy=trust_proxy))
     httpd.daemon_threads = True
     return httpd, sim
 
@@ -451,6 +536,9 @@ def main() -> None:
                     help="token /watch requires ($BEACHREF_WATCH_TOKEN)")
     ap.add_argument("--pin", default=os.environ.get("BEACHREF_ADMIN_PIN") or None,
                     help="set this admin PIN at startup if none is set yet ($BEACHREF_ADMIN_PIN)")
+    ap.add_argument("--trust-proxy", action="store_true",
+                    default=os.environ.get("BEACHREF_TRUST_PROXY") == "1",
+                    help="use rightmost X-Forwarded-For IP for PIN lockout/logs ($BEACHREF_TRUST_PROXY=1)")
     v = ap.add_argument_group("voice control on the page (needs: pip install -r simulator/voice/requirements.txt)")
     v.add_argument("--voice", action="store_true", help="turn on /api/voice and the page's talk button")
     v.add_argument("--llm", choices=["gemini", "openrouter", "openrouter_audio", "openai", "anthropic", "groq", "fake", "none"],
@@ -488,7 +576,7 @@ def main() -> None:
 
     sim = shlex.split(args.sim_cmd, posix=os.name != "nt") if args.sim_cmd else find_sim(args.sim)
     httpd, sim = serve(sim, args.host, args.port, args.state, args.pin, voice_factory,
-                       watch_token=args.watch_token)
+                       watch_token=args.watch_token, trust_proxy=args.trust_proxy)
     port = httpd.server_address[1]
     print(f"BeachRef simulator on http://127.0.0.1:{port}/  - admin UI http://127.0.0.1:{port}/admin/")
     if args.host == "0.0.0.0":

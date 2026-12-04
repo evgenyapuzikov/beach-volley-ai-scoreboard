@@ -13,6 +13,7 @@ services:
       BEACHREF_PERSONA: ${BEACHREF_PERSONA:-classic}
       BEACHREF_VOICE_PER_MINUTE: ${BEACHREF_VOICE_PER_MINUTE:-20}
       BEACHREF_LLM_PER_DAY: ${BEACHREF_LLM_PER_DAY:-300}
+      BEACHREF_TRUST_PROXY: "1"
     volumes:
       - beachref-data:/data
     mem_limit: 1g

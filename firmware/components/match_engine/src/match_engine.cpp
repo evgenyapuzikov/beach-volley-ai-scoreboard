@@ -132,10 +132,20 @@ Status MatchEngine::update_config(const MatchConfig& config, std::string* error)
 
   if (state_.total_points == 0) {  // nothing played yet: restart with the new settings
     const Team first = state_.sets[0].first_server;
+    const auto starting = state_.starting_server;
+    const auto timeouts0 = state_.sets[0].timeouts;
     const bool first_changed = config.first_server != config_.first_server;
     config_ = config;
     if (!first_changed) config_.first_server = first;  // keep a "left serves" choice
     reset_match(start_ms_);
+    for (Team t : {Team::A, Team::B}) {
+      const auto s = slot(t);
+      if (starting[s] < static_cast<uint8_t>(std::max(team_size(t), 1))) state_.starting_server[s] = starting[s];
+    }
+    if (team_size(state_.serving_team) > 0)
+      state_.server_index[slot(state_.serving_team)] =
+          static_cast<int8_t>(state_.starting_server[slot(state_.serving_team)]);
+    state_.sets[0].timeouts = timeouts0;
     return Status::Ok;
   }
 
@@ -448,15 +458,18 @@ int MatchEngine::side_switch_interval(int set_index) const {
 }
 
 int MatchEngine::points_until_side_switch() const {
+  if (state_.phase == Phase::MatchOver) return -1;
+  const bool between = state_.phase == Phase::SetOver && state_.current_set + 1 < config_.best_of_sets;
+  const int set_idx = between ? state_.current_set + 1 : state_.current_set;
+  const int a = between ? 0 : state_.sets[state_.current_set].score[0];
+  const int b = between ? 0 : state_.sets[state_.current_set].score[1];
   if (config_.side_switch_at > 0) {  // points the leading team still needs; -1 once it happened
-    const auto& sc = state_.sets[state_.current_set].score;
-    const int lead = std::max(sc[0], sc[1]);
+    const int lead = std::max(a, b);
     return lead < config_.side_switch_at ? config_.side_switch_at - lead : -1;
   }
-  const int interval = side_switch_interval(state_.current_set);
+  const int interval = side_switch_interval(set_idx);
   if (interval <= 0) return -1;  // no side switches in this match
-  const auto& sc = state_.sets[state_.current_set].score;
-  return interval - (sc[0] + sc[1]) % interval;
+  return interval - (a + b) % interval;
 }
 
 Team MatchEngine::match_winner() const {
