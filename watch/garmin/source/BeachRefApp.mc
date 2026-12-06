@@ -19,7 +19,7 @@ class BeachRefApp extends Application.AppBase {
         Diag.load();
         var record = Application.Properties.getValue("Record");
         if (!(record instanceof Boolean) || record) {
-            _recorder.start();  // heart rate etc. from now; saved via the menu
+            _recorder.startSoon();  // on the first tick (~1 s), not during launch; saved via the menu
         }
         _client = new BoardClient(_recorder);
         (_client as BoardClient).start();
