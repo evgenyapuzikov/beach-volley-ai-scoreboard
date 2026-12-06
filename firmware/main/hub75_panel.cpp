@@ -40,8 +40,12 @@ Hub75Config panel_config() {
   config.pins.a = board::kHub75A;
   config.pins.b = board::kHub75B;
   config.pins.c = board::kHub75C;
+  // 1/8 scan has 8 row addresses (0..7): only A..C change. D stays driven low
+  // on purpose (not -1): many 1/8-scan panels tie HUB75 pin 12 (D) to GND, and
+  // an unset pin would leave the board's buffer input floating, possibly
+  // driving pin 12 high into that GND. STANDARD (1/16 scan) does toggle D.
   config.pins.d = board::kHub75D;
-  config.pins.e = -1;  // 32-row 1/8-scan panel: only A..D address lines are used
+  config.pins.e = -1;  // pin 8 (E): only 64-row panels use it
   config.pins.lat = board::kHub75Lat;
   config.pins.oe = board::kHub75Oe;
   config.pins.clk = board::kHub75Clk;

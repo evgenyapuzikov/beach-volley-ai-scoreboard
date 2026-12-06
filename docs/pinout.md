@@ -26,8 +26,13 @@ source; the firmware uses exactly these values
 | | | | OE | 2 |
 | | | | CLK | 41 |
 
-The LYSONLED P5 module is 64×32 at 1/8 scan, so only A–D address rows are
-used; the driver is configured with `e = -1` (E stays wired on the board).
+The LYSONLED P5 module is 64×32 at 1/8 scan: 8 row addresses (0–7), so only
+A–C change. D stays configured and is always driven **low**, which is safe on
+panels that tie HUB75 pin 12 (D) to GND, as many 1/8-scan panels do. Leaving D
+unset instead would let the board's buffer input float and possibly drive pin
+12 high into GND. E is not used (`e = -1`; it stays wired on the board). Only
+the `STANDARD` (1/16 scan) menuconfig fallback toggles D: check pin 12 against
+pin 16 (GND) with a multimeter before trying it on this panel.
 
 ## Audio (WS-BSP and XZ agree; re-check against WS-SCH in Phase 4C)
 
