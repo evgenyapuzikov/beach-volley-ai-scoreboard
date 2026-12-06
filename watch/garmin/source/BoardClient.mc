@@ -652,6 +652,9 @@ class BoardClient {
     function onTick() as Void {
         var now = nowS();
         Diag.sample();
+        if (_recorder != null) {
+            (_recorder as Recorder).tick();  // deferred activity start
+        }
         askServeIfShown();
         breakAlert(now);
         if (_local != null) {

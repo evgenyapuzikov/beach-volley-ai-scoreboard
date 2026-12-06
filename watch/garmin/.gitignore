@@ -6,3 +6,5 @@ bin/
 # Never commit a developer key
 developer_key*
 *.der
+# Watch crash reports (ERR_LOG.TXT etc.: contain the watch serial number)
+err-report/

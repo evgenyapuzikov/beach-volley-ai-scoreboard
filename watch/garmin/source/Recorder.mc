@@ -44,6 +44,12 @@ class Recorder {
     private var _closePhase as Number = 0;  // 0 idle, 1 waiting stop, 2 waiting TIMER_STATE_OFF
     private var _closeTicks as Number = 0;
     private var _onClosed as Method? = null;
+    // Deferred start: the session and GPS start on the first client tick
+    // (~1 s after launch), not inside onStart. Starting them during the app's
+    // launch crashed an Instinct 2 (17.22) into a reboot.
+    private var _startPending as Boolean = false;
+    private var _lastState as Dictionary? = null;  // score seen before the session started
+    private var _lastUs as String = "A";
 
     function initialize() {
     }
@@ -56,7 +62,28 @@ class Recorder {
         return _session != null && (_session as ActivityRecording.Session).isRecording();
     }
 
+    //! Called from onStart: the activity starts on the next tick().
+    function startSoon() as Void {
+        _startPending = _session == null && (Toybox has :ActivityRecording);
+    }
+
+    //! Once a second (BoardClient.onTick; no timer of its own: older watches
+    //! allow only a few). Starts a pending activity with the current score.
+    function tick() as Void {
+        if (!_startPending || _closePhase != 0) {
+            return;
+        }
+        _startPending = false;
+        start();
+        Diag.log("activity started");
+        if (_lastState != null) {
+            update(_lastState as Dictionary, _lastUs);
+            _lastState = null;
+        }
+    }
+
     function start() as Void {
+        _startPending = false;
         if (_session != null || !(Toybox has :ActivityRecording)) {
             return;
         }
@@ -149,6 +176,10 @@ class Recorder {
     //! Keeps the score fields current; writes a lap when a set is won.
     function update(s as Dictionary, us as String) as Void {
         if (_session == null) {
+            if (_startPending) {
+                _lastState = s;  // applied when the session starts (tick)
+                _lastUs = us;
+            }
             return;
         }
         var them = us.equals("A") ? "B" : "A";
@@ -227,6 +258,7 @@ class Recorder {
         if (_closePhase != 0) {
             return;
         }
+        _startPending = false;
         enableGps(false);  // first: no location events left behind the session
         clearFields();
         if (_session == null) {
@@ -347,6 +379,7 @@ class Recorder {
 
     //! Saves the activity synchronously (e.g. from AppBase.onStop).
     function save() as Void {
+        _startPending = false;
         enableGps(false);  // first: no location events left behind the session
         clearFields();
         stopCloseTimer();
@@ -368,6 +401,7 @@ class Recorder {
     //! left running in the background (it blocks sleep tracking and drains the
     //! battery; reported on an Enduro 3).
     function discard() as Void {
+        _startPending = false;
         enableGps(false);
         clearFields();
         stopCloseTimer();
