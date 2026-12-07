@@ -97,3 +97,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .matrix .won { color: #1a7f37; font-weight: 600; }
 .matrix .lost { color: #cf222e; }
 .matrix .out { color: var(--muted); }
+#led { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; background: #000; border-radius: 6px; margin-top: 10px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 14px; margin: 10px 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; word-break: break-word; }
+.log { max-height: 320px; overflow: auto; background: #000; color: #cfd8dc; font-size: 11px; line-height: 1.35; padding: 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }

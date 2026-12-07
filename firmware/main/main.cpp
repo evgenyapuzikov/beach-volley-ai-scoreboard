@@ -4,7 +4,8 @@
 //
 //   * EngineHost owns the match (pure match_engine + voice_core + display_ui).
 //   * display task: ~30 fps snapshot -> render_frame -> panel (HUB75 on the
-//     board, a virtual screen in QEMU: panel.hpp).
+//     board, a virtual screen in QEMU: panel.hpp), and a copy for the admin
+//     page's board view while it is open (display_ui/frame_tap.hpp).
 //   * web_admin: Wi-Fi (saved networks, else the open setup hotspot), the
 //     admin page and REST API (admin_core), captive DNS, beachref.local.
 //   * demo task (CONFIG_BEACHREF_DEMO_MATCH): scores points so a freshly
@@ -16,6 +17,7 @@
 #include <memory>
 #include <string>
 
+#include "display_ui/frame_tap.hpp"
 #include "display_ui/renderer.hpp"
 #include "engine_host.hpp"
 #include "esp_heap_caps.h"
@@ -40,15 +42,31 @@ struct DisplayTaskArgs {
   fw::Panel* panel;
 };
 
+/// No panel output (the panel failed to start): frames only reach the admin
+/// page's board view.
+class OffscreenPanel final : public fw::Panel {
+ public:
+  bool begin() override { return true; }
+  display::ICanvas& canvas() override { return canvas_; }
+  void set_brightness(uint8_t) override {}
+  const char* name() const override { return "none (board view only)"; }
+
+ private:
+  display::MemoryCanvas canvas_{fw::kPanelWidth, fw::kPanelHeight};
+};
+
 void display_task(void* arg) {
   auto* a = static_cast<DisplayTaskArgs*>(arg);
-  display::ICanvas& canvas = a->panel->canvas();
+  // Everything is drawn through the tee: the panel, plus a copy for the admin
+  // page's board view while someone watches it (GET /api/v1/frame).
+  static display::TeeCanvas canvas(a->panel->canvas(), a->host->frame_tap());
   const TickType_t period = pdMS_TO_TICKS(1000 / CONFIG_BEACHREF_FRAME_RATE);
   TickType_t last = xTaskGetTickCount();
   int applied_brightness = -1;
   for (;;) {
     const uint64_t t = now_ms();
     const fw::Snapshot s = a->host->snapshot(t);
+    canvas.begin_frame(t);
     // Admin setting (day / sunset) x overheat dimming (display_ui/thermal.hpp).
     if (s.brightness != applied_brightness) {
       a->panel->set_brightness(s.brightness);
@@ -126,7 +144,9 @@ void log_memory(const char* when) {
 }  // namespace
 
 extern "C" void app_main(void) {
+  web::start_log_capture();  // first: the admin page's Debug section keeps the boot log too
   ESP_LOGI(kTag, "BeachRef firmware starting");
+  web::log_boot_reason();
   log_memory("boot");
 
   // NVS: admin settings, PIN hash, Wi-Fi list and (plain until bring-up)
@@ -172,15 +192,18 @@ extern "C" void app_main(void) {
   if (!web::start(deps)) ESP_LOGE(kTag, "network start incomplete (see log above); the scoreboard keeps running");
   log_memory("after network start");
 
-  fw::Panel& panel = fw::board_panel();
-  if (!panel.begin()) {
-    ESP_LOGE(kTag, "%s failed to start (see log above); halting display", panel.name());
-    return;
+  fw::Panel* panel = &fw::board_panel();
+  if (!panel->begin()) {
+    // Keep drawing anyway: the admin page's board view still shows the board.
+    ESP_LOGE(kTag, "%s failed to start (see log above); drawing for the admin page's board view only",
+             panel->name());
+    static OffscreenPanel offscreen;
+    panel = &offscreen;
   }
-  ESP_LOGI(kTag, "panel: %s", panel.name());
+  ESP_LOGI(kTag, "panel: %s", panel->name());
   log_memory("after panel start");
 
-  static DisplayTaskArgs display_args{&host, &panel};
+  static DisplayTaskArgs display_args{&host, panel};
   // Core 1: keep rendering away from Wi-Fi (core 0).
   xTaskCreatePinnedToCore(display_task, "display", 6144, &display_args, 5, nullptr, 1);
 

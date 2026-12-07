@@ -7,6 +7,7 @@
 set(ADMIN_CORE_SOURCES
     src/admin_core.cpp
     src/crypto.cpp
+    src/log_ring.cpp
     src/dns_reply.cpp
     src/wifi_policy.cpp
     src/watch_ble.cpp

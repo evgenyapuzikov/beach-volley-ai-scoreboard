@@ -23,6 +23,7 @@
 #include "admin_core/admin_core.hpp"
 #include "display_ui/banner_director.hpp"
 #include "display_ui/display_model.hpp"
+#include "display_ui/frame_tap.hpp"
 #include "display_ui/thermal.hpp"
 #include "display_ui/tournament_screen.hpp"
 #include "match_engine/match_engine.hpp"
@@ -107,8 +108,13 @@ class EngineHost : public admin::MatchBackend {
   int break_seconds_left() override;
   int match_elapsed_s() override;
   std::string climate_json() override;
+  /// The admin page's live board view (GET /api/v1/frame): the display task
+  /// draws through a TeeCanvas on frame_tap().
+  bool panel_frame(admin::PanelFrame* out) override;
+  display::FrameTap& frame_tap() { return frame_tap_; }
 
  private:
+  display::FrameTap frame_tap_;  // own lock: never taken together with mu_
   std::mutex mu_;
   MatchEngine engine_;
   voice::CommentaryPolicy policy_;

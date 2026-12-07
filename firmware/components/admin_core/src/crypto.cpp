@@ -182,10 +182,12 @@ bool from_hex(const std::string& hex, std::string* out) {
   return true;
 }
 
-std::string base64url(const uint8_t* data, std::size_t len) {
-  static const char* const kAlphabet =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+namespace {
+
+std::string base64_with(const char* alphabet, bool pad, const uint8_t* data, std::size_t len) {
+  const char* const kAlphabet = alphabet;
   std::string out;
+  out.reserve((len + 2) / 3 * 4);
   std::size_t i = 0;
   for (; i + 2 < len; i += 3) {
     const uint32_t n = (static_cast<uint32_t>(data[i]) << 16) | (static_cast<uint32_t>(data[i + 1]) << 8) |
@@ -205,7 +207,19 @@ std::string base64url(const uint8_t* data, std::size_t len) {
     out += kAlphabet[(n >> 12) & 63];
     out += kAlphabet[(n >> 6) & 63];
   }
+  if (pad)
+    while (out.size() % 4 != 0) out += '=';
   return out;
+}
+
+}  // namespace
+
+std::string base64url(const uint8_t* data, std::size_t len) {
+  return base64_with("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", false, data, len);
+}
+
+std::string base64(const uint8_t* data, std::size_t len) {
+  return base64_with("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", true, data, len);
 }
 
 bool equal_ct(const std::string& a, const std::string& b) {

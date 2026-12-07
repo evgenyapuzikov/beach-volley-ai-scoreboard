@@ -31,6 +31,14 @@ struct Deps {
   std::function<void(const tournament::Tournament& t, bool on_board)> tournament;
 };
 
+/// Copies every log line into a 16 KB buffer in PSRAM for the admin page's
+/// Debug section (the serial output is unchanged). Call first thing in
+/// app_main so the boot log is kept too.
+void start_log_capture();
+/// Logs why the board restarted last time (crash, brownout, watchdog...) and
+/// whether a crash dump is saved.
+void log_boot_reason();
+
 /// Mounts storage, creates the admin core and starts Wi-Fi, DNS, mDNS, SNTP
 /// and the HTTP server. NVS must be initialized. Returns false if a required
 /// part failed (logged).

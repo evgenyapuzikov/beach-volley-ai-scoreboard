@@ -586,7 +586,7 @@ HttpResponse AdminCore::run_tool(const std::string& name, const std::string& arg
   return json_response(200, result);
 }
 
-HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_path, const std::string&) {
+HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_path, const std::string& query) {
   const std::vector<std::string> parts = split_path(route_path);
   const std::string& head = parts[0];
   const std::string& m = req.method;
@@ -660,6 +660,41 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     w.key("climate").raw_json(p_.match->climate_json());
     w.end_object();
     return json_response(200, std::move(w).str());
+  }
+  if (head == "frame" && m == "GET" && parts.size() == 1) {
+    // The panel's picture for the page's board view. ?since=<seq>: only
+    // "unchanged" while the picture is the same (polling stays cheap).
+    PanelFrame f;
+    if (!p_.match->panel_frame(&f)) return error(404, "no panel frame on this board");
+    const auto q = parse_query(query);
+    const auto since = q.find("since");
+    JsonWriter w;
+    w.begin_object().kv("ok", true).kv("seq", static_cast<uint64_t>(f.seq));
+    if (since != q.end() && since->second == std::to_string(f.seq)) {
+      w.kv("unchanged", true).end_object();
+      return json_response(200, std::move(w).str());
+    }
+    w.kv("width", f.width).kv("height", f.height);
+    w.key("brightness");
+    if (f.brightness < 0) w.null(); else w.value(f.brightness);
+    w.kv("rgb", crypto::base64(reinterpret_cast<const uint8_t*>(f.rgb.data()), f.rgb.size()));
+    w.end_object();
+    return json_response(200, std::move(w).str());
+  }
+  if (head == "debug") {
+    if (!p_.diagnostics) return error(404, "no diagnostics on this board");
+    if (!authorized(req)) return error(401, "PIN required");
+    if (m == "GET" && parts.size() == 1) {
+      JsonWriter w;
+      w.begin_object().kv("ok", true).key("info").raw_json(p_.diagnostics->info_json());
+      w.kv("log", p_.diagnostics->log_text()).end_object();
+      return json_response(200, std::move(w).str());
+    }
+    if (m == "DELETE" && parts.size() == 2 && parts[1] == "crash") {
+      if (!p_.diagnostics->clear_crash()) return error(404, "no crash report");
+      return ok_empty();
+    }
+    return error(404, "not found");
   }
   if (head == "options" && m == "GET" && parts.size() == 1) {
     JsonWriter w;

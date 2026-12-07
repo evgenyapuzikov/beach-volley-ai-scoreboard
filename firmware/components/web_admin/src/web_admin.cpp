@@ -29,6 +29,7 @@ bool start(const Deps& deps) {
   static NvsSecretStore secrets;
   static EspClock clock;
   static EspRandom random;
+  static EspDiagnostics diagnostics;
   static DeviceStore store(mount_storage());
 #if CONFIG_BEACHREF_TARGET_QEMU
   static QemuEthernet link(deps);  // QEMU: emulated Ethernet, no Wi-Fi radio
@@ -38,7 +39,7 @@ bool start(const Deps& deps) {
 
   admin::AdminOptions options;
   options.personas = {BEACHREF_PERSONAS};
-  static AdminService admin(admin::Ports{&store, &secrets, deps.match, &link, &clock, &random},
+  static AdminService admin(admin::Ports{&store, &secrets, deps.match, &link, &clock, &random, &diagnostics},
                             std::move(options));
   admin.set_pairing_listener(deps.pairing);
   if (deps.tournament) admin.set_tournament_listener(deps.tournament);

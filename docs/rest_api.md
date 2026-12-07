@@ -22,6 +22,7 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 | Open to anyone on the board's network | Needs a PIN session (once a PIN is set) |
 |---|---|
 | `GET /status`, `GET /options`, `GET /auth`, `/auth/login`, `/auth/logout` | `GET/PUT /settings` |
+| `GET /frame` | `GET /debug`, `DELETE /debug/crash` |
 | everything under `/match` | `GET/PUT /llm` |
 | `GET /history`, `GET /players`, `POST /players` | `/wifi…` |
 | `POST /watch` (token if set) | `GET/PUT /watch`, `/watches…` |
@@ -68,6 +69,29 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 - `GET /events` → Server-Sent Events, `data: {"status": {...}}` whenever the
   status changes.
 - `GET /options` → `{personas, languages, commentary, providers, brightness_modes, digit_fonts, digit_styles}`.
+
+## Board view and diagnostics
+
+- `GET /frame` (open) → `{seq, width, height, brightness, rgb}`: the picture on
+  the LED panel (admin page: Score → *Board view*). `rgb` is base64 of
+  `width × height × 3` bytes, row-major, as drawn (before brightness);
+  `brightness` is the panel level 0..1 (setting × overheat dimming) or `null`.
+  `seq` grows whenever the picture changes; `GET /frame?since=<seq>` answers
+  only `{seq, unchanged: true}` while it is the same, so the page can poll
+  (4 per second while the view is open). **404** on a board without a frame.
+  The board copies frames only while this is read (10 s idle timeout).
+- `GET /debug` (PIN) → `{info, log}` (admin page: Settings → *Debug*). `info`
+  on the board: `{version, idf, built, uptime_s, reset_reason, heap:
+  {internal_free, internal_min_free, internal_largest, psram_free}, crash}`;
+  `reset_reason` is `power_on`, `software`, `crash`, `brownout`,
+  `task_watchdog`, `interrupt_watchdog`, `watchdog`, `power_glitch`,
+  `cpu_lockup`, ... ; `crash` is `null` or `{task, pc, backtrace: [hex...],
+  backtrace_corrupted, reason}` from the saved crash dump. `log` is the last
+  ~16 KB of the board's log, oldest line first. The simulator answers with
+  `version: "simulator"` and points to its terminal for the log. **404** on a
+  board without diagnostics.
+- `DELETE /debug/crash` (PIN) erases the saved crash dump; **404** if there
+  is none.
 
 ## Match (open)
 

@@ -64,6 +64,17 @@ class EspRandom : public admin::Random {
   void fill(uint8_t* buf, std::size_t len) override;
 };
 
+// ---- diagnostics (diagnostics.cpp) ----
+
+/// GET /api/v1/debug: version, uptime, last restart, memory, crash summary,
+/// and the log lines captured by start_log_capture().
+class EspDiagnostics : public admin::Diagnostics {
+ public:
+  std::string info_json() override;
+  std::string log_text() override;
+  bool clear_crash() override;
+};
+
 // ---- admin core behind one lock (web_admin.cpp) ----
 
 class AdminService {

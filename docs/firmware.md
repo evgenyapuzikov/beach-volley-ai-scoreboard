@@ -18,7 +18,7 @@ git clone --depth 1 --branch v6.1.1 --recursive --shallow-submodules \
 cd firmware
 idf.py set-target esp32s3      # first time only
 idf.py build
-idf.py -p /dev/ttyACM0 flash monitor   # when the board is here
+idf.py -p /dev/ttyACM0 flash monitor   # with the board: see "Flash and debug" below
 ```
 
 Managed components (esp-hub75) are downloaded on the first build and pinned in
@@ -61,10 +61,12 @@ python3 tools/qemu.py smoke     # the CI checks, headless
 - **Smoke test (CI job `firmware-qemu`):**
   1. boot, then serve the gzipped admin page and the status API;
   2. start a match with no side switches and score a point;
-  3. set a PIN and add a player;
-  4. restart on the same flash and confirm the PIN and the player persisted.
+  3. the board view returns the panel picture (`GET /api/v1/frame`);
+  4. set a PIN and add a player;
+  5. restart on the same flash and confirm the PIN and the player persisted,
+     and that the Debug section shows the version, restart reason and boot log.
 - **QEMU limits we work around:**
-  - flash at most 16 MB (our partitions end at 14.1 MB);
+  - flash at most 16 MB (our partitions end at 14.2 MB);
   - PSRAM set to 16 MB like the board, because with QEMU's default 32 MB there
     is no address space left to map the flash partitions;
   - no secondary USB console, because its startup waits for a clock
@@ -74,6 +76,139 @@ python3 tools/qemu.py smoke     # the CI checks, headless
 - **Not covered:** HUB75 timing, 1/8-scan wiring, colour order on the real
   panel, the Wi-Fi radio and setup hotspot, I2C and audio, real timing and
   power. These are all on the bring-up checklist.
+
+## Flash and debug (USB and Wi-Fi)
+
+What to use when, from the first flash to a closed box on the beach:
+
+| Need | Tool |
+|---|---|
+| Flash, live log, crash backtraces with file:line | USB cable: `idf.py flash monitor` |
+| Why did it crash or restart, after the fact | crash dump in flash: admin page **Settings → Debug**, or `idf.py coredump-info` |
+| Breakpoints, step through code, inspect variables | USB cable: built-in USB-JTAG with `idf.py openocd` + `idf.py gdb` |
+| Log and health with the box closed | admin page **Settings → Debug** (over Wi-Fi) |
+| See the board without a panel (or from afar) | admin page **Score → Board view (live)** |
+
+### Connect the board (Windows + WSL)
+
+The ESP32-S3 has a built-in USB port that is a serial port and a JTAG
+debugger at the same time (`USB JTAG/serial debug unit`, USB ID `303a:1001`);
+the board's USB-C is expected to be wired to it (WS-PROD: "power, flashing and
+debugging"; confirm at bring-up). Nothing else is needed: no USB-UART adapter,
+no JTAG probe. If Windows shows a `CH340` / `CP210x` port instead, the board has
+a USB-UART chip: flashing and the log work the same, JTAG does not.
+
+We build in WSL, which does not see USB devices by itself. Pass the port in
+with [usbipd-win](https://github.com/dorssel/usbipd-win):
+
+```powershell
+# once, Windows (PowerShell): install, then share the port (admin PowerShell)
+winget install --exact dorssel.usbipd-win
+usbipd list                      # find "USB JTAG/serial debug unit", e.g. BUSID 2-3
+usbipd bind --busid 2-3
+
+# every session (normal PowerShell; leave it running)
+usbipd attach --wsl --busid 2-3 --auto-attach
+```
+
+```sh
+# once, WSL: permission for the serial port (log out of WSL and back in)
+sudo usermod -aG dialout $USER
+ls /dev/ttyACM*                  # the board: /dev/ttyACM0
+```
+
+`--auto-attach` matters: the S3's USB port drops off the bus at every reset
+and flash, and without it the port would vanish from WSL after the first
+flash.
+
+**Without usbipd:** build in WSL, flash from Windows with esptool
+(`py -m pip install esptool`), in the build folder (`\\wsl$\Ubuntu\home\<you>\...\firmware\build`):
+`py -m esptool --chip esp32s3 -p COM5 -b 460800 write-flash "@flash_args"`.
+Any serial terminal (PuTTY, 115200 baud) then shows the log, but without the
+backtrace decoding of `idf.py monitor`.
+
+### Flash and watch the log
+
+```sh
+. ~/esp/esp-idf/export.sh && cd firmware
+idf.py -p /dev/ttyACM0 flash monitor     # build if needed, flash, then the live log
+```
+
+- **Quit** the monitor with `Ctrl+]`; `Ctrl+T` then `Ctrl+R` resets the board.
+- **Crash backtraces:** on a crash the board prints a `Backtrace: 0x4200....`
+  line and restarts; the monitor turns each address into function, file and
+  line right below it. Use the same build's ELF (`build/beachref.elf`).
+- **Board won't take a flash** (USB hogged by a bad build, or "No serial data
+  received"): hold **BOOT**, press and release **RST**, release **BOOT**: the
+  ROM download mode always answers. Flash, then press **RST**.
+- **What the log tells at boot** (main.cpp): the last restart reason
+  (`power_on`, `crash`, `brownout`, `task_watchdog`...), whether a crash dump
+  is saved, free internal SRAM and PSRAM at boot / after the network / after
+  the panel, the panel driver, Wi-Fi and the IP address.
+- **More detail for one part:** `idf.py menuconfig` → *Component config* →
+  *Log* sets the default level; in code `esp_log_level_set("web_admin",
+  ESP_LOG_DEBUG)` raises one tag only. Never log per frame in the display
+  task (30 fps).
+
+### Crash dumps
+
+A crash (`panic`) saves a core dump (ELF) to the `coredump` partition
+(64 KB, `CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH`) before the restart. It stays
+until it is cleared or overwritten by the next crash, so the box doesn't need
+to be open when it happens:
+
+- admin page **Settings → Debug** shows the crashed task, the reason and the
+  backtrace addresses, and can clear the report;
+- `idf.py -p /dev/ttyACM0 coredump-info` (USB, same build's ELF) prints every
+  task's call stack with file:line; `coredump-debug` opens it in GDB;
+- addresses from the admin page decode offline:
+  `xtensa-esp32s3-elf-addr2line -pfiaC -e build/beachref.elf 0x42001234 0x42005678`.
+
+### Step debugging (JTAG over the same cable)
+
+```sh
+# once, WSL: let OpenOCD use the USB device
+sudo cp $(find ~/.espressif/tools/openocd-esp32 -name 60-openocd.rules | head -1) /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# terminal 1                        # terminal 2
+idf.py openocd                      idf.py gdb     # then: break app_main, continue, bt, info locals
+```
+
+The [ESP-IDF VS Code extension](https://github.com/espressif/vscode-esp-idf-extension)
+does the same with breakpoints in the editor. Rarely needed: the log, the
+monitor's backtrace decoding and the crash dump answer most questions. While
+the debugger halts the CPU, the panel freezes and Wi-Fi drops; that is normal.
+
+### Over Wi-Fi: Debug section and board view
+
+- **Settings → Debug** (PIN; `GET /api/v1/debug`, docs/rest_api.md): app
+  version and build time, uptime, the last restart reason, free / lowest /
+  largest internal SRAM and free PSRAM, the crash summary, and the **last
+  16 KB of the log** (`start_log_capture()` copies every log line into a
+  PSRAM buffer, admin_core `LogRing`; the serial output is unchanged). *Copy
+  log* puts it on the clipboard to paste into an issue.
+- **Score → Board view (live)** (`GET /api/v1/frame`): the panel's picture,
+  polled 4 times a second while open. The display task draws through a
+  `TeeCanvas` (display_ui `frame_tap.hpp`) that copies each frame only while
+  the view was read in the last 10 s, so it costs nothing when closed. It
+  works without a panel: if the HUB75 driver fails to start, the display task
+  still draws for the board view. Brightness is shown as a number; the dots
+  are drawn at full brightness.
+
+### Good habits on this board
+
+- **First flash with the board alone** on the laptop's USB, then add the panel
+  (docs/assembly.md), at low `BEACHREF_BRIGHTNESS`.
+- **One change at a time** at bring-up, and keep the last good `.bin` (CI
+  uploads every build as an artifact); flashing it back is 30 seconds.
+- **`brownout` as the restart reason means power,** not code: weak powerbank,
+  thin cable, or the missing 1000 µF capacitor (docs/assembly.md).
+- **`task_watchdog`** means a task blocked the CPU for 5 s; the log names it.
+- **Watch the lowest internal SRAM** (Debug section, `internal_min_free`): TLS,
+  audio AEC and wake word (4C) need it; anything big goes to PSRAM.
+- **Stack overflows** show as `***ERROR*** A stack overflow in task X`; raise
+  that task's stack in `xTaskCreate`.
 
 ## Layout
 
@@ -86,9 +221,9 @@ python3 tools/qemu.py smoke     # the CI checks, headless
 | `firmware/main/panel.hpp` | the panel the display task draws on: `hub75_panel.cpp` on the board, `qemu_panel.cpp` in the QEMU build |
 | `firmware/main/hub75_canvas.hpp` | `ICanvas` on the esp-hub75 DMA driver, double-buffered: the only hardware drawing code |
 | `firmware/main/engine_host.*` | the one owner of the match: `MatchEngine` + `ToolDispatcher` + `BannerDirector` + `PlayerRegistry` behind a mutex; every way of scoring calls `call_tool()` with the LLM tool contract; also admin_core's `MatchBackend` |
-| `firmware/main/main.cpp` | NVS init, network start, panel start, display task (core 1, 30 fps), demo match (stops once the admin page or a watch scores) |
+| `firmware/main/main.cpp` | log capture, NVS init, network start, panel start (no panel: draws for the board view only), display task (core 1, 30 fps, through a `TeeCanvas` for the admin page's board view), demo match (stops once the admin page or a watch scores) |
 | `firmware/main/Kconfig.projbuild` | `idf.py menuconfig` → *BeachRef*: scan wiring, shift driver, brightness, frame rate, demo match |
-| `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), 6 MB app, 4 MB ESP-SR models (4C), 4 MB LittleFS (history, players; prompts and sounds in 4C) |
+| `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), 6 MB app, 4 MB ESP-SR models (4C), 4 MB LittleFS (history, players; prompts and sounds in 4C), 64 KB crash dump |
 
 Rules from CLAUDE.md that the structure enforces: the pure components never
 include ESP-IDF headers (CI check); C++ exceptions and RTTI are off; HUB75
@@ -155,7 +290,9 @@ audio AEC and wake word. The log prints free memory after the network start.
 
 1. **Power:** follow docs/assembly.md (multimeter polarity check, 1000 µF
    capacitor). First flash with `BEACHREF_BRIGHTNESS` low (≈40) when powered
-   from a laptop port.
+   from a laptop port. Before the panel arrives: flash the board alone (see
+   "Flash and debug"); the admin page's **Board view** shows the scoreboard
+   the panel would show.
 2. **Flash / PSRAM:** confirm the module's flash mode (quad vs octal) and that
    the boot log reports 16 MB octal PSRAM; fix `sdkconfig.defaults` if not.
 3. **Panel:** the boot screen should scroll `BEACHREF.LOCAL`, then the demo

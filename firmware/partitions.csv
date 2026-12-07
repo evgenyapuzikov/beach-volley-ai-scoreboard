@@ -9,3 +9,5 @@ factory,   app,  factory,  0x20000,  0x600000,
 model,     data, spiffs,   0x620000, 0x400000,
 # LittleFS: match history and player registry; prompts/ and sound clips in Phase 4C (web_ui is embedded in factory).
 storage,   data, littlefs, 0xA20000, 0x400000,
+# Crash dump (ELF), read by the admin page's Debug section or `idf.py coredump-info`.
+coredump,  data, coredump, 0xE20000, 0x10000,

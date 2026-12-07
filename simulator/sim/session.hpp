@@ -103,7 +103,8 @@ class Session : private admin::MatchBackend,
                 private admin::SecretStore,
                 private admin::Network,
                 private admin::Clock,
-                private admin::Random {
+                private admin::Random,
+                private admin::Diagnostics {
  public:
   /// `store` holds the admin state; nullptr keeps it in memory.
   explicit Session(admin::Store* store = nullptr);
@@ -122,6 +123,9 @@ class Session : private admin::MatchBackend,
 
  private:
   std::string frame_response(uint64_t now_ms);
+  /// Draws what the panel shows at `now_ms`; returns the screen name and sets
+  /// `banner` to the banner label ("" if none).
+  const char* render_panel(display::MemoryCanvas& canvas, uint64_t now_ms, std::string* banner);
   std::string ok_with_status() const;
   voice::ToolResult run_tool(const std::string& name, const json::JsonValue& args);
   std::string local_command(const json::JsonValue& req);
@@ -162,6 +166,11 @@ class Session : private admin::MatchBackend,
   int match_elapsed_s() override {
     return static_cast<int>(display::match_clock_ms(display::make_display_model(engine_, device_), now_ms_) / 1000);
   }
+  bool panel_frame(admin::PanelFrame* out) override;
+  // admin::Diagnostics: the board's Debug section; the simulator logs to its terminal.
+  std::string info_json() override;
+  std::string log_text() override { return "Simulator: the log is in the terminal that runs server.py.\n"; }
+  bool clear_crash() override { return false; }
   // admin::SecretStore (memory only in the simulator)
   bool get(const std::string& key, std::string* value) override;
   void set(const std::string& key, const std::string& value) override;
@@ -201,6 +210,8 @@ class Session : private admin::MatchBackend,
   int brightness_pct_ = 100;  // admin setting (day / sunset)
   display::DigitLook digits_ = display::kBoardDigitLook;  // admin settings digit_font / digit_style
   bool user_error_ = false;   // set_device error flag
+  std::string last_frame_rgb_;  // panel_frame(): seq grows when the picture changes
+  uint32_t frame_seq_ = 0;
 
   // Saved match (see above): replayed by restore_match().
   admin::Store* store_ = nullptr;

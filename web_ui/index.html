@@ -29,6 +29,12 @@
     <p class="serving" id="serving">—</p>
     <p class="climate" id="climate" hidden></p>
 
+    <details class="card" id="boardView">
+      <summary>Board view (live)</summary>
+      <canvas id="led" width="640" height="320" aria-label="What the LED panel shows"></canvas>
+      <p class="hint" id="ledInfo"></p>
+    </details>
+
     <div class="plus">
       <button class="big" id="pointA">+1 <span id="btnA">Team 1</span></button>
       <button class="big" id="pointB">+1 <span id="btnB">Team 2</span></button>
@@ -189,6 +195,18 @@
         <label>Watch token <input name="token" maxlength="64" pattern="[!-~]*" autocomplete="off"></label>
         <button class="primary">Save token</button>
       </form>
+    </details>
+
+    <details class="card" id="sec-debug">
+      <summary>Debug</summary>
+      <dl id="dbgInfo" class="kv"></dl>
+      <div id="dbgCrash" hidden>
+        <p class="err" id="dbgCrashText"></p>
+        <p class="hint">Full report over USB: <code>idf.py coredump-info</code></p>
+        <button id="dbgClearCrash" class="danger">Clear crash report</button>
+      </div>
+      <pre id="dbgLog" class="log"></pre>
+      <div class="row"><button id="dbgRefresh">Refresh</button><button id="dbgCopy">Copy log</button></div>
     </details>
 
     <details class="card" id="sec-security">

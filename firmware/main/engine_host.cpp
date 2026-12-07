@@ -200,6 +200,19 @@ std::string EngineHost::climate_json() {
   return buf;
 }
 
+bool EngineHost::panel_frame(admin::PanelFrame* out) {
+  display::FrameCopy f = frame_tap_.read(now_ms());  // starts the copying for the next ~10 s
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    out->brightness = brightness_pct_ / 100.0 * thermal_.scale();
+  }
+  out->width = f.width;
+  out->height = f.height;
+  out->seq = f.seq;
+  out->rgb = std::move(f.rgb);
+  return true;
+}
+
 void EngineHost::set_wifi_state(display::WifiState state) {
   std::lock_guard<std::mutex> lock(mu_);
   device_.wifi = state;
