@@ -94,6 +94,26 @@ struct FakeMatch : MatchBackend {
   std::string digit_look;  // "font/style" last applied
   void set_digit_look(const std::string& font, const std::string& style) override { digit_look = font + "/" + style; }
   std::string climate_json() override { return climate; }
+  bool has_frame = false;
+  PanelFrame frame;
+  bool panel_frame(PanelFrame* out) override {
+    if (has_frame) *out = frame;
+    return has_frame;
+  }
+};
+
+struct FakeDiagnostics : Diagnostics {
+  bool crash = true;
+  std::string info_json() override {
+    return std::string(R"({"version":"1.0","reset_reason":"panic","crash":)") +
+           (crash ? R"({"task":"display"})" : "null") + "}";
+  }
+  std::string log_text() override { return "I (10) beachref: \"hello\"\n"; }
+  bool clear_crash() override {
+    const bool had = crash;
+    crash = false;
+    return had;
+  }
 };
 
 struct FakeNetwork : Network {
@@ -129,7 +149,8 @@ class AdminCoreTest : public ::testing::Test {
   FakeNetwork network;
   FakeClock clock;
   CountingRandom random;
-  Ports ports{&store, &secrets, &match, &network, &clock, &random};
+  FakeDiagnostics diagnostics;
+  Ports ports{&store, &secrets, &match, &network, &clock, &random, &diagnostics};
   AdminCore core{ports, AdminCore::Options{{"classic", "hype"}}};
   std::string cookie;
 
@@ -1073,4 +1094,68 @@ TEST_F(AdminCoreTest, LockedClientIsNotEvictedByUnlockedFailuresAndSessionsAreBo
       "POST", "/api/v1/match/point", {{"Content-Type", "Application/JSON; charset=utf-8"}}, R"({"team":"A"})",
       "10.0.2.1"};
   EXPECT_EQ(core.handle(upper_ct).status, 200);
+}
+
+// ---- Board view and diagnostics ---------------------------------------------------------------
+
+TEST_F(AdminCoreTest, FrameIsOpenAndBase64) {
+  EXPECT_EQ(req("GET", "/api/v1/frame").status, 404) << "a board without a panel frame";
+  match.has_frame = true;
+  match.frame.width = 2;
+  match.frame.height = 1;
+  match.frame.seq = 7;
+  match.frame.brightness = 0.5;
+  match.frame.rgb = std::string("\xff\x00\x10\x00\x20\xff", 6);
+  set_pin("1234");
+  cookie.clear();  // open: no session needed
+  const JsonValue v = parse(req("GET", "/api/v1/frame"));
+  EXPECT_TRUE(v.get("ok")->boolean);
+  EXPECT_EQ(v.get("seq")->text, "7");
+  EXPECT_EQ(v.get("width")->text, "2");
+  EXPECT_EQ(v.get("height")->text, "1");
+  EXPECT_EQ(v.get("rgb")->text, "/wAQACD/");
+  EXPECT_EQ(v.get("brightness")->text, "0.5");
+}
+
+TEST_F(AdminCoreTest, FrameSinceTheSameSeqIsUnchanged) {
+  match.has_frame = true;
+  match.frame.width = 64;
+  match.frame.height = 32;
+  match.frame.seq = 3;
+  match.frame.rgb.assign(64 * 32 * 3, '\0');
+  match.frame.brightness = 1.0;
+  const JsonValue same = parse(req("GET", "/api/v1/frame?since=3"));
+  EXPECT_TRUE(same.get("unchanged")->boolean);
+  EXPECT_EQ(same.get("rgb"), nullptr);
+  const JsonValue changed = parse(req("GET", "/api/v1/frame?since=2"));
+  EXPECT_EQ(changed.get("unchanged"), nullptr);
+  EXPECT_EQ(changed.get("rgb")->text.size(), 64u * 32u * 3u / 3u * 4u);
+  EXPECT_TRUE(changed.get("brightness")->is(JsonValue::Type::Number));
+  match.frame.brightness = -1;
+  EXPECT_TRUE(parse(req("GET", "/api/v1/frame")).get("brightness")->is(JsonValue::Type::Null));
+}
+
+TEST_F(AdminCoreTest, DebugNeedsThePinAndClearsTheCrash) {
+  set_pin("1234");
+  const std::string session = cookie;
+  cookie.clear();
+  EXPECT_EQ(req("GET", "/api/v1/debug").status, 401);
+  EXPECT_EQ(req("DELETE", "/api/v1/debug/crash").status, 401);
+  cookie = session;
+  const JsonValue v = parse(req("GET", "/api/v1/debug"));
+  EXPECT_EQ(v.get("info")->get("reset_reason")->text, "panic");
+  EXPECT_EQ(v.get("info")->get("crash")->get("task")->text, "display");
+  EXPECT_EQ(v.get("log")->text, "I (10) beachref: \"hello\"\n");
+  EXPECT_EQ(req("DELETE", "/api/v1/debug/crash").status, 200);
+  EXPECT_EQ(req("DELETE", "/api/v1/debug/crash").status, 404);
+  EXPECT_TRUE(parse(req("GET", "/api/v1/debug")).get("info")->get("crash")->is(JsonValue::Type::Null));
+  EXPECT_EQ(req("GET", "/api/v1/debug/other").status, 404);
+}
+
+TEST_F(AdminCoreTest, DebugWithoutDiagnosticsIs404) {
+  AdminCore bare{Ports{&store, &secrets, &match, &network, &clock, &random, nullptr}};
+  HttpRequest r;
+  r.method = "GET";
+  r.target = "/api/v1/debug";
+  EXPECT_EQ(bare.handle(r).status, 404);
 }

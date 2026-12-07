@@ -229,7 +229,7 @@ void FileStore::set(const std::string& key, const std::string& value) {
 
 Session::Session(admin::Store* store) {
   device_.wifi = WifiState::Connected;
-  const admin::Ports ports{store ? store : &memory_store_, this, this, this, this, this};
+  const admin::Ports ports{store ? store : &memory_store_, this, this, this, this, this, this};
   admin_ = std::make_unique<admin::AdminCore>(ports);
   store_ = store;
   restore_match();
@@ -740,8 +740,7 @@ display::DisplayModel Session::panel_model(uint64_t now_ms) {
   return model;
 }
 
-std::string Session::frame_response(uint64_t now_ms) {
-  display::MemoryCanvas canvas(display::layout::kWidth, display::layout::kHeight);
+const char* Session::render_panel(display::MemoryCanvas& canvas, uint64_t now_ms, std::string* banner_out) {
   const char* screen = "scoreboard";
   std::string banner;
   bool has_banner = false;
@@ -775,6 +774,16 @@ std::string Session::frame_response(uint64_t now_ms) {
       has_banner = true;
     }
   }
+  *banner_out = has_banner ? banner : std::string();
+  return screen;
+}
+
+std::string Session::frame_response(uint64_t now_ms) {
+  display::MemoryCanvas canvas(display::layout::kWidth, display::layout::kHeight);
+  std::string banner;
+  const char* screen = render_panel(canvas, now_ms, &banner);
+  const bool has_banner = !banner.empty();
+  const uint32_t pairing_left = admin_ ? admin_->pairing_seconds_left() : 0;
 
   JsonWriter w;
   w.begin_object();
@@ -815,6 +824,30 @@ std::string Session::frame_response(uint64_t now_ms) {
   }
   w.key("status").raw_json(engine_.status_json());
   w.end_object();
+  return std::move(w).str();
+}
+
+bool Session::panel_frame(admin::PanelFrame* out) {
+  display::MemoryCanvas canvas(display::layout::kWidth, display::layout::kHeight);
+  std::string banner;
+  render_panel(canvas, now_ms_, &banner);
+  std::string rgb = canvas.to_rgb_bytes();
+  if (frame_seq_ == 0 || rgb != last_frame_rgb_) {
+    last_frame_rgb_ = rgb;
+    ++frame_seq_;
+  }
+  out->width = canvas.width();
+  out->height = canvas.height();
+  out->seq = frame_seq_;
+  out->brightness = brightness();
+  out->rgb = std::move(rgb);
+  return true;
+}
+
+std::string Session::info_json() {
+  JsonWriter w;
+  w.begin_object().kv("version", "simulator").kv("uptime_s", now_ms_ / 1000).kv("reset_reason", "power_on");
+  w.key("heap").null().key("crash").null().end_object();
   return std::move(w).str();
 }
 

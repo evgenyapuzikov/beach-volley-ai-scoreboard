@@ -403,9 +403,100 @@ async function loadWatches() {
   }
 }
 
+// ---- Board view: the panel's picture, polled while open (GET /frame) -----------------------------
+let frameSeq = 0;
+let frameTimer = 0;
+let frameBusy = false;  // one request at a time (toggle / visibility can call again)
+function drawLeds(f) {
+  const cv = $("led");
+  const ctx = cv.getContext("2d");
+  const px = atob(f.rgb);
+  const pitch = cv.width / f.width;
+  const r = pitch * 0.42;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < f.height; y++) {
+    for (let x = 0; x < f.width; x++) {
+      const i = (y * f.width + x) * 3;
+      const R = px.charCodeAt(i), G = px.charCodeAt(i + 1), B = px.charCodeAt(i + 2);
+      ctx.fillStyle = R | G | B ? `rgb(${R},${G},${B})` : "#161616";  // dark LED packages
+      ctx.beginPath();
+      ctx.arc((x + 0.5) * pitch, (y + 0.5) * pitch, r, 0, 6.2832);
+      ctx.fill();
+    }
+  }
+  $("ledInfo").textContent = f.brightness == null ? "" : `Panel brightness ${Math.round(f.brightness * 100)} % (shown at full)`;
+}
+async function pollFrame() {
+  clearTimeout(frameTimer);
+  if (frameBusy || !$("boardView").open || document.hidden) return;
+  frameBusy = true;
+  try {
+    const res = await fetch(`${API}/frame?since=${frameSeq}`, { credentials: "same-origin" });
+    const f = await res.json();
+    if (res.status === 404) {
+      $("ledInfo").textContent = "This board has no board view.";
+      return;
+    }
+    if (f.ok && !f.unchanged) {
+      frameSeq = f.seq;
+      drawLeds(f);
+    }
+  } catch (e) {
+    $("ledInfo").textContent = "Board unreachable";
+  } finally {
+    frameBusy = false;
+  }
+  frameTimer = setTimeout(pollFrame, 250);
+}
+
+// ---- Debug (PIN): version, last restart, memory, crash, log (GET /debug) ---------------------
+async function loadDebug() {
+  const r = await tryApi("GET", "/debug");
+  if (!r) return;
+  const i = r.info || {};
+  const rows = [["Version", i.version], ["ESP-IDF", i.idf], ["Built", i.built],
+    ["Up", i.uptime_s == null ? null : fmtDuration(i.uptime_s * 1000)], ["Last restart", i.reset_reason]];
+  if (i.heap) {
+    const kb = (n) => `${Math.round(n / 1024)} KB`;
+    rows.push(["Internal RAM free", `${kb(i.heap.internal_free)} (lowest ${kb(i.heap.internal_min_free)}, largest block ${kb(i.heap.internal_largest)})`]);
+    rows.push(["PSRAM free", kb(i.heap.psram_free)]);
+  }
+  $("dbgInfo").innerHTML = rows.filter((x) => x[1] != null).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  const c = i.crash;
+  $("dbgCrash").hidden = !c;
+  if (c) {
+    $("dbgCrashText").textContent = `Crash in task ${c.task || "?"}${c.reason ? ": " + c.reason : ""}` +
+      (c.pc ? ` at ${c.pc}` : "") + (c.backtrace ? `. Backtrace: ${c.backtrace.join(" ")}` : "");
+  }
+  const log = $("dbgLog");
+  const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.textContent = r.log || "";
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
 // ---- Wiring -------------------------------------------------------------------------------------
 function wire() {
   document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+  $("boardView").open = localStorage.getItem("boardView") === "1";
+  $("boardView").ontoggle = () => {
+    localStorage.setItem("boardView", $("boardView").open ? "1" : "0");
+    pollFrame();
+  };
+  document.addEventListener("visibilitychange", pollFrame);
+  $("sec-debug").ontoggle = () => { if ($("sec-debug").open) loadDebug(); };
+  $("dbgRefresh").onclick = loadDebug;
+  $("dbgCopy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("dbgLog").textContent);
+      toast("Log copied");
+    } catch (e) {
+      toast("Copy failed: select the log text instead");
+    }
+  };
+  $("dbgClearCrash").onclick = async () => {
+    if (confirm("Delete the saved crash report?") && (await tryApi("DELETE", "/debug/crash"))) loadDebug();
+  };
   document.querySelectorAll("[data-goto]").forEach((b) => { b.onclick = () => showTab(b.dataset.goto, b.dataset.section); });
 
   $("pointA").onclick = () => act("point", { team: "A", reason });
@@ -542,6 +633,7 @@ async function checkPin() {
 
 wire();
 connect();
+pollFrame();
 loadClimate();
 setInterval(loadClimate, 30000);
 checkPin();

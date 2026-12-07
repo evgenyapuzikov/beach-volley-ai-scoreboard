@@ -34,6 +34,7 @@ target_include_directories(match_engine_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 
 add_executable(display_ui_tests
   display_ui/test_canvas_and_fonts.cpp
+  display_ui/test_frame_tap.cpp
   display_ui/test_scoreboard.cpp
   display_ui/test_banners.cpp
   display_ui/test_screens.cpp
@@ -70,6 +71,7 @@ gtest_discover_tests(tournament_tests DISCOVERY_TIMEOUT 60)
 
 add_executable(admin_core_tests
   admin_core/test_crypto.cpp
+  admin_core/test_log_ring.cpp
   admin_core/test_admin_core.cpp
   admin_core/test_wifi_policy.cpp
   admin_core/test_dns_reply.cpp

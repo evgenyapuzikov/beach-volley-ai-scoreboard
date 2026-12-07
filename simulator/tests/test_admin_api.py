@@ -107,6 +107,28 @@ class AdminApiTest(unittest.TestCase):
         self.assertIn("gemini", o["providers"])
         self.assertEqual(o["commentary"], ["silent", "helpful", "trash_talk"])
 
+    def test_board_view_frame_and_debug(self):
+        import base64
+        status, f = self.c.get("/api/v1/frame")
+        self.assertEqual(status, 200)
+        self.assertEqual((f["width"], f["height"]), (64, 32))
+        self.assertEqual(len(base64.b64decode(f["rgb"])), 64 * 32 * 3)
+        self.assertGreater(f["seq"], 0)
+        _, again = self.c.get(f"/api/v1/frame?since={f['seq']}")
+        if again["seq"] == f["seq"]:  # the clock may have ticked in between
+            self.assertTrue(again["unchanged"])
+            self.assertNotIn("rgb", again)
+        self.c.post("/api/v1/match/point", {"team": "A"})
+        _, after = self.c.get(f"/api/v1/frame?since={f['seq']}")
+        self.assertGreater(after["seq"], f["seq"])
+        self.assertIn("rgb", after)
+        status, d = self.c.get("/api/v1/debug")
+        self.assertEqual(status, 200)
+        self.assertEqual(d["info"]["version"], "simulator")
+        self.assertIsNone(d["info"]["crash"])
+        self.assertIn("terminal", d["log"])
+        self.assertEqual(self.c.delete("/api/v1/debug/crash")[0], 404)
+
     def test_rejects_non_json_writes(self):
         status, r = self.c.post("/api/v1/match/point", raw=b"team=A", ctype="application/x-www-form-urlencoded")
         self.assertEqual(status, 415)

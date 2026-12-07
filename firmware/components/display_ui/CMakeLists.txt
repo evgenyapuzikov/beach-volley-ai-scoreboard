@@ -3,6 +3,7 @@
 
 set(DISPLAY_UI_SOURCES
     src/canvas.cpp
+    src/frame_tap.cpp
     src/fonts.cpp
     src/display_model.cpp
     src/banner_director.cpp

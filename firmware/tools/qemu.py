@@ -19,6 +19,7 @@ build, the data partitions (NVS, LittleFS) are carried over from the last run.
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
 import os
@@ -169,6 +170,12 @@ def smoke(build_dir: Path, port: int) -> int:
         check(status == 200 and r["status"]["score"]["A"] == 1, "score a point (1-0)")
         status, r, _ = board.json("GET", "/api/v1/status")
         check(r["status"]["points_until_side_switch"] is None, "no side switches in this match")
+        board.json("GET", "/api/v1/frame")  # starts the display task's frame copies
+        time.sleep(1.5)
+        status, f, _ = board.json("GET", "/api/v1/frame")
+        rgb = base64.b64decode(f.get("rgb", ""))
+        check(status == 200 and f["seq"] > 0 and len(rgb) == 64 * 32 * 3 and any(rgb),
+              "board view: GET /api/v1/frame returns the panel picture")
         status, r, _ = board.json("GET", "/api/v1/wifi")
         check(r["status"]["connected_ssid"] == "QEMU Ethernet", "network status from the QEMU link")
         status, r, headers = board.json("PUT", "/api/v1/auth/pin", {"pin": "2468"})
@@ -187,6 +194,10 @@ def smoke(build_dir: Path, port: int) -> int:
         check(status == 401, "wrong PIN rejected")
         status, r, headers = board.json("POST", "/api/v1/auth/login", {"pin": "2468"})
         check(status == 200, "right PIN accepted")
+        session = (headers.get("Set-Cookie") or "").split(";")[0]
+        status, d, _ = board.json("GET", "/api/v1/debug", cookie=session)
+        check(status == 200 and d["info"]["version"] and d["info"]["reset_reason"]
+              and "BeachRef firmware starting" in d["log"], "Debug: version, restart reason and the boot log")
         status, r, _ = board.json("GET", "/api/v1/players")
         check(any(p["name"] == "Kirill" for p in r["players"]), "player list survived the restart (LittleFS)")
         print("QEMU smoke test passed", flush=True)

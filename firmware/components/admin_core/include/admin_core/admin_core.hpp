@@ -71,6 +71,19 @@ class SecretStore {
   virtual void erase(const std::string& key) = 0;
 };
 
+/// A copy of the picture on the LED panel (GET /frame: the admin page's live
+/// board view).
+struct PanelFrame {
+  int width = 0;
+  int height = 0;
+  /// Grows whenever the picture changes (0 = nothing drawn yet).
+  uint32_t seq = 0;
+  /// Panel brightness 0..1 (setting x overheat dimming), -1 if unknown. The
+  /// pixels are as drawn, before brightness.
+  double brightness = -1;
+  std::string rgb;  // row-major RGB bytes, width * height * 3
+};
+
 /// The match side of the board: the tool dispatcher, engine JSON, the
 /// player registry and what the LED panel currently shows.
 class MatchBackend {
@@ -114,6 +127,25 @@ class MatchBackend {
   /// Match time in seconds, as the board's clock shows it (frozen once the
   /// match is over), or -1 if unknown (watch protocol state).
   virtual int match_elapsed_s() { return -1; }
+  /// The panel's current picture; false if this board has none to give.
+  virtual bool panel_frame(PanelFrame* out) {
+    (void)out;
+    return false;
+  }
+};
+
+/// Board diagnostics for the admin page (GET /debug, PIN). Optional: without
+/// it /debug answers 404.
+class Diagnostics {
+ public:
+  virtual ~Diagnostics() = default;
+  /// JSON object, e.g. {"version","uptime_s","reset_reason","heap":{...},
+  /// "crash":{...} or null}; the device decides the fields (docs/rest_api.md).
+  virtual std::string info_json() = 0;
+  /// Recent log lines, oldest first.
+  virtual std::string log_text() = 0;
+  /// Erases the saved crash report; false if there was none.
+  virtual bool clear_crash() = 0;
 };
 
 struct SavedNetwork {
@@ -165,6 +197,7 @@ struct Ports {
   Network* network;
   Clock* clock;
   Random* random;
+  Diagnostics* diagnostics = nullptr;  // optional
 };
 
 // ---- The API ------------------------------------------------------------------------
