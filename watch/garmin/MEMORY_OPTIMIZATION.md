@@ -1,0 +1,77 @@
+# Watch app memory
+
+The tightest model is the **Instinct 2: about 91 KB** for the app's code, data
+and heap together. This file records what was measured, what 1.8.1 changed,
+and what is left if a future feature needs more room.
+
+## How to measure
+
+- **Static memory** (code + data + class table + exceptions, held for as long
+  as the app runs): `tools/memsize.py` on a **release** build (`-r`), no
+  simulator needed. See README, "Build and run".
+- **Runtime** (heap included): the simulator's status bar, or the watch's
+  Setup → Diagnostics (`MEM used/total peak`).
+- **Debug builds are bigger.** Simulator and sideload builds without `-r`
+  carry about 5.6 KB of debug data and 1.1 KB of extra code. The store
+  package (`-e`) strips the data, and `-r` also strips the code. Numbers read
+  in the simulator are therefore about 6–7 KB above what a watch runs.
+- `-O 3z` / `-O 2z` / `-O 3p` give the same size as the default (measured):
+  the compiler already optimizes. Only `-O 0` is bigger.
+
+## Measurements (Instinct 2)
+
+| Build | Code | Data | Static total |
+|---|---|---|---|
+| 1.8.0 store package (`-e`, no `-r`) | 50,582 B | 9,894 B | 63,154 B |
+| 1.8.0 release (`-r`) | 49,483 B | 9,894 B | 62,055 B |
+| **1.8.1 release (`-r`)** | **47,046 B** | **8,931 B** | **58,655 B** |
+
+Static totals include the class table (2,442 B, unchanged by merging
+classes) and exceptions (236 B). Other models, release builds: fēnix 6
+62,055 → 59,770 B, Venu 4 52,368 → 50,487 B.
+
+Runtime, same simulator harness (debug build, Russian, every screen and
+menu): Instinct 2 peak **88 KB (1.8.0) → 85 KB (1.8.1)**, so roughly 79 KB on a
+watch running the store package.
+
+## Done in 1.8.1 (no visible changes)
+
+1. **Store package built with `-r`** (README): 1.1 KB less code on every model.
+2. **Dead code removed:** `BoardClient.watchOnly()` / `setUseBoard()`,
+   `Recorder.discard()` (replaced by `closeAsync`), `BleLink.isReady()`.
+3. **Debug-log text built only when the log is on**, on the two calls that
+   run on every action (`BoardClient`). The other `Diag.log` calls are rare;
+   `Diag.error` always runs (it feeds Diagnostics).
+4. **No temporary tables per call:** `BleFrames.opFor` (every Bluetooth
+   action) uses a constant list; `BoardClient.currentSetting` uses `switch`.
+   The score screen's status line no longer builds an array every second.
+5. **13 classes merged into 2:** `QuestionView` / `QuestionDelegate` (undo,
+   discard, closing, search) and `ChoiceDelegate` (new match, break timer,
+   first serve, tournament player, boards found, match settings, one setting).
+6. **Setup is updated in place** (`fillSetup`): a Mode or Language change
+   rewrites the open menu instead of building a second Setup menu beside it.
+7. **Code for one kind of watch only** (`monkey.jungle`, `excludeAnnotations`):
+   the Instinct 2 / 2X / 3 Solar leave out touch input and the round layout
+   (`(:round)`, `(:touch)`); other models leave out the drawn menu titles
+   (`(:subscreen)`).
+8. **Budget check:** `tools/memsize.py` fails above 60,000 B (Instinct 2
+   release build).
+
+## More, if needed
+
+Roughly in order of value for the risk. Sizes are estimates until measured.
+
+| Option | Saves (est.) | Risk / cost |
+|---|---|---|
+| **Compact LocalBoard state** (watch-only mode): numeric fields instead of a ~29-key dictionary, `_base` as a short array, `snapshot()` with only the displayed keys, undo events packed 4 per Number instead of one per array slot | 3–5 KB heap while scoring, more in long matches; ~1.5 KB static | Rules code; saved matches (`localBase`, `localEv` in Storage) need a migration; covered by the 16 unit tests, add more for the migration |
+| **Undo without a full replay copy:** `undo()` copies `_base` and slices `_events`; pop in place and rebuild from a reused buffer | ~1–2 KB peak on undo in a long match | Same code as above, do together |
+| **Drop unused keys from the BLE state** (`left`, `ta`, `tb` in `BleFrames.decodeState`) and the duplicate `BleLink._lastS` | ~0.3 KB per state update, transient | `BleFramesTest` checks those keys; adjust the test |
+| **Cache settings read every second** (`myTeam()` reads two properties per redraw) | GC churn only | Must refresh on every change path (Setup, phone settings, tournament player) |
+| **More Instinct-only exclusions:** `drawCircle` / `drawHeader` / `MenuTitle` are Instinct-only, the colour helpers never colour there | ~0.5–1 KB on the other models | Low; same pattern as 1.8.1 |
+| **Shorter or fewer log messages** (`Recorder` close sequence, `timerStateText`) | ~0.5–1 KB static | Less detail in field reports; the close logs found the Enduro 3 bug |
+| **Smaller Russian cache** (`Tr.CACHE_MAX` 24 → 12) | ~0.5–1 KB heap in Russian | More lookups when browsing menus |
+
+Not recommended (they lose features): following only the watch's language
+(no Language setting, about 2.5–4 KB), a build without Bluetooth for the
+smallest watches (about 10 KB), or compacting `ru.xml` (its texts are loaded
+one at a time and never stay in memory whole).

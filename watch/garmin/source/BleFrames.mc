@@ -36,12 +36,17 @@ module BleFrames {
         return ((seq - 1) % 65535) + 1;
     }
 
+    //! Intents in op order: 0x10 sync .. 0x19 next_game.
+    const OPS = ["sync", "point", "undo", "timeout", "end_timeout", "timer", "stop_timer", "new_match",
+                 "settings", "next_game"];
+
     function opFor(what as String) as Number {
-        var ops = {"sync" => 0x10, "point" => 0x11, "undo" => 0x12, "timeout" => 0x13, "end_timeout" => 0x14,
-                   "timer" => 0x15, "stop_timer" => 0x16, "new_match" => 0x17, "settings" => 0x18,
-                   "next_game" => 0x19};
-        var op = ops[what];
-        return op instanceof Number ? op : 0x10;
+        for (var i = 0; i < OPS.size(); i++) {
+            if (what.equals(OPS[i])) {
+                return 0x10 + i;
+            }
+        }
+        return 0x10;
     }
 
     //! A watch protocol message ({"do", "seq", "team", ...}) as an Intent frame.

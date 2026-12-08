@@ -110,19 +110,6 @@ class BoardClient {
         return _local != null ? (_local as LocalBoard).eventCount() : 0;
     }
 
-    //! "Watch only" chosen (board URL or code stay saved).
-    function watchOnly() as Boolean {
-        return !setting("UseBoard", false);
-    }
-
-    //! Menu "Mode": scoreboard <-> watch only (URL and token stay saved).
-    function setUseBoard(on as Boolean) as Void {
-        Application.Properties.setValue("UseBoard", on);
-        loadSettings();
-        sync();
-        WatchUi.requestUpdate();
-    }
-
     function stop() as Void {
         _timer.stop();
         Application.Storage.setValue("seq", _seq);
@@ -432,7 +419,7 @@ class BoardClient {
     private function askServeIfShown() as Void {
         if (askServe && scoreShown) {
             askServe = false;
-            WatchUi.pushView(firstServeMenu(Tr.t("Next set: serve")), new FirstServeDelegate(self), WatchUi.SLIDE_UP);
+            WatchUi.pushView(firstServeMenu(Tr.t("Next set: serve")), new ChoiceDelegate(:firstServe, self, null, null), WatchUi.SLIDE_UP);
         }
     }
 
@@ -452,16 +439,26 @@ class BoardClient {
     //! Current value as MatchSettings shows it (null = unknown).
     function currentSetting(key as Symbol) as Number? {
         if (_local != null) {
-            var fallback = {:points => 21, :sets => 1, :switch => -1, :players => 2, :first => 0}[key] as Number;
+            var fallback = 0;  // :first
+            switch (key) {
+                case :points: fallback = 21; break;
+                case :sets: fallback = 1; break;
+                case :switch: fallback = -1; break;
+                case :players: fallback = 2; break;
+            }
             return intSetting(localKey(key), fallback);
         }
         var s = state;
         if (s == null) {
             return null;
         }
-        var field = {:points => "to", :sets => "bo", :switch => "si", :players => "pp"}[key];
-        if (field == null) {
-            return null;  // the board does not report its first server setting
+        var field = null;
+        switch (key) {
+            case :points: field = "to"; break;
+            case :sets: field = "bo"; break;
+            case :switch: field = "si"; break;
+            case :players: field = "pp"; break;
+            default: return null;  // the board does not report its first server setting
         }
         var v = (s as Dictionary)[field];
         if (!(v instanceof Number)) {
@@ -541,7 +538,9 @@ class BoardClient {
             board.save();
             publish(board.snapshot());
             if (r["ok"] == true) {
-                Diag.log(what + (team != null ? " " + team : "") + " ok, steps " + board.eventCount().toString());
+                if (Diag.enabled) {  // the text is built only when the log is on (every point)
+                    Diag.log(what + (team != null ? " " + team : "") + " ok, steps " + board.eventCount().toString());
+                }
                 if (what.equals("point")) {
                     confirm();
                 }
@@ -558,7 +557,9 @@ class BoardClient {
             showError(Tr.t("TOO MANY QUEUED"));
             return;
         }
-        Diag.log("send " + what + (team != null ? " " + team : "") + ", queued " + (_queue.size() + 1).toString());
+        if (Diag.enabled) {
+            Diag.log("send " + what + (team != null ? " " + team : "") + ", queued " + (_queue.size() + 1).toString());
+        }
         _seq += 1;
         Application.Storage.setValue("seq", _seq);
         var msg = {"v" => PROTOCOL, "id" => _id, "seq" => _seq, "do" => what};
