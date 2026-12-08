@@ -8,7 +8,7 @@
 // that makes the bootloader start the previous firmware again
 // (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE). The checks on the upload itself
 // are admin_core's (FirmwareUpload, host-tested).
-#include <atomic>
+#include <mutex>
 #include <string>
 
 #include "esp_app_desc.h"
@@ -16,8 +16,6 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "internal.hpp"
 #include "match_engine/json_writer.hpp"
 
@@ -27,7 +25,7 @@ using json::JsonWriter;
 
 namespace {
 
-std::atomic<bool> g_writing{false};  // firmware_update_running()
+std::mutex g_flash_mu;  // firmware_flash_lock(): every flash access of the updater
 
 constexpr uint64_t kConfirmAfterUs = 60ull * 1000 * 1000;
 constexpr uint64_t kRestartAfterUs = 1500ull * 1000;  // the HTTP answer goes out first
@@ -84,6 +82,7 @@ void start_timer(esp_timer_cb_t cb, const char* name, uint64_t after_us) {
 }  // namespace
 
 std::string EspUpdater::info_json() {
+  std::lock_guard<std::mutex> lock(g_flash_mu);
   const esp_partition_t* running = esp_ota_get_running_partition();
   const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
   JsonWriter w;
@@ -103,20 +102,19 @@ std::string EspUpdater::info_json() {
 }
 
 std::size_t EspUpdater::max_image_size() {
+  std::lock_guard<std::mutex> lock(g_flash_mu);
   const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
   return other ? other->size : 0;
 }
 
 bool EspUpdater::begin(std::size_t size, std::string* error) {
+  std::lock_guard<std::mutex> lock(g_flash_mu);
   target_ = esp_ota_get_next_update_partition(nullptr);
   if (!target_) {
     *error = "no spare app slot (partition table without ota_0 / ota_1)";
     return false;
   }
-  g_writing = true;                // before the first flash write: the QEMU screen
-  vTaskDelay(pdMS_TO_TICKS(50));   // pauses, and a refresh already running ends
   const esp_err_t err = esp_ota_begin(target_, OTA_WITH_SEQUENTIAL_WRITES, &handle_);
-  if (err != ESP_OK) g_writing = false;
   if (err == ESP_ERR_OTA_ROLLBACK_INVALID_STATE) {
     *error = "the running firmware is still checking itself (1 minute after a restart); retry then";
     return false;
@@ -131,15 +129,16 @@ bool EspUpdater::begin(std::size_t size, std::string* error) {
 }
 
 bool EspUpdater::write(const uint8_t* data, std::size_t len, std::string* error) {
+  std::lock_guard<std::mutex> lock(g_flash_mu);
   const esp_err_t err = esp_ota_write(handle_, data, len);
   if (err != ESP_OK) *error = err_text("flash write failed", err);
   return err == ESP_OK;
 }
 
 bool EspUpdater::finish(std::string* error) {
+  std::lock_guard<std::mutex> lock(g_flash_mu);
   esp_err_t err = esp_ota_end(handle_);  // checks the image's checksum and SHA-256; frees the handle
   handle_ = 0;
-  g_writing = false;
   if (err == ESP_ERR_OTA_VALIDATE_FAILED) {
     *error = "image failed verification (damaged upload?)";
   } else if (err != ESP_OK) {
@@ -157,14 +156,15 @@ bool EspUpdater::finish(std::string* error) {
 }
 
 void EspUpdater::abort() {
+  std::lock_guard<std::mutex> lock(g_flash_mu);
   if (handle_) esp_ota_abort(handle_);
   handle_ = 0;
-  g_writing = false;
   ESP_LOGW(kTag, "firmware upload aborted; the running firmware stays");
   if (show_text_) show_text_("UPDATE FAILED", 8);
 }
 
 bool EspUpdater::go_back(std::string* error) {
+  std::lock_guard<std::mutex> lock(g_flash_mu);
   const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
   esp_app_desc_t d;
   if (!other || esp_ota_get_partition_description(other, &d) != ESP_OK) {
@@ -189,7 +189,7 @@ void EspUpdater::restart_soon() {
   start_timer(restart_now, "ota_restart", kRestartAfterUs);
 }
 
-bool firmware_update_running() { return g_writing; }
+std::mutex& firmware_flash_lock() { return g_flash_mu; }
 
 void confirm_firmware(bool started_ok) {
   const esp_partition_t* running = esp_ota_get_running_partition();

@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <string>
 
 #include "admin_core/admin_core.hpp"
@@ -44,9 +45,11 @@ void log_boot_reason();
 /// part failed (logged).
 bool start(const Deps& deps);
 
-/// True while an uploaded firmware is being written to flash (admin page,
-/// Settings -> Firmware update).
-bool firmware_update_running();
+/// Held by the firmware updater around each of its flash accesses (admin
+/// page, Settings -> Firmware update). The QEMU screen takes it while it
+/// refreshes: QEMU faults on the screen device while the other core uses the
+/// flash.
+std::mutex& firmware_flash_lock();
 
 /// Pass every tool result here (EngineHost tool listener), from any task:
 /// finished matches go to history.

@@ -261,8 +261,8 @@ def smoke(build_dir: Path, port: int) -> int:
         check(fw["firmware"]["running"]["slot"] == "ota_0", "running ota_0 again")
         print("QEMU smoke test passed", flush=True)
         return 0
-    except AssertionError as e:
-        print(f"\nQEMU smoke test FAILED: {e}\n--- last log lines ---", file=sys.stderr)
+    except (AssertionError, OSError) as e:  # OSError: the board dropped a connection
+        print(f"\nQEMU smoke test FAILED: {e!r}\n--- last log lines ---", file=sys.stderr)
         for log in logs:
             if log.exists():
                 print(f"[{log.name}]", file=sys.stderr)

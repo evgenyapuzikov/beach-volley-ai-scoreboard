@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <mutex>
 
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_qemu_rgb.h"
@@ -59,11 +60,12 @@ class QemuCanvas final : public display::ICanvas {
 };
 
 void QemuCanvas::present() {
-  // QEMU does not hold this core's access to the virtual screen's registers
-  // while the other core writes flash (the S3 freezes the cache instead of
-  // stopping the CPU), so a refresh during an update faults. The screen
-  // keeps its last picture ("UPDATE") until the board restarts.
-  if (!fb || web::firmware_update_running()) return;
+  if (!fb) return;
+  // QEMU faults on the virtual screen's registers when this runs while the
+  // other core uses the flash for a firmware update (LoadStorePIFAddrError
+  // at 0x21000014), so the refresh and the updater's flash accesses take
+  // turns. QEMU only: the HUB75 driver needs no such lock.
+  std::lock_guard<std::mutex> lock(web::firmware_flash_lock());
   constexpr uint32_t kOff = 0xFF0C0C0Cu;  // unlit LED: barely visible, shows the pitch
   for (int ly = 0; ly < kPanelHeight; ++ly) {
     for (int lx = 0; lx < kPanelWidth; ++lx) {
