@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import binascii
 import csv
 import json
 import os
@@ -48,29 +49,47 @@ def build(build_dir: Path) -> None:
     idf(build_dir, "-D", "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.qemu", "build")
 
 
-def data_partitions() -> list[tuple[int, int]]:
-    """(offset, size) of the partitions to keep, from partitions.csv."""
+def partitions(subtypes: set[str]) -> list[tuple[int, int]]:
+    """(offset, size) of the data partitions with these subtypes, from partitions_qemu.csv."""
     out = []
-    with open(FIRMWARE / "partitions.csv", newline="") as f:
+    with open(FIRMWARE / "partitions_qemu.csv", newline="") as f:
         for row in csv.reader(line for line in f if not line.lstrip().startswith("#")):
-            if len(row) >= 5 and row[1].strip() == "data" and row[2].strip() in KEEP_SUBTYPES:
+            if len(row) >= 5 and row[1].strip() == "data" and row[2].strip() in subtypes:
                 out.append((int(row[3].strip(), 0), int(row[4].strip(), 0)))
     return out
 
 
+def otadata_for_ota_0() -> bytes:
+    """An otadata entry that selects ota_0 (seq 1, ESP_OTA_IMG_VALID), as the
+    bootloader would write it on the first boot (esp_ota_select_entry_t).
+
+    QEMU's octal PSRAM model crashes QEMU when the second-stage bootloader
+    writes to flash, so the image must not need that write. For the same
+    reason the QEMU build has no rollback (sdkconfig.qemu): the bootloader
+    would write the trial state after every update."""
+    seq = (1).to_bytes(4, "little")
+    crc = binascii.crc32(seq, 0xFFFFFFFF) & 0xFFFFFFFF  # as components/app_update/otatool.py
+    return seq + bytes([0xFF]) * 20 + (2).to_bytes(4, "little") + crc.to_bytes(4, "little")
+
+
 def make_flash(build_dir: Path, fresh: bool) -> Path:
-    """Flash image with the current app; NVS/LittleFS from the previous image."""
+    """Flash image with the current app in ota_0 (selected: an image uploaded
+    over the admin page in an earlier run never comes back); NVS/LittleFS
+    from the previous image."""
     image = build_dir / "beachref_flash.bin"
     new = build_dir / "beachref_flash.new"
     subprocess.run(["esptool", "--chip", "esp32s3", "merge-bin", "--output", str(new),
                     "--pad-to-size", "16MB", "@flash_args"], cwd=build_dir, check=True,
                    stdout=subprocess.DEVNULL)
+    data = bytearray(new.read_bytes())
+    for off, _ in partitions({"ota"}):
+        entry = otadata_for_ota_0()
+        data[off:off + len(entry)] = entry
     if image.exists() and not fresh:
         old = image.read_bytes()
-        data = bytearray(new.read_bytes())
-        for off, size in data_partitions():
+        for off, size in partitions(KEEP_SUBTYPES):
             data[off:off + size] = old[off:off + size]
-        new.write_bytes(bytes(data))
+    new.write_bytes(bytes(data))
     new.replace(image)
     return image
 
@@ -105,22 +124,30 @@ class Board:
                         "--qemu-extra-args", qemu_args(port), background=True,
                         stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env)
 
-    def wait_for(self, text: str, timeout: float = 120) -> None:
+    def log_size(self) -> int:
+        return len(self.log.read_text(errors="replace"))
+
+    def wait_for(self, text: str, timeout: float = 120, after: int = 0, restart: bool = False) -> None:
+        """Waits for `text` in the log (from character `after` on: a later
+        boot). A restart counts as a crash unless `restart` (an update)."""
+        fatals = ("Guru Meditation", "abort() was called") + (() if restart else ("Rebooting...",))
         end = time.time() + timeout
         while time.time() < end:
-            body = self.log.read_text(errors="replace")
+            body = self.log.read_text(errors="replace")[after:]
             if text in body:
                 return
-            for fatal in ("Guru Meditation", "abort() was called", "Rebooting..."):
+            for fatal in fatals:
                 if fatal in body:
                     raise AssertionError(f"firmware crashed ({fatal})")
             time.sleep(0.5)
         raise AssertionError(f"timed out waiting for {text!r}")
 
-    def http(self, method: str, path: str, body=None, cookie: str | None = None):
-        data = json.dumps(body).encode() if body is not None else None
+    def http(self, method: str, path: str, body=None, cookie: str | None = None, raw: bytes | None = None):
+        data = json.dumps(body).encode() if body is not None else raw
         req = urllib.request.Request(self.base + path, data=data, method=method)
-        if data is not None or method in ("POST", "PUT", "DELETE"):
+        if raw is not None:
+            req.add_header("Content-Type", "application/octet-stream")
+        elif data is not None or method in ("POST", "PUT", "DELETE"):
             req.add_header("Content-Type", "application/json")
         if cookie:
             req.add_header("Cookie", cookie)
@@ -200,10 +227,42 @@ def smoke(build_dir: Path, port: int) -> int:
               and "BeachRef firmware starting" in d["log"], "Debug: version, restart reason and the boot log")
         status, r, _ = board.json("GET", "/api/v1/players")
         check(any(p["name"] == "Kirill" for p in r["players"]), "player list survived the restart (LittleFS)")
+
+        # No trial / rollback here: QEMU's build has no rollback (see
+        # otadata_for_ota_0); the board's trial minute is a bring-up check.
+        print("update over the admin page: this build's own image into ota_1", flush=True)
+        status, fw, _ = board.json("GET", "/api/v1/firmware", cookie=session)
+        check(status == 200 and fw["firmware"]["running"]["slot"] == "ota_0" and not fw["firmware"]["can_go_back"],
+              "GET /api/v1/firmware: running ota_0, nothing to go back to")
+        app = (build_dir / "beachref.bin").read_bytes()
+        status, raw, _ = board.http("POST", "/api/v1/firmware", cookie=session, raw=bytes([0x7F]) + b"ELF" + app[4:8192])
+        check(status == 400, "a file that is not an app image is refused")
+        status, raw, _ = board.http("POST", "/api/v1/firmware", raw=app)
+        check(status == 401, "upload needs the PIN")
+        mark = board.log_size()
+        status, raw, _ = board.http("POST", "/api/v1/firmware", cookie=session, raw=app)
+        check(status == 200 and json.loads(raw)["restarting"], f"upload {len(app)} bytes")
+        board.wait_for("firmware upload complete; ota_1 boots next", after=mark)
+        board.wait_for("HTTP server on port 80", after=mark, restart=True)
+        status, r, headers = board.json("POST", "/api/v1/auth/login", {"pin": "2468"})
+        session = (headers.get("Set-Cookie") or "").split(";")[0]
+        status, fw, _ = board.json("GET", "/api/v1/firmware", cookie=session)
+        check(fw["firmware"]["running"]["slot"] == "ota_1" and fw["firmware"]["other"]["slot"] == "ota_0"
+              and fw["firmware"]["can_go_back"], "restarted into ota_1; the previous firmware can come back")
+        status, r, _ = board.json("GET", "/api/v1/players")
+        check(any(p["name"] == "Kirill" for p in r["players"]), "player list survived the update")
+        mark = board.log_size()
+        status, r, _ = board.json("POST", "/api/v1/firmware/go-back", {}, cookie=session)
+        check(status == 200 and r["restarting"], "go back to the previous firmware")
+        board.wait_for("HTTP server on port 80", after=mark, restart=True)
+        status, r, headers = board.json("POST", "/api/v1/auth/login", {"pin": "2468"})
+        session = (headers.get("Set-Cookie") or "").split(";")[0]
+        status, fw, _ = board.json("GET", "/api/v1/firmware", cookie=session)
+        check(fw["firmware"]["running"]["slot"] == "ota_0", "running ota_0 again")
         print("QEMU smoke test passed", flush=True)
         return 0
-    except AssertionError as e:
-        print(f"\nQEMU smoke test FAILED: {e}\n--- last log lines ---", file=sys.stderr)
+    except (AssertionError, OSError) as e:  # OSError: the board dropped a connection
+        print(f"\nQEMU smoke test FAILED: {e!r}\n--- last log lines ---", file=sys.stderr)
         for log in logs:
             if log.exists():
                 print(f"[{log.name}]", file=sys.stderr)

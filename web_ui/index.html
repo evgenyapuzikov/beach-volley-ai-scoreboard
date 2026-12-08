@@ -197,6 +197,16 @@
       </form>
     </details>
 
+    <details class="card" id="sec-firmware" hidden>
+      <summary>Firmware update</summary>
+      <dl id="fwInfo" class="kv"></dl>
+      <p class="hint">Choose <code>beachref.bin</code> from a firmware build. The board restarts into it (a match in progress is lost). If the new firmware crashes or cannot get on the network in its first minute, the board goes back to this one by itself.</p>
+      <input type="file" id="fwFile" accept=".bin">
+      <progress id="fwProgress" max="1" value="0" hidden></progress>
+      <p id="fwMsg" class="hint" aria-live="polite"></p>
+      <div class="row"><button id="fwInstall" class="primary" disabled>Install</button><button id="fwBack" hidden>Go back</button></div>
+    </details>
+
     <details class="card" id="sec-debug">
       <summary>Debug</summary>
       <dl id="dbgInfo" class="kv"></dl>

@@ -30,6 +30,7 @@ bool start(const Deps& deps) {
   static EspClock clock;
   static EspRandom random;
   static EspDiagnostics diagnostics;
+  static EspUpdater updater(deps.show_text);
   static DeviceStore store(mount_storage());
 #if CONFIG_BEACHREF_TARGET_QEMU
   static QemuEthernet link(deps);  // QEMU: emulated Ethernet, no Wi-Fi radio
@@ -39,19 +40,23 @@ bool start(const Deps& deps) {
 
   admin::AdminOptions options;
   options.personas = {BEACHREF_PERSONAS};
-  static AdminService admin(admin::Ports{&store, &secrets, deps.match, &link, &clock, &random, &diagnostics},
+  static AdminService admin(admin::Ports{&store, &secrets, deps.match, &link, &clock, &random, &diagnostics, &updater},
                             std::move(options));
   admin.set_pairing_listener(deps.pairing);
   if (deps.tournament) admin.set_tournament_listener(deps.tournament);
   g_admin.store(&admin);
 
-  if (!link.start(admin.saved_networks())) return false;
+  if (!link.start(admin.saved_networks())) {
+    confirm_firmware(false);  // new firmware that cannot get on the network: go back to the old one
+    return false;
+  }
   start_mdns();
   bool ok = true;
 #if !CONFIG_BEACHREF_TARGET_QEMU
   ok = start_dns_server(&link);  // captive portal for the setup hotspot
 #endif
-  ok = start_http_server(&admin, deps.match, &link) && ok;
+  ok = start_http_server(&admin, deps.match, &link, &updater) && ok;
+  confirm_firmware(ok);
   return ok;
 }
 

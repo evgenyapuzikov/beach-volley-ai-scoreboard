@@ -72,6 +72,7 @@ gtest_discover_tests(tournament_tests DISCOVERY_TIMEOUT 60)
 add_executable(admin_core_tests
   admin_core/test_crypto.cpp
   admin_core/test_log_ring.cpp
+  admin_core/test_firmware.cpp
   admin_core/test_admin_core.cpp
   admin_core/test_wifi_policy.cpp
   admin_core/test_dns_reply.cpp

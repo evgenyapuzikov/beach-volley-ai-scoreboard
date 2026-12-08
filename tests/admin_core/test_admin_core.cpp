@@ -10,10 +10,13 @@
 #include <vector>
 
 #include "admin_core/admin_core.hpp"
+#include "admin_core/fake_updater.hpp"
 #include "match_engine/json_reader.hpp"
 
 using namespace beachref::admin;
 using beachref::json::JsonValue;
+using beachref::admin::testing::FakeUpdater;
+using beachref::admin::testing::make_image;
 
 namespace {
 
@@ -150,7 +153,8 @@ class AdminCoreTest : public ::testing::Test {
   FakeClock clock;
   CountingRandom random;
   FakeDiagnostics diagnostics;
-  Ports ports{&store, &secrets, &match, &network, &clock, &random, &diagnostics};
+  FakeUpdater updater;
+  Ports ports{&store, &secrets, &match, &network, &clock, &random, &diagnostics, &updater};
   AdminCore core{ports, AdminCore::Options{{"classic", "hype"}}};
   std::string cookie;
 
@@ -179,6 +183,16 @@ class AdminCoreTest : public ::testing::Test {
     const JsonValue v = parse(r);
     const JsonValue* e = v.get("error");
     return e ? e->text : "";
+  }
+
+  HttpResponse upload(const std::string& image, const std::string& ctype = "application/octet-stream") {
+    HttpRequest r;
+    r.method = "POST";
+    r.target = "/api/v1/firmware";
+    r.body = image;
+    r.headers.push_back({"Content-Type", ctype});
+    if (!cookie.empty()) r.headers.push_back({"Cookie", cookie});
+    return core.handle(r);
   }
 
   void set_pin(const std::string& pin) { ASSERT_EQ(req("PUT", "/api/v1/auth/pin", R"({"pin":")" + pin + "\"}").status, 200); }
@@ -1158,4 +1172,77 @@ TEST_F(AdminCoreTest, DebugWithoutDiagnosticsIs404) {
   r.method = "GET";
   r.target = "/api/v1/debug";
   EXPECT_EQ(bare.handle(r).status, 404);
+}
+
+TEST_F(AdminCoreTest, FirmwareUploadNeedsAPinAndASession) {
+  const std::string img = make_image(1000);
+  EXPECT_FALSE(parse(req("GET", "/api/v1/firmware")).get("pin_set")->boolean) << "info is readable before a PIN";
+  EXPECT_EQ(upload(img).status, 403) << "no PIN: anyone on the hotspot could install code";
+  EXPECT_EQ(req("POST", "/api/v1/firmware/go-back", "{}").status, 403);
+  set_pin("1234");
+  EXPECT_EQ(upload(img, "application/json").status, 415);
+  const std::string session = cookie;
+  cookie.clear();
+  EXPECT_EQ(upload(img).status, 401);
+  EXPECT_EQ(req("GET", "/api/v1/firmware").status, 401);
+  EXPECT_EQ(req("POST", "/api/v1/firmware/go-back", "{}").status, 401);
+  EXPECT_FALSE(updater.began);
+  EXPECT_FALSE(updater.restarts);
+
+  cookie = session;
+  const JsonValue info = parse(req("GET", "/api/v1/firmware"));
+  EXPECT_TRUE(info.get("pin_set")->boolean);
+  EXPECT_EQ(info.get("firmware")->get("running")->text, "ota_0");
+}
+
+TEST_F(AdminCoreTest, FirmwareUploadInstallsAndRestarts) {
+  set_pin("1234");
+  const std::string img = make_image(3000);
+  const HttpResponse r = upload(img);
+  ASSERT_EQ(r.status, 200) << r.body;
+  const JsonValue v = parse(r);
+  EXPECT_EQ(v.get("version")->text, "v1.2-3-gabc");
+  EXPECT_EQ(v.get("built")->text, "Dec  8 2026 12:34:56");
+  EXPECT_TRUE(v.get("restarting")->boolean);
+  EXPECT_EQ(updater.written, img);
+  EXPECT_TRUE(updater.finished);
+  EXPECT_TRUE(updater.restarts);
+}
+
+TEST_F(AdminCoreTest, FirmwareUploadErrorsKeepTheBoardRunning) {
+  set_pin("1234");
+  EXPECT_EQ(err(upload(make_image(1000, "other_app"))), "image is \"other_app\", not BeachRef firmware");
+  EXPECT_EQ(upload(std::string(3000, 'x')).status, 400);
+  updater.max_size = 2000;
+  EXPECT_EQ(upload(make_image(3000)).status, 413);
+  updater.max_size = 4096;
+  updater.fail_finish = true;
+  EXPECT_EQ(upload(make_image(3000)).status, 400);
+  EXPECT_FALSE(updater.restarts);
+}
+
+TEST_F(AdminCoreTest, FirmwareGoBack) {
+  set_pin("1234");
+  const JsonValue v = parse(req("POST", "/api/v1/firmware/go-back", "{}"));
+  EXPECT_TRUE(v.get("restarting")->boolean);
+  EXPECT_EQ(updater.went_back, 1);
+  EXPECT_TRUE(updater.restarts);
+  updater.can_go_back = false;
+  EXPECT_EQ(err(req("POST", "/api/v1/firmware/go-back", "{}")), "no previous firmware");
+  EXPECT_EQ(req("GET", "/api/v1/firmware/other").status, 404);
+}
+
+TEST_F(AdminCoreTest, FirmwareWithoutUpdaterIs404) {
+  AdminCore bare{Ports{&store, &secrets, &match, &network, &clock, &random, nullptr}};
+  HttpRequest r;
+  r.method = "GET";
+  r.target = "/api/v1/firmware";
+  EXPECT_EQ(bare.handle(r).status, 404);
+  r.method = "POST";
+  r.body = make_image(1000);
+  r.headers.push_back({"Content-Type", "application/octet-stream"});
+  EXPECT_EQ(bare.handle(r).status, 404);
+  HttpResponse refusal;
+  EXPECT_FALSE(bare.firmware_upload_allowed(r, &refusal));
+  EXPECT_EQ(refusal.status, 404);
 }

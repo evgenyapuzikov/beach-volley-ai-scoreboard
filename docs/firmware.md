@@ -25,6 +25,9 @@ Managed components (esp-hub75) are downloaded on the first build and pinned in
 `firmware/dependencies.lock`. `sdkconfig`, `build/` and `managed_components/`
 are git-ignored; defaults live in `sdkconfig.defaults`. CI builds the same way
 in `espressif/idf:v6.1.1` and uploads the `.bin` files as an artifact.
+An existing `sdkconfig` wins over the defaults: after `sdkconfig.defaults` or
+`sdkconfig.qemu` changes, delete `sdkconfig` in the build folder (for example
+`build-qemu/sdkconfig`) so it is generated again.
 
 ## Run in QEMU (no hardware needed)
 
@@ -64,9 +67,22 @@ python3 tools/qemu.py smoke     # the CI checks, headless
   3. the board view returns the panel picture (`GET /api/v1/frame`);
   4. set a PIN and add a player;
   5. restart on the same flash and confirm the PIN and the player persisted,
-     and that the Debug section shows the version, restart reason and boot log.
+     and that the Debug section shows the version, restart reason and boot log;
+  6. update over the admin page: a file that is not an app is refused, so is
+     an upload without the PIN; then the build's own `beachref.bin` goes into
+     `ota_1`, the board restarts into it, the player list survives, and *go
+     back* restarts into `ota_0`.
 - **QEMU limits we work around:**
-  - flash at most 16 MB (our partitions end at 14.2 MB);
+  - flash at most 16 MB: the QEMU build uses its own partition table,
+    `partitions_qemu.csv`, with 3 MB app slots instead of the board's 6 MB
+    (the same partitions otherwise);
+  - QEMU's octal PSRAM model crashes QEMU (segfault in `psram_transfer`) when
+    the second-stage bootloader writes to flash. So `tools/qemu.py` writes
+    the otadata entry that selects `ota_0` itself (the bootloader would
+    write it on the first boot), and the QEMU build has **no rollback**
+    (with rollback the bootloader writes the trial state after every
+    update). Updates and *go back* are tested in QEMU; the trial minute and
+    the automatic rollback only on the board (bring-up step 11);
   - PSRAM set to 16 MB like the board, because with QEMU's default 32 MB there
     is no address space left to map the flash partitions;
   - no secondary USB console, because its startup waits for a clock
@@ -88,6 +104,7 @@ What to use when, from the first flash to a closed box on the beach:
 | Breakpoints, step through code, inspect variables | USB cable: built-in USB-JTAG with `idf.py openocd` + `idf.py gdb` |
 | Log and health with the box closed | admin page **Settings → Debug** (over Wi-Fi) |
 | See the board without a panel (or from afar) | admin page **Score → Board view (live)** |
+| Install a new build without the USB cable | admin page **Settings → Firmware update** (see "Update over Wi-Fi") |
 
 ### Connect the board (Windows + WSL)
 
@@ -196,12 +213,52 @@ the debugger halts the CPU, the panel freezes and Wi-Fi drops; that is normal.
   still draws for the board view. Brightness is shown as a number; the dots
   are drawn at full brightness.
 
+### Update over Wi-Fi
+
+Once the board has been flashed over USB, new builds can go on over Wi-Fi:
+admin page **Settings → Firmware update** (PIN; `POST /api/v1/firmware`,
+docs/rest_api.md), choose `build/beachref.bin` (the app image: not the
+bootloader, not the merged flash image, not the ELF) and press *Install*.
+
+- **Two app slots** (`partitions.csv`): `ota_0` and `ota_1`, 6 MB each. USB
+  flashing writes `ota_0`; an update goes into whichever slot is not running,
+  so the previous firmware stays on the board.
+- **Checked before it is written:** the first 288 bytes must be an ESP32-S3
+  app image of the project `beachref` (admin_core `FirmwareUpload`); anything
+  else is refused before the spare slot is touched. At the end ESP-IDF checks
+  the image's checksum and SHA-256 (`esp_ota_end`). The upload streams to
+  flash in 4 KB pieces (`web_admin/src/ota.cpp`); the panel shows `UPDATE`,
+  then `RESTART`.
+- **On trial, then confirmed** (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`):
+  the new firmware boots as *pending verify*. Once it has run for 60 s with
+  the network and the HTTP server up, it confirms itself (log: `new firmware
+  confirmed`). If it crashes, hits a watchdog or loses power before that, the
+  bootloader starts the previous firmware at the next boot; if it cannot start
+  the network at all, it rolls back at once. The log of the old firmware then
+  says `an update (...) failed its check`.
+- **Go back** (button in the same section, `POST /api/v1/firmware/go-back`):
+  boots the other slot's firmware, for a build that works but behaves worse.
+- **What survives:** settings, PIN, Wi-Fi list, history, players and paired
+  watches (NVS and LittleFS are not touched). A match in progress is lost
+  with the restart.
+- **Needs a PIN:** firmware updates are refused until an admin PIN is set
+  (the setup hotspot is open). The images are **not signed** yet; secure boot
+  with signed images is a production decision together with flash
+  encryption (bring-up step 10).
+- **From a laptop:** log in, then
+  `curl -b "beachref_session=<token>" -H "Content-Type: application/octet-stream" --data-binary @build/beachref.bin http://beachref.local/api/v1/firmware`
+  (the token is the `beachref_session` cookie from `POST /api/v1/auth/login`).
+- **When it does not come back:** USB still works as always
+  (`idf.py flash`, or BOOT + RST for download mode); a USB flash writes
+  `ota_0` and resets the slot choice.
+
 ### Good habits on this board
 
 - **First flash with the board alone** on the laptop's USB, then add the panel
   (docs/assembly.md), at low `BEACHREF_BRIGHTNESS`.
 - **One change at a time** at bring-up, and keep the last good `.bin` (CI
-  uploads every build as an artifact); flashing it back is 30 seconds.
+  uploads every build as an artifact); flashing it back is 30 seconds, and
+  after an update over Wi-Fi the previous build is one *Go back* away.
 - **`brownout` as the restart reason means power,** not code: weak powerbank,
   thin cable, or the missing 1000 µF capacitor (docs/assembly.md).
 - **`task_watchdog`** means a task blocked the CPU for 5 s; the log names it.
@@ -216,14 +273,14 @@ the debugger halts the CPU, the panel freezes and Wi-Fi drops; that is normal.
 |---|---|
 | `firmware/components/{match_engine,display_ui,voice_core}` | the same pure C++17 code as the host tests and simulator (dual-mode CMake: IDF component on device) |
 | `firmware/components/admin_core` | the admin REST API (docs/rest_api.md) as pure C++17: PIN/sessions, settings, Wi-Fi list, players, history, watch protocol; platform access through ports (store, secrets, network, clock, random). Also the Wi-Fi decisions (`WifiPolicy`) and captive DNS replies. Same code in the simulator and on the board |
-| `firmware/components/web_admin` | ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, SNTP, HTTP server with the embedded admin page, NVS/LittleFS stores (see Network below) |
+| `firmware/components/web_admin` | ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, SNTP, HTTP server with the embedded admin page, NVS/LittleFS stores (see Network below), diagnostics, firmware updates (`ota.cpp`) |
 | `firmware/main/board_pins.hpp` | pin map, every pin with its source (docs/pinout.md) |
 | `firmware/main/panel.hpp` | the panel the display task draws on: `hub75_panel.cpp` on the board, `qemu_panel.cpp` in the QEMU build |
 | `firmware/main/hub75_canvas.hpp` | `ICanvas` on the esp-hub75 DMA driver, double-buffered: the only hardware drawing code |
 | `firmware/main/engine_host.*` | the one owner of the match: `MatchEngine` + `ToolDispatcher` + `BannerDirector` + `PlayerRegistry` behind a mutex; every way of scoring calls `call_tool()` with the LLM tool contract; also admin_core's `MatchBackend` |
 | `firmware/main/main.cpp` | log capture, NVS init, network start, panel start (no panel: draws for the board view only), display task (core 1, 30 fps, through a `TeeCanvas` for the admin page's board view), demo match (stops once the admin page or a watch scores) |
 | `firmware/main/Kconfig.projbuild` | `idf.py menuconfig` → *BeachRef*: scan wiring, shift driver, brightness, frame rate, demo match |
-| `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), 6 MB app, 4 MB ESP-SR models (4C), 4 MB LittleFS (history, players; prompts and sounds in 4C), 64 KB crash dump |
+| `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), otadata, two 6 MB app slots `ota_0` / `ota_1` (updates over Wi-Fi), 4 MB ESP-SR models (4C), 4 MB LittleFS (history, players; prompts and sounds in 4C), 64 KB crash dump; ends at 20.2 MB of the 32 MB. `partitions_qemu.csv`: the same with 3 MB app slots for QEMU's 16 MB flash |
 
 Rules from CLAUDE.md that the structure enforces: the pure components never
 include ESP-IDF headers (CI check); C++ exceptions and RTTI are off; HUB75
@@ -327,7 +384,13 @@ audio AEC and wake word. The log prints free memory after the network start.
    internal SRAM after the network start.
 10. **Secrets encryption:** enable NVS encryption (`nvs_keys` partition, flash
    encryption decision) and move the LLM key and Wi-Fi passwords there; see
-   below.
+   below. Decide on secure boot with signed images at the same time (updates
+   over Wi-Fi accept any BeachRef image today).
+11. **Update over Wi-Fi:** after the first USB flash, install the same build
+   from the admin page: the log shows `ota_1` on trial, then `new firmware
+   confirmed` a minute later; *Go back* returns to `ota_0`. Then cut the power
+   during the trial minute once: the board must come back on the previous
+   firmware. Note how long a 1.3 MB upload takes over the phone hotspot.
 
 ## Known temporary exception: secrets stored unencrypted
 

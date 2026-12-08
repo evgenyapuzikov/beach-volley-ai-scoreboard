@@ -1,13 +1,19 @@
-# BeachRef partition table, 32 MB flash.
-# Name,    Type, SubType,  Offset,   Size,     Flags
-nvs,       data, nvs,      0x9000,   0x6000,
-phy_init,  data, phy,      0xf000,   0x1000,
+# BeachRef partition table, 32 MB flash (QEMU: partitions_qemu.csv, 16 MB).
+# Name,    Type, SubType,  Offset,    Size,     Flags
+nvs,       data, nvs,      0x9000,    0x6000,
+phy_init,  data, phy,      0xf000,    0x1000,
 # Keys for encrypted NVS (LLM API key, Wi-Fi passwords, PIN hash): Phase 4B.
-nvs_keys,  data, nvs_keys, 0x10000,  0x1000,
-factory,   app,  factory,  0x20000,  0x600000,
+nvs_keys,  data, nvs_keys, 0x10000,   0x1000,
+# Which app slot boots, and whether a new firmware has confirmed itself.
+otadata,   data, ota,      0x11000,   0x2000,
+# Two app slots: updates over Wi-Fi go to the one not running, the previous
+# firmware stays in the other (go back, automatic rollback). USB flashing
+# writes ota_0.
+ota_0,     app,  ota_0,    0x20000,   0x600000,
+ota_1,     app,  ota_1,    0x620000,  0x600000,
 # ESP-SR wake-word / command models (Phase 4C).
-model,     data, spiffs,   0x620000, 0x400000,
-# LittleFS: match history and player registry; prompts/ and sound clips in Phase 4C (web_ui is embedded in factory).
-storage,   data, littlefs, 0xA20000, 0x400000,
+model,     data, spiffs,   0xC20000,  0x400000,
+# LittleFS: match history and player registry; prompts/ and sound clips in Phase 4C (web_ui is embedded in the app).
+storage,   data, littlefs, 0x1020000, 0x400000,
 # Crash dump (ELF), read by the admin page's Debug section or `idf.py coredump-info`.
-coredump,  data, coredump, 0xE20000, 0x10000,
+coredump,  data, coredump, 0x1420000, 0x10000,

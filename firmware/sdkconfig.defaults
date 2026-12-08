@@ -10,6 +10,11 @@ CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# Updates over Wi-Fi (docs/firmware.md, "Update over Wi-Fi"): a new firmware
+# boots on trial and confirms itself after a minute with the network up; a
+# restart before that (crash, watchdog, power) boots the previous one again.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # PSRAM: 16 MB octal (CLAUDE.md). Octal + 80 MHz is what esp-hub75 recommends
 # for external (PSRAM) frame buffers.
 CONFIG_SPIRAM=y
