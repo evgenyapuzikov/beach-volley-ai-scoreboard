@@ -10,7 +10,8 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 
 - Base path `/api/v1`. JSON in and out (`Content-Type: application/json` is
   required on all `POST`, `PUT` and `DELETE` requests, with or without a body;
-  other types get **415**).
+  other types get **415**). One exception: `POST /firmware` takes the image as
+  `application/octet-stream`.
 - Success: `{"ok": true, ...}`. Errors: `{"ok": false, "error": "..."}` with
   **400** bad input, **401** PIN session required, **403** wrong current PIN,
   **404** unknown, **409** conflicts with the match state, **429** login
@@ -22,7 +23,8 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 | Open to anyone on the board's network | Needs a PIN session (once a PIN is set) |
 |---|---|
 | `GET /status`, `GET /options`, `GET /auth`, `/auth/login`, `/auth/logout` | `GET/PUT /settings` |
-| `GET /frame` | `GET /debug`, `DELETE /debug/crash` |
+| `GET /frame` | `GET /debug`, `DELETE /debug/crash`, `GET /firmware` |
+| | `POST /firmware`, `POST /firmware/go-back` (**a PIN must be set**) |
 | everything under `/match` | `GET/PUT /llm` |
 | `GET /history`, `GET /players`, `POST /players` | `/wifi…` |
 | `POST /watch` (token if set) | `GET/PUT /watch`, `/watches…` |
@@ -92,6 +94,43 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
   board without diagnostics.
 - `DELETE /debug/crash` (PIN) erases the saved crash dump; **404** if there
   is none.
+
+## Firmware update (PIN)
+
+Updates over Wi-Fi from the admin page (Settings → *Firmware update*); how it
+works on the board: [firmware.md](firmware.md), "Update over Wi-Fi". The
+simulator has no firmware: every `/firmware` request answers **404** there,
+and the page hides the section.
+
+- `GET /firmware` → `{pin_set, firmware: {running, other, can_go_back,
+  max_size}}`. `running` and `other` are `{slot, version, built, state}`
+  (`other`: `null` if the other slot holds no firmware); `slot` is `ota_0` /
+  `ota_1`; `state` is `valid`, `pending_verify` (new firmware on trial, see
+  below), `new`, `invalid`, `aborted` or `usb` (flashed over USB, no update
+  record). `max_size`: the largest image in bytes.
+- `POST /firmware` with `Content-Type: application/octet-stream` and the app
+  image as the body (`beachref.bin` from the build, not the merged flash image
+  or the ELF): written to the slot that is not running, checked, and selected
+  to boot; then `{version, built, idf, restarting: true}` and the board
+  restarts about 1.5 s later. Example:
+  `curl -b "beachref_session=<token>" -H "Content-Type: application/octet-stream" --data-binary @build/beachref.bin http://beachref.local/api/v1/firmware`.
+  - Needs an admin PIN to be set (**403** otherwise: without a PIN anyone on
+    the open setup hotspot could install their own code) and a session
+    (**401**).
+  - **400**: not a BeachRef ESP32-S3 app image (checked on the first 288
+    bytes, before anything is written), an incomplete upload, or an image
+    that fails its checksum / SHA-256 at the end. **413**: larger than the
+    slot. **500**: flash error. The running firmware stays in every case.
+  - The new firmware boots **on trial**: it is kept once it has run for 60 s
+    with the network up; if it crashes, hangs or cannot start the network
+    before that, the board goes back to the previous firmware by itself.
+    Another upload during that minute is refused (**400**, "still checking
+    itself").
+- `POST /firmware/go-back` (JSON body `{}`) → `{restarting: true}`: boots the
+  firmware in the other slot (the one before the last update). **409** if
+  there is none or it failed its check.
+- The images are not signed yet: anyone with the PIN can install code. Secure
+  boot / signed images are a production step (firmware.md).
 
 ## Match (open)
 

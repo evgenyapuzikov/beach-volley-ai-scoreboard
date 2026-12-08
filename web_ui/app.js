@@ -475,6 +475,80 @@ async function loadDebug() {
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
+// ---- Firmware update (PIN): POST /firmware with the app image, then the board restarts ----------
+let fwInfo = null;
+async function loadFirmware() {
+  const r = await tryApi("GET", "/firmware");
+  if (!r) return;
+  fwInfo = r.firmware;
+  const app = (a) => a ? `${a.version} (${a.slot}, built ${a.built})` : "none";
+  $("fwInfo").innerHTML = [["Running", app(fwInfo.running)], ["Other slot", app(fwInfo.other)],
+    ["Largest image", `${Math.round(fwInfo.max_size / 1024)} KB`]]
+    .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  $("fwBack").hidden = !fwInfo.can_go_back;
+  if (fwInfo.other) $("fwBack").textContent = `Go back to ${fwInfo.other.version}`;
+  if (!r.pin_set) $("fwMsg").textContent = "Set an admin PIN first (Security): updates need one.";
+}
+
+function postFirmware(file) {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", API + "/firmware");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) $("fwProgress").value = e.loaded / e.total; };
+    x.onload = () => {
+      let data;
+      try { data = JSON.parse(x.responseText); } catch (e) { data = { ok: false, error: x.statusText }; }
+      resolve({ status: x.status, data });
+    };
+    x.onerror = () => resolve({ status: 0, data: { ok: false, error: "connection lost during the upload" } });
+    x.send(file);
+  });
+}
+
+/// After a restart: reload the page (the new firmware brings its own) once the board answers again.
+function waitForRestart(what) {
+  const msg = $("fwMsg");
+  const start = Date.now();
+  let wentDown = false;
+  const poll = async () => {
+    const s = Math.round((Date.now() - start) / 1000);
+    msg.textContent = `${what} The board is restarting... ${s} s`;
+    try {
+      const opt = { cache: "no-store" };
+      if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(2000);
+      const res = await fetch(API + "/status", opt);
+      if (res.ok && (wentDown || Date.now() - start > 8000)) return location.reload();
+    } catch (e) {
+      wentDown = true;
+    }
+    if (Date.now() - start > 120000) {
+      msg.textContent = "The board did not come back within 2 minutes. Check the panel, or reconnect to its Wi-Fi.";
+      return;
+    }
+    setTimeout(poll, 1000);
+  };
+  setTimeout(poll, 1500);
+}
+
+async function installFirmware() {
+  const file = $("fwFile").files[0];
+  if (!file) return;
+  if (fwInfo && file.size > fwInfo.max_size) return toast("File too large for the app slot");
+  if (!confirm(`Install ${file.name} (${Math.round(file.size / 1024)} KB)? The board restarts; a match in progress is lost.`)) return;
+  const bar = $("fwProgress");
+  $("fwInstall").disabled = true;
+  bar.hidden = false;
+  bar.value = 0;
+  $("fwMsg").textContent = "Uploading...";
+  let r = await postFirmware(file);
+  if (r.status === 401 && (await login())) r = await postFirmware(file);
+  bar.hidden = true;
+  if (r.data.ok) return waitForRestart(`Installed ${r.data.version}.`);
+  $("fwMsg").textContent = `Not installed: ${r.data.error || "failed"}`;
+  $("fwInstall").disabled = false;
+}
+
 // ---- Wiring -------------------------------------------------------------------------------------
 function wire() {
   document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
@@ -485,6 +559,16 @@ function wire() {
   };
   document.addEventListener("visibilitychange", pollFrame);
   $("sec-debug").ontoggle = () => { if ($("sec-debug").open) loadDebug(); };
+  // Only on the board (the simulator has no firmware to update: 404).
+  fetch(API + "/firmware", { credentials: "same-origin" })
+    .then((res) => { $("sec-firmware").hidden = res.status === 404; }).catch(() => {});
+  $("sec-firmware").ontoggle = () => { if ($("sec-firmware").open) loadFirmware(); };
+  $("fwFile").onchange = () => { $("fwInstall").disabled = !$("fwFile").files.length; $("fwMsg").textContent = ""; };
+  $("fwInstall").onclick = installFirmware;
+  $("fwBack").onclick = async () => {
+    if (!fwInfo || !fwInfo.other || !confirm(`Go back to ${fwInfo.other.version}? The board restarts; a match in progress is lost.`)) return;
+    if (await tryApi("POST", "/firmware/go-back", {})) waitForRestart(`Going back to ${fwInfo.other.version}.`);
+  };
   $("dbgRefresh").onclick = loadDebug;
   $("dbgCopy").onclick = async () => {
     try {

@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "admin_core/firmware.hpp"
 #include "tournament/tournament.hpp"
 
 namespace beachref::json {
@@ -198,6 +199,7 @@ struct Ports {
   Clock* clock;
   Random* random;
   Diagnostics* diagnostics = nullptr;  // optional
+  Updater* updater = nullptr;          // optional: firmware updates (firmware.hpp)
 };
 
 // ---- The API ------------------------------------------------------------------------
@@ -276,6 +278,16 @@ class AdminCore {
   static bool is_tournament_tool(const std::string& name) {
     return name == "next_game" || name == "tournament_status";
   }
+
+  /// POST /api/v1/firmware for an adapter that streams the body (an image
+  /// is megabytes): checks the request (Content-Type, admin PIN set and
+  /// logged in). True: feed the body to a FirmwareUpload on
+  /// Ports::updater, then answer with firmware_result(). False: send
+  /// `*refusal` instead. handle() does the same with a body in memory.
+  bool firmware_upload_allowed(const HttpRequest& head, HttpResponse* refusal);
+  /// The answer to an upload that ended with `r`; on success the board
+  /// restarts into the new firmware (Updater::restart_soon).
+  HttpResponse firmware_result(const FirmwareUpload& upload, FirmwareUpload::Result r);
 
   /// The AI referee settings for the owner's voice service (never sent to the
   /// page: the key is write-only there). `model` "" = the provider's default.

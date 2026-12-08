@@ -14,6 +14,7 @@
 #include "admin_core/watch_ble.hpp"
 #include "admin_core/wifi_policy.hpp"
 #include "esp_netif.h"
+#include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "web_admin/web_admin.hpp"
@@ -75,6 +76,34 @@ class EspDiagnostics : public admin::Diagnostics {
   bool clear_crash() override;
 };
 
+// ---- firmware updates (ota.cpp) ----
+
+/// Writes uploaded firmware into the app slot that is not running
+/// (esp_ota_*). Used from the HTTP server task only.
+class EspUpdater : public admin::Updater {
+ public:
+  using ShowText = std::function<void(const std::string& text, uint32_t seconds)>;
+  explicit EspUpdater(ShowText show_text) : show_text_(std::move(show_text)) {}
+  std::string info_json() override;
+  std::size_t max_image_size() override;
+  bool begin(std::size_t size, std::string* error) override;
+  bool write(const uint8_t* data, std::size_t len, std::string* error) override;
+  bool finish(std::string* error) override;
+  void abort() override;
+  bool go_back(std::string* error) override;
+  void restart_soon() override;
+
+ private:
+  ShowText show_text_;
+  const esp_partition_t* target_ = nullptr;
+  esp_ota_handle_t handle_ = 0;
+};
+
+/// After an update the new firmware is on trial: confirmed 60 s after a
+/// good start (`started_ok`: network and HTTP server up), or rolled back at
+/// once if the start failed. Does nothing for confirmed firmware.
+void confirm_firmware(bool started_ok);
+
 // ---- admin core behind one lock (web_admin.cpp) ----
 
 class AdminService {
@@ -102,6 +131,16 @@ class AdminService {
     core_.on_tool_result(json);
     report_pairing();
     report_tournament();
+  }
+  /// The streamed firmware upload (http_server.cpp): the checks and the
+  /// answer under the lock, the upload itself outside it.
+  bool firmware_upload_allowed(const admin::HttpRequest& head, admin::HttpResponse* refusal) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return core_.firmware_upload_allowed(head, refusal);
+  }
+  admin::HttpResponse firmware_result(const admin::FirmwareUpload& upload, admin::FirmwareUpload::Result r) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return core_.firmware_result(upload, r);
   }
   std::vector<admin::SavedNetwork> saved_networks() {
     std::lock_guard<std::recursive_mutex> lock(mu_);
@@ -226,6 +265,6 @@ bool start_dns_server(WifiManager* wifi);
 
 // ---- HTTP (http_server.cpp) ----
 
-bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* link);
+bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* link, admin::Updater* updater);
 
 }  // namespace beachref::web

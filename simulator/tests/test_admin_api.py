@@ -128,6 +128,10 @@ class AdminApiTest(unittest.TestCase):
         self.assertIsNone(d["info"]["crash"])
         self.assertIn("terminal", d["log"])
         self.assertEqual(self.c.delete("/api/v1/debug/crash")[0], 404)
+        # Firmware updates are the board's (the page hides the section on 404).
+        self.assertEqual(self.c.get("/api/v1/firmware")[0], 404)
+        status, _ = self.c.post("/api/v1/firmware", raw=bytes([0xE9]) + bytes(400), ctype="application/octet-stream")
+        self.assertEqual(status, 404)
 
     def test_rejects_non_json_writes(self):
         status, r = self.c.post("/api/v1/match/point", raw=b"team=A", ctype="application/x-www-form-urlencoded")

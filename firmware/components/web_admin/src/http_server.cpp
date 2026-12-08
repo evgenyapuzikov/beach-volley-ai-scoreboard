@@ -3,10 +3,13 @@
 // esp_http_server adapter for admin_core:
 //   /, /index.html, /app.js, /style.css   the admin page (gzipped, embedded in the app)
 //   /api/v1/events                        Server-Sent Events (async requests, own task)
+//   POST /api/v1/firmware                 firmware upload, streamed to flash (ota.cpp)
 //   /api/v1/..., /watch                   AdminCore::handle
 //   anything else                         redirect to the page (captive portal)
 #include <cctype>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -38,6 +41,7 @@ struct Server {
   AdminService* admin = nullptr;
   admin::MatchBackend* match = nullptr;
   Link* link = nullptr;
+  admin::Updater* updater = nullptr;
 };
 Server g;
 
@@ -219,6 +223,56 @@ esp_err_t start_events(httpd_req_t* req) {
   return ESP_OK;
 }
 
+esp_err_t send_response(httpd_req_t* req, const admin::HttpResponse& r) {
+  httpd_resp_set_status(req, status_line(r.status));
+  httpd_resp_set_type(req, r.content_type.c_str());
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  for (const auto& h : r.headers) httpd_resp_set_hdr(req, h.first.c_str(), h.second.c_str());  // r outlives send
+  return httpd_resp_send(req, r.body.data(), static_cast<ssize_t>(r.body.size()));
+}
+
+// ---- firmware upload ---------------------------------------------------------------------
+
+/// The image (megabytes) goes to flash in 4 KB pieces as it arrives; the
+/// checks and the answer are admin_core's. A refused or failed upload is
+/// answered normally (the server reads and drops the rest of the body).
+esp_err_t upload_firmware(httpd_req_t* req, const std::string& target) {
+  admin::HttpRequest head;
+  head.method = "POST";
+  head.target = target;
+  head.client_id = peer_ip(req);
+  for (const char* h : {"Content-Type", "Cookie"}) {
+    std::string v = header(req, h);
+    if (!v.empty()) head.headers.push_back({h, std::move(v)});
+  }
+  admin::HttpResponse refusal;
+  if (!g.admin->firmware_upload_allowed(head, &refusal)) return send_response(req, refusal);
+
+  constexpr size_t kChunk = 4096;
+  std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[kChunk]);
+  if (!buf) return send_json_error(req, 503, "out of memory");
+  admin::FirmwareUpload upload(g.updater);
+  using Result = admin::FirmwareUpload::Result;
+  Result r = upload.begin(req->content_len);
+  size_t left = req->content_len;
+  int timeouts = 0;
+  while (r == Result::Ok && left > 0) {
+    const int n = httpd_req_recv(req, reinterpret_cast<char*>(buf.get()), left < kChunk ? left : kChunk);
+    if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+      if (++timeouts <= 3) continue;  // a slow phone; the upload aborts after ~20 s of silence
+      send_json_error(req, 408, "upload stalled");
+      return ESP_FAIL;
+    }
+    if (n <= 0) return ESP_FAIL;  // connection closed: ~FirmwareUpload drops the image
+    timeouts = 0;
+    left -= static_cast<size_t>(n);
+    r = upload.feed(buf.get(), static_cast<size_t>(n));
+  }
+  if (r == Result::Ok) r = upload.finish();
+  if (r != Result::Ok) ESP_LOGW(kTag, "firmware upload refused: %s", upload.error().c_str());
+  return send_response(req, g.admin->firmware_result(upload, r));
+}
+
 // ---- the one handler ---------------------------------------------------------------------
 
 esp_err_t handle(httpd_req_t* req) {
@@ -235,6 +289,7 @@ esp_err_t handle(httpd_req_t* req) {
     return send_json_error(req, 404, "not found");
   }
 
+  if (path == "/api/v1/firmware" && req->method == HTTP_POST) return upload_firmware(req, target);
   if (req->content_len > kMaxBody) return send_json_error(req, 413, "body too large");
   admin::HttpRequest ar;
   ar.method = method_name(req->method);
@@ -256,20 +311,16 @@ esp_err_t handle(httpd_req_t* req) {
     if (!v.empty()) ar.headers.push_back({h, std::move(v)});
   }
 
-  const admin::HttpResponse r = g.admin->handle(ar);
-  httpd_resp_set_status(req, status_line(r.status));
-  httpd_resp_set_type(req, r.content_type.c_str());
-  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-  for (const auto& h : r.headers) httpd_resp_set_hdr(req, h.first.c_str(), h.second.c_str());  // r outlives send
-  return httpd_resp_send(req, r.body.data(), static_cast<ssize_t>(r.body.size()));
+  return send_response(req, g.admin->handle(ar));
 }
 
 }  // namespace
 
-bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* link) {
+bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* link, admin::Updater* updater) {
   g.admin = admin;
   g.match = match;
   g.link = link;
+  g.updater = updater;
 
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.stack_size = 8192;  // JSON + PBKDF2 for the PIN

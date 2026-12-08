@@ -241,7 +241,8 @@ class AdminBridge:
         r = self.sim.call({
             "cmd": "http", "method": method, "target": raw_path,
             "headers": [[k, v] for k, v in headers.items()],
-            "body": body.decode("utf-8", "replace"),
+            # The simulator's JSON reader takes no NUL characters (binary bodies, e.g. a firmware image).
+            "body": body.decode("utf-8", "replace").replace(chr(0), chr(0xFFFD)),
             "client": client,
         })
         if not r.get("ok"):

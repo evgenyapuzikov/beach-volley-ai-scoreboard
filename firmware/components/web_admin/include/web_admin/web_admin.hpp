@@ -44,6 +44,10 @@ void log_boot_reason();
 /// part failed (logged).
 bool start(const Deps& deps);
 
+/// True while an uploaded firmware is being written to flash (admin page,
+/// Settings -> Firmware update).
+bool firmware_update_running();
+
 /// Pass every tool result here (EngineHost tool listener), from any task:
 /// finished matches go to history.
 void on_tool_result(const std::string& result_json);

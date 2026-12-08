@@ -2,9 +2,14 @@
 # sdkconfig.defaults:
 #   idf.py -B build-qemu -D SDKCONFIG=build-qemu/sdkconfig \
 #          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu" build
-# Espressif QEMU emulates at most 16 MB of flash; our partitions end at
-# 14.2 MB, so they fit unchanged.
+# Espressif QEMU emulates at most 16 MB of flash: its own partition table with
+# 3 MB app slots (the board's has 6 MB slots on 32 MB flash).
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_qemu.csv"
+# QEMU's octal PSRAM model crashes QEMU when the bootloader writes to flash;
+# with rollback the bootloader writes the trial state after every update. So
+# no rollback in QEMU (updates still work; tools/qemu.py pre-selects ota_0).
+# CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE is not set
 # The USB-Serial-JTAG connection monitor waits for a BBPLL calibration that
 # QEMU does not emulate (boot hangs before app_main). QEMU uses the UART
 # console anyway.

@@ -13,11 +13,12 @@ idf_component_register(
     "src/device_store.cpp"
     "src/platform_ports.cpp"
     "src/diagnostics.cpp"
+    "src/ota.cpp"
   INCLUDE_DIRS "include"
   PRIV_INCLUDE_DIRS "src"
   REQUIRES admin_core
   PRIV_REQUIRES esp_wifi esp_eth esp_netif esp_event esp_http_server nvs_flash lwip esp_timer log freertos
-                espcoredump esp_app_format esp_system
+                espcoredump esp_app_format esp_system app_update
   # espressif/mdns and joltwallet/littlefs come from idf_component.yml.
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)

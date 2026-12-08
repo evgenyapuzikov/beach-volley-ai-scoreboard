@@ -16,6 +16,7 @@
 #include "esp_lcd_qemu_rgb.h"
 #include "esp_log.h"
 #include "panel.hpp"
+#include "web_admin/web_admin.hpp"
 
 namespace beachref::fw {
 
@@ -58,7 +59,11 @@ class QemuCanvas final : public display::ICanvas {
 };
 
 void QemuCanvas::present() {
-  if (!fb) return;
+  // QEMU does not hold this core's access to the virtual screen's registers
+  // while the other core writes flash (the S3 freezes the cache instead of
+  // stopping the CPU), so a refresh during an update faults. The screen
+  // keeps its last picture ("UPDATE") until the board restarts.
+  if (!fb || web::firmware_update_running()) return;
   constexpr uint32_t kOff = 0xFF0C0C0Cu;  // unlit LED: barely visible, shows the pitch
   for (int ly = 0; ly < kPanelHeight; ++ly) {
     for (int lx = 0; lx < kPanelWidth; ++lx) {

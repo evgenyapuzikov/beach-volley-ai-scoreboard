@@ -560,6 +560,16 @@ HttpResponse AdminCore::handle(const HttpRequest& req) {
   const std::string raw_path = req.target.substr(0, q);
   const std::string query = q == std::string::npos ? "" : req.target.substr(q + 1);
 
+  if (raw_path == "/api/v1/firmware" && req.method == "POST") {  // a binary body, not JSON
+    HttpResponse refusal;
+    if (!firmware_upload_allowed(req, &refusal)) return refusal;
+    FirmwareUpload upload(p_.updater);
+    const auto* data = reinterpret_cast<const uint8_t*>(req.body.data());
+    FirmwareUpload::Result r = upload.begin(req.body.size());
+    if (r == FirmwareUpload::Result::Ok) r = upload.feed(data, req.body.size());
+    if (r == FirmwareUpload::Result::Ok) r = upload.finish();
+    return firmware_result(upload, r);
+  }
   if (req.method == "POST" || req.method == "PUT" || req.method == "DELETE") {
     std::string ctype = req.header("Content-Type");
     ctype = lower(trim(ctype.substr(0, ctype.find(';'))));
@@ -568,6 +578,34 @@ HttpResponse AdminCore::handle(const HttpRequest& req) {
   if (url_decode(raw_path, false) == "/watch") return watch(req);
   if (raw_path.rfind("/api/v1/", 0) != 0) return error(404, "not found");
   return route(req, raw_path.substr(8), query);
+}
+
+bool AdminCore::firmware_upload_allowed(const HttpRequest& head, HttpResponse* refusal) {
+  std::string ctype = head.header("Content-Type");
+  ctype = lower(trim(ctype.substr(0, ctype.find(';'))));
+  if (!p_.updater) {
+    *refusal = error(404, "firmware updates need the board");
+  } else if (ctype != "application/octet-stream") {
+    *refusal = error(415, "Content-Type must be application/octet-stream");
+  } else if (!pin_set()) {
+    // Without a PIN anyone on the setup hotspot could install their own code.
+    *refusal = error(403, "set an admin PIN first: firmware updates need one");
+  } else if (!session_valid(head)) {
+    *refusal = error(401, "PIN required");
+  } else {
+    return true;
+  }
+  return false;
+}
+
+HttpResponse AdminCore::firmware_result(const FirmwareUpload& upload, FirmwareUpload::Result r) {
+  if (r != FirmwareUpload::Result::Ok) return error(FirmwareUpload::http_status(r), upload.error());
+  const AppImageInfo& info = upload.info();
+  JsonWriter w;
+  w.begin_object().kv("ok", true).kv("version", info.version).kv("built", info.date + " " + info.time);
+  w.kv("idf", info.idf).kv("restarting", true).end_object();
+  p_.updater->restart_soon();
+  return json_response(200, std::move(w).str());
 }
 
 HttpResponse AdminCore::run_tool(const std::string& name, const std::string& args_json) {
@@ -693,6 +731,24 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     if (m == "DELETE" && parts.size() == 2 && parts[1] == "crash") {
       if (!p_.diagnostics->clear_crash()) return error(404, "no crash report");
       return ok_empty();
+    }
+    return error(404, "not found");
+  }
+  if (head == "firmware") {
+    if (!p_.updater) return error(404, "firmware updates need the board");
+    if (!authorized(req)) return error(401, "PIN required");
+    if (m == "GET" && parts.size() == 1) {
+      JsonWriter w;
+      w.begin_object().kv("ok", true).kv("pin_set", pin_set()).key("firmware").raw_json(p_.updater->info_json());
+      w.end_object();
+      return json_response(200, std::move(w).str());
+    }
+    if (m == "POST" && parts.size() == 2 && parts[1] == "go-back") {
+      if (!pin_set()) return error(403, "set an admin PIN first: firmware updates need one");
+      std::string why;
+      if (!p_.updater->go_back(&why)) return error(409, why);
+      p_.updater->restart_soon();
+      return json_response(200, R"({"ok":true,"restarting":true})");
     }
     return error(404, "not found");
   }
