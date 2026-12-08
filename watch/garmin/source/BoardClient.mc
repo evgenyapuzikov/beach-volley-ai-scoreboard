@@ -432,7 +432,7 @@ class BoardClient {
     private function askServeIfShown() as Void {
         if (askServe && scoreShown) {
             askServe = false;
-            WatchUi.pushView(firstServeMenu("Next set: serve"), new FirstServeDelegate(self), WatchUi.SLIDE_UP);
+            WatchUi.pushView(firstServeMenu(Tr.t("Next set: serve")), new FirstServeDelegate(self), WatchUi.SLIDE_UP);
         }
     }
 
@@ -555,7 +555,7 @@ class BoardClient {
         }
         if (_queue.size() >= MAX_QUEUE) {
             Diag.error("queue full, " + what + " dropped");
-            showError("TOO MANY QUEUED");
+            showError(Tr.t("TOO MANY QUEUED"));
             return;
         }
         Diag.log("send " + what + (team != null ? " " + team : "") + ", queued " + (_queue.size() + 1).toString());
@@ -645,7 +645,7 @@ class BoardClient {
         } else if (code >= 400 && code < 500 && isAction(msg)) {
             Diag.error("HTTP " + code.toString() + ", dropped");
             _queue.remove(msg as Dictionary);  // the board will never accept it: drop
-            showError("REJECTED " + code);
+            showError(Tr.t("REJECTED") + " " + code);
             status = ONLINE;
         } else {
             if (status != OFFLINE) {
@@ -853,12 +853,9 @@ class BoardClient {
 
     //! One status line (about 14 characters at this font size).
     private function shortError(e as String) as String {
-        if (e.find("no timeouts") != null) {
-            return "NO TIMEOUTS";
-        } else if (e.equals("match_over")) {
-            return "MATCH IS OVER";
-        } else if (e.equals("nothing_to_undo")) {
-            return "NOTHING TO UNDO";
+        var tr = Tr.error(e);  // known texts, translated
+        if (tr != null) {
+            return tr;
         }
         return e.length() > 16 ? e.substring(0, 16) as String : e;
     }

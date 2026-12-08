@@ -17,6 +17,7 @@ class BeachRefApp extends Application.AppBase {
 
     function onStart(state as Dictionary?) as Void {
         Diag.load();
+        Tr.load();
         var record = Application.Properties.getValue("Record");
         if (!(record instanceof Boolean) || record) {
             _recorder.startSoon();  // on the first tick (~1 s), not during launch; saved via the menu
@@ -41,6 +42,7 @@ class BeachRefApp extends Application.AppBase {
     //! New URL / token / team from the Connect IQ phone app.
     function onSettingsChanged() as Void {
         Diag.load();
+        Tr.load();
         _recorder.syncGps();  // the phone's GPS switch applies at once
         if (_client != null) {
             (_client as BoardClient).loadSettings();

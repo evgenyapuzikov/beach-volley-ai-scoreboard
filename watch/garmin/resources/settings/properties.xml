@@ -10,6 +10,8 @@
   <property id="BoardCode" type="number">-1</property>
   <!-- Webhook token set on the board's admin page (empty if none). -->
   <property id="Token" type="string"></property>
+  <!-- Watch texts (source/Tr.mc): 0 = the watch's language, 1 = English, 2 = Russian. -->
+  <property id="Language" type="number">0</property>
   <!-- 0 = team A, 1 = team B: which side "US" is. -->
   <property id="MyTeam" type="number">0</property>
   <!-- Tournament (docs/tournament.md): the wearer's player number 1..5, 0 = none.

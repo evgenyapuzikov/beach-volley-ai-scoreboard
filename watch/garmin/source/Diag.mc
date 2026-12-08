@@ -20,7 +20,7 @@ import Toybox.Time.Gregorian;
 import Toybox.WatchUi;
 
 module Diag {
-    const VERSION = "1.7.6";
+    const VERSION = "1.8.0";
 
     var peakBytes as Number = 0;
     var lastError as String = "";
@@ -89,10 +89,10 @@ class DiagView extends WatchUi.View {
         dc.clear();
         var lines = [
             "BeachRef " + Diag.VERSION,
-            _client.isLocal() ? "WATCH ONLY" : "SCOREBOARD",
-            "MEM " + Diag.memoryText(),
-            "UNDO STEPS " + _client.undoSteps().toString(),
-            Diag.lastError.length() > 0 ? Diag.lastError : "no errors"
+            _client.isLocal() ? Tr.t("WATCH ONLY") : Tr.t("SCOREBOARD"),
+            Tr.t("MEM") + " " + Diag.memoryText(),
+            Tr.t("UNDO STEPS") + " " + _client.undoSteps().toString(),
+            Diag.lastError.length() > 0 ? Diag.lastError : Tr.t("no errors")
         ];
         var h = dc.getHeight();
         var x = dc.getWidth() / 2;

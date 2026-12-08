@@ -1,0 +1,142 @@
+<strings>
+  <!-- Russian watch texts (setting "Watch language", source/Tr.mc): "|English=Russian",
+       the English text exactly as in the code. Four parts, so a lookup loads little
+       at a time (all of it as one table does not fit the Instinct 2's memory).
+       Not translated per system language: the same in every one. -->
+  <string id="Ru1" translatable="false">
+    |SET=СЕТ
+    |SERVE=ПОДАЧА
+    |BALL=МЯЧ
+    |US=МЫ
+    |THEM=ОНИ
+    |BOTH=ОБЕ
+    |WON=ПОБЕДА
+    |LOST=ПОРАЖ.
+    |TIMEOUT=ТАЙМ-АУТ
+    |BREAK=ПЕРЕРЫВ
+    |G=И
+    |NEW=НОВЫЙ
+    |MATCH PT=МАТЧБОЛ
+    |SET PT=СЕТБОЛ
+    |SWITCH SIDES=СМЕНА СТОРОН
+    |PAUSED=ПАУЗА
+    |HR=ПУЛЬС
+    |SET URL=УКАЖИТЕ URL
+    |in Connect IQ app=в приложении Connect IQ
+    |CONNECTING=ПОДКЛЮЧЕНИЕ
+    |NO URL=НЕТ URL
+    |BAD TOKEN=ЗАПРЕЩЕНО
+    |NOT PAIRED=СОПРЯГИТЕ
+    |FIND BOARD=НЕТ ТАБЛО
+    |LOCAL=НА ЧАСАХ
+    |BT LOST=НЕТ BT
+    |SEARCHING=ПОИСК
+    |OFFLINE=ОФЛАЙН
+    |SENDING=ОЧЕРЕДЬ
+    |SYNC=СИНХР.
+    |ONLINE=НА СВЯЗИ
+    |TOO MANY QUEUED=ОЧЕРЕДЬ ПОЛНА
+    |REJECTED=ОТКЛОНЕНО
+    |</string>
+  <string id="Ru2" translatable="false">
+    |NO TIMEOUTS=НЕТ ТАЙМ-АУТА
+    |MATCH IS OVER=МАТЧ ОКОНЧЕН
+    |NOTHING TO UNDO=НЕТ ДЕЙСТВИЙ
+    |not paired=НЕ СОПРЯЖЕНО
+    |pairing closed=ОКНО ЗАКРЫТО
+    |too many watches=ЛИМИТ ЧАСОВ
+    |bad frame=ОШИБКА ДАННЫХ
+    |not possible now=СЕЙЧАС НЕЛЬЗЯ
+    |timer: 10 s .. 10 min=10 С - 10 МИН
+    |only at the start of a set=ТОЛЬКО ПРИ 0:0
+    |a timeout is only possible during a set=ТОЛЬКО В СЕТЕ
+    |Undo=Отменить
+    |the last action=последнее действие
+    |New match=Новый матч
+    |then: who serves=затем: кто подаёт
+    |Save &amp; exit=Сохранить и выйти
+    |activity to Garmin Connect=тренировка в Garmin Connect
+    |Exit=Выход
+    |End timeout=Закончить тайм-аут
+    |Timeout us=Тайм-аут: мы
+    |Timeout them=Тайм-аут: они
+    |Stop break=Остановить перерыв
+    |Break timer=Таймер перерыва
+    |1-10 min=1-10 мин
+    |Match settings=Настройки матча
+    |this watch=на этих часах
+    |the board=на табло
+    |Setup=Параметры
+    |Pause recording=Пауза записи
+    |Resume recording=Продолжить запись
+    |Discard &amp; exit=Удалить и выйти
+    |Break=Перерыв
+    |</string>
+  <string id="Ru3" translatable="false">
+    |{} min={} мин
+    |We serve=Подаём мы
+    |They serve=Подают они
+    |same teams, 0-0=те же команды, 0-0
+    |Next set: serve=След. сет: подача
+    |Us=Мы
+    |Them=Они
+    |Match=Матч
+    |Points to win=Очков до победы
+    |{} points=до {}
+    |Sets=Сеты
+    |One set=Один сет
+    |Best of {}=Из {} сетов
+    |Switch sides=Смена сторон
+    |Standard 7 / 5=Стандарт 7 / 5
+    |Every {}=Каждые {}
+    |At {}=При счёте {}
+    |Never=Никогда
+    |Players per team=Игроков в команде
+    |1 (no numbers)=1 (без номеров)
+    |First serve=Первая подача
+    |Mode=Режим
+    |Web (phone)=Веб (телефон)
+    |Watch only=Только часы
+    |Web: no URL, scores here=Веб: нет URL, счёт на часах
+    |Find board=Найти табло
+    |none yet=пока нет
+    |My team=Моя команда
+    |Team=Команда
+    |follows=игрок
+    |Tournament player #=Номер в турнире
+    |Tournament #=Номер в турнире
+    |</string>
+  <string id="Ru4" translatable="false">
+    |None=Нет
+    |use My team=как «Моя команда»
+    |Controls=Управление
+    |Buttons=Кнопки
+    |Tap=Касание
+    |Language=Язык
+    |Auto=Авто
+    |On=Вкл
+    |Off=Выкл
+    |Debug log=Журнал отладки
+    |Diagnostics=Диагностика
+    |boards nearby=табло рядом
+    |Boards=Табло
+    |pairing open=сопряжение открыто
+    |say: pair watch=скажите: pair watch
+    |None found=Не найдено
+    |board on? in range?=табло вкл.? рядом?
+    |UNDO?=ОТМЕНИТЬ?
+    |DISCARD?=УДАЛИТЬ?
+    |activity is lost=тренировка пропадёт
+    |yes=да
+    |no=нет
+    |or tap=или касание
+    |please wait=подождите
+    |DISCARDING...=УДАЛЕНИЕ...
+    |SAVING...=СОХРАНЕНИЕ...
+    |WATCH ONLY=ТОЛЬКО ЧАСЫ
+    |SCOREBOARD=ТАБЛО
+    |MEM=ПАМ.
+    |UNDO STEPS=ШАГОВ ОТМЕНЫ
+    |no errors=ошибок нет
+    |</string>
+</strings>

@@ -195,43 +195,43 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
     //! Only what applies now (the tree: README.md, "Menu"). After the match
     //! the likely next steps come first and the timeouts are gone.
     private function showMenu() as Void {
-        var menu = new WatchUi.Menu2({:title => "BeachRef"});
+        var menu = new WatchUi.Menu2({:title => menuTitle("BeachRef")});
         if (buttons()) {  // BACK scores here: undo lives in the menu (and a long START)
-            menu.addItem(new WatchUi.MenuItem("Undo", "the last action", :undo, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("Undo"), Tr.t("the last action"), :undo, null));
         }
         var rec = _recorder.isActive();
         var over = _client.matchOver();
-        var newMatch = new WatchUi.MenuItem("New match", "then: who serves", :newMatch, null);
-        var exit = rec ? new WatchUi.MenuItem("Save & exit", "activity to Garmin Connect", :save, null)
-                       : new WatchUi.MenuItem("Exit", null, :exit, null);
+        var newMatch = new WatchUi.MenuItem(Tr.t("New match"), Tr.t("then: who serves"), :newMatch, null);
+        var exit = rec ? new WatchUi.MenuItem(Tr.t("Save & exit"), Tr.t("activity to Garmin Connect"), :save, null)
+                       : new WatchUi.MenuItem(Tr.t("Exit"), null, :exit, null);
         if (over) {
             menu.addItem(newMatch);
             menu.addItem(exit);
         } else if (_client.timeoutLeft() != null) {
-            menu.addItem(new WatchUi.MenuItem("End timeout", null, :endTimeout, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("End timeout"), null, :endTimeout, null));
         } else {
-            menu.addItem(new WatchUi.MenuItem("Timeout us", null, :timeoutUs, null));
-            menu.addItem(new WatchUi.MenuItem("Timeout them", null, :timeoutThem, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("Timeout us"), null, :timeoutUs, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("Timeout them"), null, :timeoutThem, null));
         }
         if (_client.breakLeft() != null) {
-            menu.addItem(new WatchUi.MenuItem("Stop break", null, :stopBreak, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("Stop break"), null, :stopBreak, null));
         } else {
-            menu.addItem(new WatchUi.MenuItem("Break timer", "1-10 min", :startBreak, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("Break timer"), Tr.t("1-10 min"), :startBreak, null));
         }
         if (!over) {
             menu.addItem(newMatch);
         }
-        menu.addItem(new WatchUi.MenuItem("Match settings", settingsWhere(_client), :settings, null));
-        menu.addItem(new WatchUi.MenuItem("Setup", null, :setup, null));
+        menu.addItem(new WatchUi.MenuItem(Tr.t("Match settings"), settingsWhere(_client), :settings, null));
+        menu.addItem(new WatchUi.MenuItem(Tr.t("Setup"), null, :setup, null));
         if (rec) {
-            menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? "Pause recording" : "Resume recording",
+            menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? Tr.t("Pause recording") : Tr.t("Resume recording"),
                                               null, :pause, null));
         }
         if (!over) {
             menu.addItem(exit);
         }
         if (rec) {
-            menu.addItem(new WatchUi.MenuItem("Discard & exit", null, :discard, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("Discard & exit"), null, :discard, null));
         }
         WatchUi.pushView(menu, new MainMenuDelegate(_client, _recorder, menu), WatchUi.SLIDE_UP);
     }
@@ -240,26 +240,70 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
 
 //! "Match settings" sublabel: where the settings apply.
 function settingsWhere(client as BoardClient) as String {
-    return client.isLocal() ? "this watch" : "the board";
+    return client.isLocal() ? Tr.t("this watch") : Tr.t("the board");
 }
 
 //! "Setup": one-time choices, out of the way during play.
 function setupMenu(client as BoardClient) as WatchUi.Menu2 {
-    var menu = new WatchUi.Menu2({:title => "Setup"});
-    menu.addItem(new WatchUi.MenuItem("Mode", modeText(client, client.mode()), :mode, null));
+    var menu = new WatchUi.Menu2({:title => menuTitle(Tr.t("Setup"))});
+    menu.addItem(new WatchUi.MenuItem(Tr.t("Mode"), modeText(client, client.mode()), :mode, null));
     if (client.mode() == BoardClient.MODE_BLE) {
         var code = client.boardCode();
-        menu.addItem(new WatchUi.MenuItem("Find board", code >= 0 ? BleFrames.boardName(code) : "none yet", :findBoard, null));
+        menu.addItem(new WatchUi.MenuItem(Tr.t("Find board"), code >= 0 ? BleFrames.boardName(code) : Tr.t("none yet"), :findBoard, null));
     }
-    menu.addItem(new WatchUi.MenuItem("My team", myTeamLabel(client, client.myTeam()), :myTeam, null));
-    menu.addItem(new WatchUi.MenuItem("Tournament player #", tourPlayerLabel(), :tourPlayer, null));
+    menu.addItem(new WatchUi.MenuItem(Tr.t("My team"), myTeamLabel(client, client.myTeam()), :myTeam, null));
+    menu.addItem(new WatchUi.MenuItem(Tr.t("Tournament player #"), tourPlayerLabel(), :tourPlayer, null));
     if (touchOnly()) {
-        menu.addItem(new WatchUi.MenuItem("Controls", controlsLabel(), :controls, null));
+        menu.addItem(new WatchUi.MenuItem(Tr.t("Controls"), controlsLabel(), :controls, null));
     }
-    menu.addItem(new WatchUi.MenuItem("GPS", Recorder.gpsSetting() ? "On" : "Off", :gps, null));
-    menu.addItem(new WatchUi.MenuItem("Debug log", Diag.enabled ? "On" : "Off", :debugLog, null));
-    menu.addItem(new WatchUi.MenuItem("Diagnostics", Diag.memoryText(), :diag, null));
+    menu.addItem(new WatchUi.MenuItem(Tr.t("Language"), Tr.label(Tr.setting()), :language, null));
+    menu.addItem(new WatchUi.MenuItem("GPS", onOff(Recorder.gpsSetting()), :gps, null));
+    menu.addItem(new WatchUi.MenuItem(Tr.t("Debug log"), onOff(Diag.enabled), :debugLog, null));
+    menu.addItem(new WatchUi.MenuItem(Tr.t("Diagnostics"), Diag.memoryText(), :diag, null));
     return menu;
+}
+
+//! Menu titles. On Instinct models the title sits left of the round window
+//! and the system breaks longer words ("BeachRe-f", "Переры-в"): there the
+//! app draws it, on one line or two broken at a space.
+function menuTitle(text as String) as String or WatchUi.Drawable {
+    var sub = (WatchUi has :getSubscreen) ? WatchUi.getSubscreen() : null;
+    return sub != null ? new MenuTitle(text, sub.x as Number) : text;
+}
+
+class MenuTitle extends WatchUi.Drawable {
+    private var _text as String;
+    private var _right as Number;  // the round window starts here
+
+    function initialize(text as String, right as Number) {
+        Drawable.initialize({});
+        _text = text;
+        _right = right;
+    }
+
+    function draw(dc as Graphics.Dc) as Void {
+        var w = (_right < dc.getWidth() ? _right : dc.getWidth()) - 22;  // clear of the window's ring
+        var x = 2 + w / 2;
+        var y = dc.getHeight() / 2;
+        var c = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        var font = Graphics.FONT_SMALL;
+        if (dc.getTextWidthInPixels(_text, font) > w) {
+            font = Graphics.FONT_XTINY;
+        }
+        var space = _text.find(" ");
+        if (dc.getTextWidthInPixels(_text, font) <= w || space == null) {
+            dc.drawText(x, y, font, _text, c);
+            return;
+        }
+        var h = dc.getFontHeight(font) / 2;
+        dc.drawText(x, y - h, font, _text.substring(0, space) as String, c);
+        dc.drawText(x, y + h, font, _text.substring(space + 1, _text.length()) as String, c);
+    }
+}
+
+function onOff(on as Boolean) as String {
+    return on ? Tr.t("On") : Tr.t("Off");
 }
 
 //! A touch watch without UP / DOWN buttons (Venu 4 / X1): taps or START / BACK score.
@@ -276,7 +320,7 @@ function buttonScoring() as Boolean {
 }
 
 function controlsLabel() as String {
-    return buttonScoring() ? "Buttons" : "Tap";
+    return buttonScoring() ? Tr.t("Buttons") : Tr.t("Tap");
 }
 
 //! Setup's "My team": in a board's tournament with "Tournament player #" set,
@@ -285,7 +329,7 @@ function myTeamLabel(client as BoardClient, team as String) as String {
     var p = tourPlayerSetting();
     var s = client.state;
     if (p > 0 && s != null && (s as Dictionary)["tp"] instanceof String) {
-        return teamName(client, team) + " (follows #" + p.toString() + ")";
+        return teamName(client, team) + " (" + Tr.t("follows") + " #" + p.toString() + ")";
     }
     return teamName(client, team);
 }
@@ -298,7 +342,7 @@ function tourPlayerSetting() as Number {
 
 function tourPlayerLabel() as String {
     var p = tourPlayerSetting();
-    return p == 0 ? "None" : "#" + p.toString();
+    return p == 0 ? Tr.t("None") : "#" + p.toString();
 }
 
 function other(team as String) as String {
@@ -309,7 +353,7 @@ function other(team as String) as String {
 function teamName(client as BoardClient, team as String) as String {
     var s = client.state;
     var n = s != null ? s[team.equals("A") ? "na" : "nb"] : null;
-    return n instanceof String ? n : "Team " + team;
+    return n instanceof String ? n : Tr.t("Team") + " " + team;
 }
 
 //! "UNDO?" (START: yes, BACK: no), drawn below the subscreen like "DISCARD?".
@@ -321,7 +365,7 @@ class UndoView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, "UNDO?", "the last action", yesText(), "BACK: no");
+        drawQuestion(dc, Tr.t("UNDO?"), Tr.t("the last action"), yesText(), "BACK: " + Tr.t("no"));
     }
 }
 
@@ -348,9 +392,9 @@ class UndoDelegate extends WatchUi.BehaviorDelegate {
 //! "New match": who serves first; choosing starts the match, BACK keeps the
 //! old one (from START after a match, or the menu).
 function newMatchMenu() as WatchUi.Menu2 {
-    var menu = new WatchUi.Menu2({:title => "New match"});
-    menu.addItem(new WatchUi.MenuItem("We serve", "same teams, 0-0", 0, null));
-    menu.addItem(new WatchUi.MenuItem("They serve", "same teams, 0-0", 1, null));
+    var menu = new WatchUi.Menu2({:title => menuTitle(Tr.t("New match"))});
+    menu.addItem(new WatchUi.MenuItem(Tr.t("We serve"), Tr.t("same teams, 0-0"), 0, null));
+    menu.addItem(new WatchUi.MenuItem(Tr.t("They serve"), Tr.t("same teams, 0-0"), 1, null));
     return menu;
 }
 
@@ -388,7 +432,7 @@ class DiscardView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, "DISCARD?", "activity is lost", yesText(), "BACK: no");
+        drawQuestion(dc, Tr.t("DISCARD?"), Tr.t("activity is lost"), yesText(), "BACK: " + Tr.t("no"));
     }
 }
 
@@ -426,7 +470,7 @@ class ClosingView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        drawQuestion(dc, _title, "please wait", "", "");
+        drawQuestion(dc, _title, Tr.t("please wait"), "", "");
     }
 }
 
@@ -452,7 +496,7 @@ function closeAndExit(client as BoardClient, recorder as Recorder, discard as Bo
     client.stop();
     var del = new ClosingDelegate();
     WatchUi.switchToView(
-        new ClosingView(discard ? "DISCARDING..." : "SAVING..."),
+        new ClosingView(discard ? Tr.t("DISCARDING...") : Tr.t("SAVING...")),
         del,
         WatchUi.SLIDE_IMMEDIATE
     );
@@ -495,9 +539,9 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :stopBreak) {
             _client.stopBreak();
         } else if (id == :startBreak) {
-            var list = new WatchUi.Menu2({:title => "Break"});
+            var list = new WatchUi.Menu2({:title => menuTitle(Tr.t("Break"))});
             for (var m = 1; m <= 10; m++) {
-                list.addItem(new WatchUi.MenuItem(m.toString() + " min", null, m * 60, null));
+                list.addItem(new WatchUi.MenuItem(Tr.f("{} min", m), null, m * 60, null));
             }
             WatchUi.pushView(list, new BreakChoiceDelegate(_client), WatchUi.SLIDE_LEFT);
             return;
@@ -556,12 +600,29 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
     private var _recorder as Recorder;
     private var _where as WatchUi.MenuItem?;  // the main menu's "Match settings"
+    var relabel as Boolean = false;  // the language changed: the main menu below is stale
 
     function initialize(client as BoardClient, recorder as Recorder, where as WatchUi.MenuItem?) {
         Menu2InputDelegate.initialize();
         _client = client;
         _recorder = recorder;
         _where = where;
+    }
+
+    //! After a language change BACK goes straight to the score (the main
+    //! menu below still has the old texts; it is built anew when opened).
+    function onBack() as Void {
+        if (relabel) {
+            popViews(2);
+        } else {
+            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        }
+    }
+
+    private function reopen() as Void {
+        var del = new SetupDelegate(_client, _recorder, _where);
+        del.relabel = relabel;
+        WatchUi.switchToView(setupMenu(_client), del, WatchUi.SLIDE_IMMEDIATE);
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -580,8 +641,7 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
                 if (_where != null) {
                     (_where as WatchUi.MenuItem).setSubLabel(settingsWhere(_client));
                 }
-                WatchUi.switchToView(setupMenu(_client), new SetupDelegate(_client, _recorder, _where),
-                                     WatchUi.SLIDE_IMMEDIATE);
+                reopen();
                 return;
             }
             item.setSubLabel(modeText(_client, next));
@@ -597,8 +657,8 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
             _client.setMyTeam(other(us));
             item.setSubLabel(myTeamLabel(_client, _client.myTeam()));
         } else if (id == :tourPlayer) {
-            var list = new WatchUi.Menu2({:title => "Tournament #"});
-            list.addItem(new WatchUi.MenuItem("None", "use My team", 0, null));
+            var list = new WatchUi.Menu2({:title => menuTitle(Tr.t("Tournament #"))});
+            list.addItem(new WatchUi.MenuItem(Tr.t("None"), Tr.t("use My team"), 0, null));
             for (var p = 1; p <= 5; p++) {
                 list.addItem(new WatchUi.MenuItem("#" + p.toString(), null, p, null));
             }
@@ -608,13 +668,20 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :controls) {
             Application.Properties.setValue("ButtonScoring", !buttonScoring());
             item.setSubLabel(controlsLabel());
+        } else if (id == :language) {
+            // Auto -> English -> Russian -> Auto. Every text changes: rebuild
+            // Setup now; BACK then skips the stale main menu.
+            Tr.setSetting((Tr.setting() + 1) % 3);
+            relabel = true;
+            reopen();
+            return;
         } else if (id == :gps) {
             var on = !Recorder.gpsSetting();
             _recorder.setGps(on);
-            item.setSubLabel(on ? "On" : "Off");
+            item.setSubLabel(onOff(on));
         } else if (id == :debugLog) {
             Diag.setEnabled(!Diag.enabled);
-            item.setSubLabel(Diag.enabled ? "On" : "Off");
+            item.setSubLabel(onOff(Diag.enabled));
         } else if (id == :diag) {
             WatchUi.pushView(new DiagView(_client), new WatchUi.BehaviorDelegate(), WatchUi.SLIDE_LEFT);
             return;
@@ -642,7 +709,7 @@ class TourPlayerDelegate extends WatchUi.Menu2InputDelegate {
 
 //! "Yes" on a question screen: touch watches also take a tap.
 function yesText() as String {
-    return touchOnly() ? "START or tap: yes" : "START: yes";
+    return touchOnly() ? "START " + Tr.t("or tap") + ": " + Tr.t("yes") : "START: " + Tr.t("yes");
 }
 
 //! Top of a text block (designed on 176x176): below the subscreen where
@@ -667,9 +734,9 @@ function drawQuestion(dc as Graphics.Dc, title as String, line as String, yes as
 
 //! "Us" / "Them": who serves first in the next set (asked after each set).
 function firstServeMenu(title as String) as WatchUi.Menu2 {
-    var menu = new WatchUi.Menu2({:title => title});
-    menu.addItem(new WatchUi.MenuItem("Us", null, 0, null));
-    menu.addItem(new WatchUi.MenuItem("Them", null, 1, null));
+    var menu = new WatchUi.Menu2({:title => menuTitle(title)});
+    menu.addItem(new WatchUi.MenuItem(Tr.t("Us"), null, 0, null));
+    menu.addItem(new WatchUi.MenuItem(Tr.t("Them"), null, 1, null));
     return menu;
 }
 
@@ -690,13 +757,13 @@ class FirstServeDelegate extends WatchUi.Menu2InputDelegate {
 }
 
 function modeLabel(m as Number) as String {
-    return m == BoardClient.MODE_BLE ? "Bluetooth" : (m == BoardClient.MODE_WEB ? "Web (phone)" : "Watch only");
+    return m == BoardClient.MODE_BLE ? "Bluetooth" : (m == BoardClient.MODE_WEB ? Tr.t("Web (phone)") : Tr.t("Watch only"));
 }
 
 //! Setup's "Mode" sublabel: "Web (phone)" without a board URL scores on the
 //! watch (as Watch only), so say so.
 function modeText(client as BoardClient, m as Number) as String {
-    return m == BoardClient.MODE_WEB && !client.hasUrl() ? "Web: no URL, scores here" : modeLabel(m);
+    return m == BoardClient.MODE_WEB && !client.hasUrl() ? Tr.t("Web: no URL, scores here") : modeLabel(m);
 }
 
 //! Find board: "SEARCHING" while the watch scans (8 s).
@@ -708,7 +775,7 @@ class SearchView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();  // else the menu below shows through
-        drawQuestion(dc, "SEARCHING", "boards nearby", "", "");
+        drawQuestion(dc, Tr.t("SEARCHING"), Tr.t("boards nearby"), "", "");
     }
 }
 
@@ -733,14 +800,14 @@ class FoundHandler {
     }
 
     function onFound(found as Dictionary) as Void {
-        var menu = new WatchUi.Menu2({:title => "Boards"});
+        var menu = new WatchUi.Menu2({:title => menuTitle(Tr.t("Boards"))});
         var names = found.keys();
         for (var i = 0; i < names.size(); i++) {
             var name = names[i] as String;
-            menu.addItem(new WatchUi.MenuItem(name, found[name] == true ? "pairing open" : "say: pair watch", name, null));
+            menu.addItem(new WatchUi.MenuItem(name, found[name] == true ? Tr.t("pairing open") : Tr.t("say: pair watch"), name, null));
         }
         if (names.size() == 0) {
-            menu.addItem(new WatchUi.MenuItem("None found", "board on? in range?", :none, null));
+            menu.addItem(new WatchUi.MenuItem(Tr.t("None found"), Tr.t("board on? in range?"), :none, null));
         }
         WatchUi.switchToView(menu, new BoardChoiceDelegate(_client, _item), WatchUi.SLIDE_LEFT);  // replaces SEARCHING
     }

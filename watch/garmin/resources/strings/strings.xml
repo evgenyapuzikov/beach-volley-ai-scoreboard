@@ -1,10 +1,14 @@
 <strings>
-  <string id="AppName">BeachRef</string>
+  <string id="AppName" translatable="false">BeachRef</string>
   <string id="UrlTitle">Scoreboard: URL (…/watch, through the phone)</string>
   <string id="TokenTitle">Scoreboard: watch token</string>
   <string id="UseBleTitle">Scoreboard: Bluetooth (no phone needed)</string>
   <string id="BoardCodeTitle">Scoreboard: board code (BR-4821: 4821; watch menu: Find board)</string>
   <string id="UseBoardTitle">Scoreboard: use one (off = watch only, the default)</string>
+  <string id="LanguageTitle">Watch language</string>
+  <string id="LanguageAuto">Auto (as the watch)</string>
+  <string id="LanguageEnglish" translatable="false">English</string>
+  <string id="LanguageRussian" translatable="false">Русский</string>
   <string id="TeamTitle">My team</string>
   <string id="TeamA">Team A (first team)</string>
   <string id="TeamB">Team B (second team)</string>
@@ -21,18 +25,18 @@
   <string id="RecordTitle">Record activity (heart rate, score)</string>
   <string id="GpsTitle">GPS track in the activity (uses more battery)</string>
   <string id="LocalPointsTitle">Without board: points to win</string>
-  <string id="Points21">21</string>
-  <string id="Points15">15</string>
-  <string id="Points11">11</string>
-  <string id="Points25">25</string>
+  <string id="Points21" translatable="false">21</string>
+  <string id="Points15" translatable="false">15</string>
+  <string id="Points11" translatable="false">11</string>
+  <string id="Points25" translatable="false">25</string>
   <string id="LocalBestOfTitle">Without board: sets</string>
   <string id="OneSet">One set</string>
   <string id="BestOfThree">Best of three (3rd set to 15)</string>
   <string id="LocalPlayersTitle">Without board: players per team</string>
   <string id="Players1">1 (no player numbers)</string>
-  <string id="Players2">2</string>
-  <string id="Players3">3</string>
-  <string id="Players4">4</string>
+  <string id="Players2" translatable="false">2</string>
+  <string id="Players3" translatable="false">3</string>
+  <string id="Players4" translatable="false">4</string>
   <string id="LocalSwitchTitle">Without board: switch sides</string>
   <string id="SwitchStandard">Standard: every 7 points (5 in a set to 15)</string>
   <string id="Switch5">Every 5 points</string>

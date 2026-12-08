@@ -70,8 +70,8 @@ class ScoreView extends WatchUi.View {
             drawHeader(dc, s, us, them);
         }
         if (s == null) {
-            drawCentered(dc, sy(dc, 100), Graphics.FONT_SMALL, _client.status == BoardClient.NO_URL ? "SET URL" : "CONNECTING");
-            drawCentered(dc, sy(dc, 128), Graphics.FONT_XTINY, _client.status == BoardClient.NO_URL ? "in Connect IQ app" : "");
+            drawCentered(dc, sy(dc, 100), Graphics.FONT_SMALL, _client.status == BoardClient.NO_URL ? Tr.t("SET URL") : Tr.t("CONNECTING"));
+            drawCentered(dc, sy(dc, 128), Graphics.FONT_XTINY, _client.status == BoardClient.NO_URL ? Tr.t("in Connect IQ app") : "");
             return;
         }
         drawScores(dc, s, us, them, round);
@@ -98,7 +98,8 @@ class ScoreView extends WatchUi.View {
         }
         var win = s["win"];
         if (win instanceof String) {
-            drawAt(dc, cx, cy, Graphics.FONT_SMALL, win.equals(us) ? "WON" : "LOST");
+            var result = win.equals(us) ? Tr.t("WON") : Tr.t("LOST");
+            drawAt(dc, cx, cy, fit(dc, result, Graphics.FONT_SMALL, circleWidth(box)), result);
             return;
         }
         var srv = s["srv"];
@@ -109,8 +110,15 @@ class ScoreView extends WatchUi.View {
             dc.fillCircle(cx, cy, box != null ? (box.width as Number) / 2 : 30);
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         }
-        drawAt(dc, cx, cy - step, Graphics.FONT_XTINY, "SERVE");
-        drawAt(dc, cx, cy, Graphics.FONT_SMALL, (srv instanceof String && srv.equals(us)) ? "US" : "THEM");
+        // The top of the window is narrow: "ПОДАЧА" does not fit there, a
+        // shorter word does (in English "SERVE" always shows).
+        var label = Tr.t("SERVE");
+        if (Tr.russian() && dc.getTextWidthInPixels(label, Graphics.FONT_XTINY) > circleWidth(box) * 3 / 4) {
+            label = Tr.t("BALL");
+        }
+        drawAt(dc, cx, cy - step, Graphics.FONT_XTINY, label);
+        var side = (srv instanceof String && srv.equals(us)) ? Tr.t("US") : Tr.t("THEM");
+        drawAt(dc, cx, cy, fit(dc, side, Graphics.FONT_SMALL, circleWidth(box)), side);
         var p = s["p"];
         if (p instanceof Number && p > 0) {
             drawAt(dc, cx, cy + step, Graphics.FONT_XTINY, "#" + p.toString());
@@ -136,14 +144,14 @@ class ScoreView extends WatchUi.View {
         var win = s["win"];
         if (win instanceof String) {
             setColor(dc, win.equals(us) ? Graphics.COLOR_GREEN : Graphics.COLOR_RED);
-            drawCentered(dc, y, Graphics.FONT_SMALL, win.equals(us) ? "WON" : "LOST");
+            drawCentered(dc, y, Graphics.FONT_SMALL, win.equals(us) ? Tr.t("WON") : Tr.t("LOST"));
             setColor(dc, Graphics.COLOR_WHITE);
             return;
         }
         var srv = s["srv"];
         var ours = srv instanceof String && srv.equals(us);
         var p = s["p"];
-        var text = (p instanceof Number && p > 0) ? "SERVE #" + p.toString() : "SERVE";
+        var text = (p instanceof Number && p > 0) ? Tr.t("SERVE") + " #" + p.toString() : Tr.t("SERVE");
         var x = ours ? w * 27 / 100 : w * 73 / 100;
         if (_client.sideOutShown()) {
             // The serve just changed teams: black on a green box for a few seconds.
@@ -168,12 +176,22 @@ class ScoreView extends WatchUi.View {
         if (s != null) {
             drawAt(dc, x, sy(dc, 18), Graphics.FONT_XTINY, setLine(s, us, them));
         }
-        // Second line: the time of day when all is well, otherwise the problem.
-        drawAt(dc, x, sy(dc, 42), Graphics.FONT_XTINY, isFine() ? clock() : statusText());
+        // Second line: the time of day when all is well, otherwise the problem
+        // (moved left if it would touch the round window: longer in Russian).
+        var text = isFine() ? clock() : statusText();
+        var box = subscreen();
+        if (box != null) {
+            var half = dc.getTextWidthInPixels(text, Graphics.FONT_XTINY) / 2;
+            var right = (box.x as Number) - 8;  // clear of the window's ring
+            if (x + half > right) {
+                x = right - half > half + 1 ? right - half : half + 1;
+            }
+        }
+        drawAt(dc, x, sy(dc, 42), Graphics.FONT_XTINY, text);
     }
 
     private function setLine(s as Dictionary, us as String, them as String) as String {
-        return "SET " + num(s, "set").toString() + "  " +
+        return Tr.t("SET") + " " + num(s, "set").toString() + "  " +
                num(s, "s" + us.toLower()).toString() + "-" + num(s, "s" + them.toLower()).toString();
     }
 
@@ -224,24 +242,24 @@ class ScoreView extends WatchUi.View {
         if (err != null) {
             text = err;
         } else if (tl != null) {
-            text = "TIMEOUT " + tl.toString();
+            text = Tr.t("TIMEOUT") + " " + tl.toString();
         } else if (bt != null) {
-            text = "BREAK " + duration(bt);
+            text = Tr.t("BREAK") + " " + duration(bt);
         } else if (s["tq"] == true && s["tg"] instanceof String) {
-            text = "START: G" + (s["tg"] as String);  // tournament: the next game waits ("G7/15")
+            text = "START: " + Tr.t("G") + (s["tg"] as String);  // tournament: the next game waits ("G7/15")
         } else if (s["win"] instanceof String) {
-            text = "START: NEW";  // a new match (fits the round screens)
+            text = "START: " + Tr.t("NEW");  // a new match (fits the round screens)
         } else if (s["mp"] instanceof String) {
-            text = "MATCH PT " + who(s["mp"] as String, us);
+            text = Tr.t("MATCH PT") + " " + who(s["mp"] as String, us);
         } else if (s["sp"] instanceof String) {
-            text = "SET PT " + who(s["sp"] as String, us);
+            text = Tr.t("SET PT") + " " + who(s["sp"] as String, us);
         } else if (s["sw"] == true) {
-            text = "SWITCH SIDES";
+            text = Tr.t("SWITCH SIDES");
         } else {
             // Nothing urgent: heart rate (while recording) and the match time.
             var parts = [] as Array<String>;
             if (_recorder.isActive()) {
-                var hr = _recorder.isRecording() ? heartRate() : "PAUSED";
+                var hr = _recorder.isRecording() ? heartRate() : Tr.t("PAUSED");
                 if (hr.length() > 0) {
                     parts.add(hr);
                 }
@@ -251,7 +269,7 @@ class ScoreView extends WatchUi.View {
                 parts.add(duration(el));
             }
             if (s["tg"] instanceof String && parts.size() < 2) {
-                parts.add("G" + (s["tg"] as String));  // tournament game "G7/15"
+                parts.add(Tr.t("G") + (s["tg"] as String));  // tournament game "G7/15"
             }
             text = parts.size() == 2 ? parts[0] + "  " + parts[1] : (parts.size() == 1 ? parts[0] : "");
             alert = false;
@@ -264,6 +282,16 @@ class ScoreView extends WatchUi.View {
     }
 
     // ---- Helpers ------------------------------------------------------------------
+
+    //! Room for a word inside the round window (Russian words are longer).
+    private function circleWidth(box as Graphics.BoundingBox?) as Number {
+        return box != null ? (box.width as Number) - 4 : 60;
+    }
+
+    //! `font`, or the smallest font if the text does not fit `width`.
+    private function fit(dc as Graphics.Dc, text as String, font as Graphics.FontType, width as Number) as Graphics.FontType {
+        return dc.getTextWidthInPixels(text, font) <= width ? font : Graphics.FONT_XTINY;
+    }
 
     //! The round window of Instinct models; null elsewhere (fenix has no
     //! getSubscreen at all).
@@ -288,17 +316,17 @@ class ScoreView extends WatchUi.View {
     private function statusText() as String {
         var n = _client.pending();
         switch (_client.status) {
-            case BoardClient.NO_URL: return "NO URL";
-            case BoardClient.TOKEN: return "BAD TOKEN";
-            case BoardClient.NOT_PAIRED: return "NOT PAIRED";
-            case BoardClient.LOCAL: return _client.needBoard ? "FIND BOARD" : "LOCAL";
+            case BoardClient.NO_URL: return Tr.t("NO URL");
+            case BoardClient.TOKEN: return Tr.t("BAD TOKEN");
+            case BoardClient.NOT_PAIRED: return Tr.t("NOT PAIRED");
+            case BoardClient.LOCAL: return _client.needBoard ? Tr.t("FIND BOARD") : Tr.t("LOCAL");
             case BoardClient.OFFLINE:
                 if (_client.isBle()) {
-                    return n > 0 ? "BT LOST +" + n.toString() : "SEARCHING";
+                    return n > 0 ? Tr.t("BT LOST") + " +" + n.toString() : Tr.t("SEARCHING");
                 }
-                return n > 0 ? "OFFLINE +" + n.toString() : "OFFLINE";
-            case BoardClient.SYNCING: return n > 0 ? "SENDING " + n.toString() : "SYNC";
-            default: return "ONLINE";
+                return n > 0 ? Tr.t("OFFLINE") + " +" + n.toString() : Tr.t("OFFLINE");
+            case BoardClient.SYNCING: return n > 0 ? Tr.t("SENDING") + " " + n.toString() : Tr.t("SYNC");
+            default: return Tr.t("ONLINE");
         }
     }
 
@@ -324,14 +352,14 @@ class ScoreView extends WatchUi.View {
     private function heartRate() as String {
         var info = Activity.getActivityInfo();
         var hr = info != null ? info.currentHeartRate : null;
-        return hr != null ? "HR " + hr.toString() : "";
+        return hr != null ? Tr.t("HR") + " " + hr.toString() : "";
     }
 
     private function who(teams as String, us as String) as String {
         if (teams.length() > 1) {
-            return "BOTH";
+            return Tr.t("BOTH");
         }
-        return teams.equals(us) ? "US" : "THEM";
+        return teams.equals(us) ? Tr.t("US") : Tr.t("THEM");
     }
 
     private function num(s as Dictionary, key as String) as Number {
