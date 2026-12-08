@@ -191,6 +191,9 @@ the PAIR reply and an HMAC on every intent.
   today.
 - Reconnect by itself; after reconnecting, read State and compare the change
   counter.
+- The search starts on the app's first 1 s tick, not during its launch (as
+  the activity and GPS: no native stack starts while the watch shows its
+  launch screen). A change in the phone settings restarts it at once.
 - Mode menu: **Scoreboard (Bluetooth)**, **Scoreboard (web)** (the current
   HTTPS mode, for the demo), **Watch only**.
 
