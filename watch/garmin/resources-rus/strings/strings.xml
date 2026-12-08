@@ -1,0 +1,52 @@
+<strings>
+  <!-- Russian texts of the phone app's settings and the activity's data labels:
+       Connect IQ shows them when the phone / watch language is Russian. The watch's
+       own texts are in resources/strings/ru.xml (setting "Watch language"). -->
+  <string id="UrlTitle">Табло: URL (…/watch, через телефон)</string>
+  <string id="TokenTitle">Табло: токен часов</string>
+  <string id="UseBleTitle">Табло: Bluetooth (без телефона)</string>
+  <string id="BoardCodeTitle">Табло: код (BR-4821: 4821; меню часов: Найти табло)</string>
+  <string id="UseBoardTitle">Табло: использовать (выкл. = только часы, по умолчанию)</string>
+  <string id="LanguageTitle">Язык часов</string>
+  <string id="LanguageAuto">Авто (как на часах)</string>
+  <string id="TeamTitle">Моя команда</string>
+  <string id="TeamA">Команда A (первая)</string>
+  <string id="TeamB">Команда B (вторая)</string>
+  <string id="TourPlayerTitle">Номер игрока в турнире</string>
+  <string id="TourPlayerNone">Нет (по «Моя команда»)</string>
+  <string id="SideOutBuzzTitle">Вибрация при переходе подачи (сайд-аут)</string>
+  <string id="ButtonScoringTitle">Venu: счёт кнопками (START мы, BACK они) вместо касаний</string>
+  <string id="VibrateTitle">Вибрация на каждое очко</string>
+  <string id="ErrorSoundTitle">Звук при ошибках</string>
+  <string id="SyncTitle">Табло: интервал синхронизации (секунды)</string>
+  <string id="SyncPrompt">от 5 до 600; 0 = только по START (экономит батарею)</string>
+  <string id="AlertsTitle">Сигналы: смена сторон, сет, конец матча</string>
+  <string id="DebugLogTitle">Журнал отладки (в LOGS/&lt;app&gt;.TXT, если файл есть)</string>
+  <string id="RecordTitle">Записывать тренировку (пульс, счёт)</string>
+  <string id="GpsTitle">GPS-трек в тренировке (расходует батарею)</string>
+  <string id="LocalPointsTitle">Без табло: очков до победы</string>
+  <string id="LocalBestOfTitle">Без табло: сеты</string>
+  <string id="OneSet">Один сет</string>
+  <string id="BestOfThree">Из трёх сетов (3-й до 15)</string>
+  <string id="LocalPlayersTitle">Без табло: игроков в команде</string>
+  <string id="Players1">1 (без номеров игроков)</string>
+  <string id="LocalSwitchTitle">Без табло: смена сторон</string>
+  <string id="SwitchStandard">Стандарт: каждые 7 очков (5 в сете до 15)</string>
+  <string id="Switch5">Каждые 5 очков</string>
+  <string id="Switch7">Каждые 7 очков</string>
+  <string id="SwitchAt6">Один раз, когда у команды 6</string>
+  <string id="SwitchAt8">Один раз, когда у команды 8</string>
+  <string id="SwitchAt11">Один раз, когда у команды 11</string>
+  <string id="SwitchNever">Никогда</string>
+  <string id="LocalFirstServeTitle">Без табло: первая подача</string>
+  <string id="ServeUs">Моя команда</string>
+  <string id="ServeThem">Соперники</string>
+  <string id="FitUs">Мы</string>
+  <string id="FitThem">Они</string>
+  <string id="FitSetUs">Сет: мы</string>
+  <string id="FitSetThem">Сет: они</string>
+  <string id="FitSetsUs">Выиграно сетов: мы</string>
+  <string id="FitSetsThem">Выиграно сетов: они</string>
+  <string id="FitPoints">очк.</string>
+  <string id="FitSets">сеты</string>
+</strings>

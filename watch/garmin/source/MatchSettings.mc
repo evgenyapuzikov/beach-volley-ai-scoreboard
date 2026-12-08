@@ -22,11 +22,11 @@ module MatchSettings {
 
     function title(key as Symbol) as String {
         switch (key) {
-            case :points: return "Points to win";
-            case :sets: return "Sets";
-            case :switch: return "Switch sides";
-            case :players: return "Players per team";
-            default: return "First serve";
+            case :points: return Tr.t("Points to win");
+            case :sets: return Tr.t("Sets");
+            case :switch: return Tr.t("Switch sides");
+            case :players: return Tr.t("Players per team");
+            default: return Tr.t("First serve");
         }
     }
 
@@ -36,17 +36,17 @@ module MatchSettings {
         }
         var v = value as Number;
         switch (key) {
-            case :points: return v.toString() + " points";
-            case :sets: return v == 1 ? "One set" : "Best of " + v.toString();
-            case :switch: return v < 0 ? "Standard 7 / 5" : (v == 0 ? "Never" :
-                                 (v >= 100 ? "At " + (v - 100).toString() : "Every " + v.toString()));
-            case :players: return v <= 1 ? "1 (no numbers)" : v.toString();
-            default: return v == 0 ? "Us" : "Them";
+            case :points: return Tr.f("{} points", v);
+            case :sets: return v == 1 ? Tr.t("One set") : Tr.f("Best of {}", v);
+            case :switch: return v < 0 ? Tr.t("Standard 7 / 5") : (v == 0 ? Tr.t("Never") :
+                                 (v >= 100 ? Tr.f("At {}", v - 100) : Tr.f("Every {}", v)));
+            case :players: return v <= 1 ? Tr.t("1 (no numbers)") : v.toString();
+            default: return v == 0 ? Tr.t("Us") : Tr.t("Them");
         }
     }
 
     function menu(client as BoardClient) as WatchUi.Menu2 {
-        var m = new WatchUi.Menu2({:title => "Match"});
+        var m = new WatchUi.Menu2({:title => menuTitle(Tr.t("Match"))});
         var keys = [:points, :sets, :switch, :players];  // first serve: asked by New match
         for (var i = 0; i < keys.size(); i++) {
             var k = keys[i];
@@ -66,7 +66,7 @@ class MatchSettingsDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var key = item.getId() as Symbol;
-        var list = new WatchUi.Menu2({:title => MatchSettings.title(key)});
+        var list = new WatchUi.Menu2({:title => menuTitle(MatchSettings.title(key))});
         var values = MatchSettings.choices(key);
         for (var i = 0; i < values.size(); i++) {
             list.addItem(new WatchUi.MenuItem(MatchSettings.label(key, values[i]), null, values[i], null));

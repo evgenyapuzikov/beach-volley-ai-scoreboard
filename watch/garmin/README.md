@@ -95,6 +95,7 @@ BeachRef
 │   ├── My team            Team A / Team B (toggles)
 │   ├── Tournament player #  None / #1-#5
 │   ├── Controls           Venu 4 / X1 only: Tap / Buttons (toggles)
+│   ├── Language           Auto / English / Русский (each press moves on)
 │   ├── GPS                On / Off
 │   ├── Debug log          On / Off
 │   └── Diagnostics        version, memory, last error
@@ -202,6 +203,23 @@ start (version 1.2.0). The first version kept a full copy of the match per
 point and ran out of the Instinct 2's 96 KB at about 25 points ("Out Of
 Memory" in `LocalBoard.save`); 1.2.0 deletes that old history on start.
 
+## Languages
+
+The watch texts are in English or Russian (setting **Watch language**, or Setup →
+Language on the watch; Auto follows the watch's own language). The English text is
+in the code, `Tr.t("SET")`; the Russian ones are `|SET=СЕТ` lines in
+[resources/strings/ru.xml](resources/strings/ru.xml), looked up only while Russian
+is on and cached (a table of all of them, or a resource id per text, does not fit
+the Instinct 2's memory). A new text: wrap it in `Tr.t(...)` (`Tr.f("{} min", n)`
+with a number) and add its line to ru.xml; without one the English text shows.
+Check it on the Instinct 2 in the simulator: it has the narrowest places (the
+status line takes about 13 Cyrillic capitals, the line left of the round window
+about 9). Button names (START, BACK) stay English, as printed on the watch.
+
+The phone app's setting titles and the activity's data labels in Garmin Connect
+follow the phone / watch language ([resources-rus](resources-rus/strings/strings.xml)):
+Connect IQ gives apps no way to switch those.
+
 ## Settings (Connect IQ phone app → BeachRef → Settings)
 
 In the order the phone app lists them: the match rules first, the scoreboard
@@ -211,6 +229,7 @@ settings last (a fresh install scores on the watch, without a board).
 |---|---|
 | Without board: points to win / sets / switch sides / players per team | 21 / one set / standard (every 7, or 5 in a set to 15), every 5, every 7, once when a team reaches 6, 8 or 11, never / 2 |
 | Without board: first serve | my team / the other team |
+| Watch language | Auto (default: Russian when the watch is set to Russian, else English) / English / Русский; also **Language** in the watch menu → Setup |
 | My team | Team A (first team) / Team B; also in the watch menu (Setup) |
 | Record activity | on (default) / off |
 | GPS track in the activity | off (default) / on; also **GPS** in the watch menu → Setup (applies at once, kept between starts) |
