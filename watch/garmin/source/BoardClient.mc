@@ -70,6 +70,11 @@ class BoardClient {
     private var _local as LocalBoard? = null;
     private var _ble as BleLink? = null;
     private var _bleCode as Number = -1;   // board the link was started for
+    // Bluetooth starts on the first tick (~1 s), not during the app's launch:
+    // like the activity and GPS (Recorder.startSoon), the watch's native
+    // stacks are not started while it is still showing the launch screen.
+    private var _launching as Boolean = true;
+    private var _bleStartSoon as Boolean = false;
     private var _onFound as Method? = null;
     var needBoard as Boolean = false;      // Bluetooth chosen, no board yet: "FIND BOARD"
     private var _breakBuzzedAt as Number = 0;  // end time of the break already buzzed
@@ -280,8 +285,11 @@ class BoardClient {
                     state = null;  // another board
                 }
                 _bleCode = code;
-                var pending = Application.Storage.getValue("blePairPending");
-                (_ble as BleLink).start(code, pending instanceof Number && pending == code);
+                if (_launching) {
+                    _bleStartSoon = true;  // onTick
+                } else {
+                    startBle();
+                }
                 status = OFFLINE;
             }
             return;
@@ -290,6 +298,7 @@ class BoardClient {
             (_ble as BleLink).stop();
             _ble = null;
             _bleCode = -1;
+            _bleStartSoon = false;
         }
         if (_url.length() == 0 || !useBoard || needBoard) {
             // No board, or "Watch only" mode: standalone scoring with the
@@ -495,6 +504,12 @@ class BoardClient {
         act("settings", team, extra);
     }
 
+    //! Starts (or restarts) the Bluetooth link to board _bleCode.
+    private function startBle() as Void {
+        var pending = Application.Storage.getValue("blePairPending");
+        (_ble as BleLink).start(_bleCode, pending instanceof Number && pending == _bleCode);
+    }
+
     function sync() as Void {
         if (_local != null) {
             publish((_local as LocalBoard).snapshot());
@@ -504,8 +519,7 @@ class BoardClient {
             // The board refused this watch (not paired, pairing closed, too
             // many watches) and the link let go; START tries again, e.g.
             // after "pair watch" on the board.
-            var pending = Application.Storage.getValue("blePairPending");
-            (_ble as BleLink).start(_bleCode, pending instanceof Number && pending == _bleCode);
+            startBle();
             status = OFFLINE;
             WatchUi.requestUpdate();
             return;
@@ -652,6 +666,13 @@ class BoardClient {
     function onTick() as Void {
         var now = nowS();
         Diag.sample();
+        _launching = false;
+        if (_bleStartSoon) {
+            _bleStartSoon = false;
+            if (_ble != null && _bleCode >= 0) {
+                startBle();
+            }
+        }
         if (_recorder != null) {
             (_recorder as Recorder).tick();  // deferred activity start
         }

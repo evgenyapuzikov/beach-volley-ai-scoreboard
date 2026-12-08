@@ -237,8 +237,9 @@ with the next new match. With a board, its own settings apply (e.g. voice
 ## Activity recording
 
 With "Record activity" on, the app records a Garmin activity from the start
-(the recording and GPS begin about a second after launch, once the score shows:
-starting them during the launch made an Instinct 2 reboot):
+(the recording and GPS begin about a second after launch, once the score shows,
+as does the Bluetooth search in scoreboard mode: an Instinct 2 rebooted once
+while the app was starting them during its launch):
 the watch records heart rate, calories and time, and the app adds the score as
 custom data (`source/Recorder.mc`, labels in `resources/fitcontributions/`):
 
