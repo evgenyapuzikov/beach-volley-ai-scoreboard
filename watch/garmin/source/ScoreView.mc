@@ -128,7 +128,17 @@ class ScoreView extends WatchUi.View {
         }
     }
 
+    // The Instinct 2 / 2X / 3 Solar draw no round layout (monkey.jungle).
+    (:subscreen)
+    private function drawRoundHeader(dc as Graphics.Dc, s as Dictionary?, us as String, them as String) as Void {
+    }
+
+    (:subscreen)
+    private function drawServeRound(dc as Graphics.Dc, s as Dictionary, us as String) as Void {
+    }
+
     //! Round screens: set and sets won, then the clock or the problem, centred.
+    (:round)
     private function drawRoundHeader(dc as Graphics.Dc, s as Dictionary?, us as String, them as String) as Void {
         var h = dc.getHeight();
         if (s != null) {
@@ -138,6 +148,7 @@ class ScoreView extends WatchUi.View {
     }
 
     //! Round screens: "SERVE #2" under the serving team's score (WON / LOST at the end).
+    (:round)
     private function drawServeRound(dc as Graphics.Dc, s as Dictionary, us as String) as Void {
         var w = dc.getWidth();
         var y = dc.getHeight() * 71 / 100;
@@ -257,21 +268,24 @@ class ScoreView extends WatchUi.View {
             text = Tr.t("SWITCH SIDES");
         } else {
             // Nothing urgent: heart rate (while recording) and the match time.
-            var parts = [] as Array<String>;
+            // Up to two parts, two spaces apart (no array built every second).
+            var n = 0;
             if (_recorder.isActive()) {
                 var hr = _recorder.isRecording() ? heartRate() : Tr.t("PAUSED");
                 if (hr.length() > 0) {
-                    parts.add(hr);
+                    text = hr;
+                    n = 1;
                 }
             }
             var el = _client.elapsed();
             if (el != null) {
-                parts.add(duration(el));
+                text = n == 0 ? duration(el) : text + "  " + duration(el);
+                n++;
             }
-            if (s["tg"] instanceof String && parts.size() < 2) {
-                parts.add(Tr.t("G") + (s["tg"] as String));  // tournament game "G7/15"
+            if (s["tg"] instanceof String && n < 2) {
+                var game = Tr.t("G") + (s["tg"] as String);  // tournament game "G7/15"
+                text = n == 0 ? game : text + "  " + game;
             }
-            text = parts.size() == 2 ? parts[0] + "  " + parts[1] : (parts.size() == 1 ? parts[0] : "");
             alert = false;
         }
         if (alert) {

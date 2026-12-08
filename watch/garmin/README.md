@@ -295,9 +295,23 @@ out of git and backed up: store updates are signed with it).
 ```sh
 SDK=%APPDATA%/Garmin/ConnectIQ/Sdks/<sdk>/bin
 monkeyc -d instinct2 -f monkey.jungle -o bin/beachref.prg -y <developer_key> -l 2   # simulator / sideload
-monkeyc -e           -f monkey.jungle -o bin/beachref.iq  -y <developer_key> -l 2   # store upload
+monkeyc -e -r        -f monkey.jungle -o bin/beachref.iq  -y <developer_key> -l 2   # store upload (-r: 1 KB less code)
 simulator & monkeydo bin/beachref.prg instinct2                                     # run in the simulator
 ```
+
+**Memory.** The Instinct 2 is the tightest model (about 91 KB for code, data and
+the heap together). Check a release build against the budget before a release
+(no simulator needed; the simulator shows a debug build, about 6 KB bigger):
+
+```sh
+monkeyc -d instinct2 -r -f monkey.jungle -o bin/size.prg -y <developer_key> -l 2
+python3 tools/memsize.py bin/size.prg      # fails over the budget (tools/memsize.py, BUDGET)
+```
+
+Code for one kind of watch only is annotated and left out of the others
+([monkey.jungle](monkey.jungle), `excludeAnnotations`): `(:subscreen)` for the
+Instinct 2 / 2X / 3 Solar, `(:round)` and `(:touch)` for every other model.
+A function in both variants has the same name and signature.
 
 Or in VS Code with the Monkey C extension: "Monkey C: Build for Device" /
 "Run" / "Export Project".

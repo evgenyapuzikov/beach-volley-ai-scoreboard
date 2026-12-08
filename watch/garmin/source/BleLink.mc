@@ -119,10 +119,6 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         }
     }
 
-    function isReady() as Boolean {
-        return linkState == READY;
-    }
-
     //! Find board: scan for FIND_MS, then onFound(found as Dictionary name -> pairing open).
     function find(onFound as Method) as Void {
         stop();

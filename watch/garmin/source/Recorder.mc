@@ -396,32 +396,6 @@ class Recorder {
         }
     }
 
-    //! Throws the activity away synchronously. If the watch refuses, it is saved
-    //! instead: an unwanted activity in Garmin Connect is better than a recording
-    //! left running in the background (it blocks sleep tracking and drains the
-    //! battery; reported on an Enduro 3).
-    function discard() as Void {
-        _startPending = false;
-        enableGps(false);
-        clearFields();
-        stopCloseTimer();
-        _closePhase = 0;
-        _onClosed = null;
-        if (_closingSession != null) {
-            _closingDiscard = true;
-            finishClose();
-            _closePhase = 0;
-        }
-        if (_session != null) {
-            var session = _session as ActivityRecording.Session;
-            _session = null;
-            if (!close(session, true)) {
-                Diag.error("discard refused: saving instead");
-                close(session, false);
-            }
-        }
-    }
-
     //! Stops the session, then discards or saves it; true when the watch
     //! accepted it.
     private function close(session as ActivityRecording.Session, discard as Boolean) as Boolean {

@@ -1,5 +1,15 @@
 project.manifest = manifest.xml
 
+# Code for one kind of watch only (memory: the Instinct 2 is the tightest).
+# (:subscreen): the Instinct models with the round window, 176x176 black and
+# white (Instinct 2 / 2X / 3 Solar); (:round) and (:touch): everything else
+# (round or rectangular colour screens, touch input). Each pair of same-named
+# functions is one per kind.
+base.excludeAnnotations = subscreen
+instinct2.excludeAnnotations = round;touch
+instinct2x.excludeAnnotations = round;touch
+instinct3solar45mm.excludeAnnotations = round;touch
+
 # Colour launcher icons (the base one is the 62 px black/white Instinct icon).
 fenix6.resourcePath = $(fenix6.resourcePath);resources-icon40
 fenix6s.resourcePath = $(fenix6s.resourcePath);resources-icon40
