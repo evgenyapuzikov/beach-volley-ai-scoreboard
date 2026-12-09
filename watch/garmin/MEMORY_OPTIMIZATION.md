@@ -34,6 +34,37 @@ Runtime, same simulator harness (debug build, Russian, every screen and
 menu): Instinct 2 peak **88 KB (1.8.0) → 85 KB (1.8.1)**, so roughly 79 KB on a
 watch running the store package.
 
+### Match data (watch-only scoring)
+
+The watch keeps **one match**: a new match replaces it, and a finished match
+goes to Garmin Connect as an activity, so memory does not grow from match to
+match. Within a match only the undo list grows, and `LocalBoard.MAX_EVENTS`
+caps it at 400 steps (older steps are folded into the base). With a board the
+watch keeps no history, only the ~0.9 KB screen snapshot.
+
+Measured in 1.8.1 with a scratch unit test on the Instinct 2 simulator
+(`System.getSystemStats().usedMemory` around `new LocalBoard` and 0..800
+alternating points; test mode gives the app 8 MB, so only the per-object
+costs are used here):
+
+| Item | 1.8.1 | Compact LocalBoard (below) |
+|---|---|---|
+| State dictionary (29 keys); three copies held: `state`, `_base`, screen snapshot | ~870 B each, ~2.6 KB | 29-slot array 168 B, ~0.5 KB |
+| One undo step (point or timeout) | ~5 B (Number in an Array) | ~1 B (400-slot ByteArray: 424 B vs 2,024 B) |
+| Undo list at the 400-step cap | ~2.4 KB | ~0.4 KB |
+| Extra while undoing (copy of base + list, replay) | ~4.5 KB | ~1 KB |
+| **Worst case** | **~10 KB** | **~2 KB** |
+
+- Memory stays flat after 400 steps (measured up to 800), so an endless
+  deuce cannot run the watch out of memory.
+- A best-of-3 match to 21/21/15 has about 90–110 rallies, a long one with
+  deuces 130–150: any real match is undoable back to 0-0.
+- With ~12 KB free above the store build's ~79 KB peak, the heap alone would
+  allow roughly 1,000 undo steps now, or 5,000+ after the compaction; the
+  400 cap, not memory, is the limit.
+- The saved copy (`local`, `localBase`, `localEv` in Storage, ≤ ~2 KB) does
+  not count against the app's memory.
+
 ## Done in 1.8.1 (no visible changes)
 
 1. **Store package built with `-r`** (README): 1.1 KB less code on every model.
@@ -63,7 +94,7 @@ Roughly in order of value for the risk. Sizes are estimates until measured.
 
 | Option | Saves (est.) | Risk / cost |
 |---|---|---|
-| **Compact LocalBoard state** (watch-only mode): numeric fields instead of a ~29-key dictionary, `_base` as a short array, `snapshot()` with only the displayed keys, undo events packed 4 per Number instead of one per array slot | 3–5 KB heap while scoring, more in long matches; ~1.5 KB static | Rules code; saved matches (`localBase`, `localEv` in Storage) need a migration; covered by the 16 unit tests, add more for the migration |
+| **Compact LocalBoard state** (watch-only mode): numeric fields instead of a ~29-key dictionary, `_base` as a short array, `snapshot()` with only the displayed keys, undo events in a ByteArray (or packed 4 per Number) instead of one Number per array slot | ~8 KB at the worst moment (undo late in a long match: ~10 → ~2 KB, measured costs above); ~1.5 KB static | Rules code; saved matches (`localBase`, `localEv` in Storage) need a migration; covered by the 16 unit tests, add more for the migration |
 | **Undo without a full replay copy:** `undo()` copies `_base` and slices `_events`; pop in place and rebuild from a reused buffer | ~1–2 KB peak on undo in a long match | Same code as above, do together |
 | **Drop unused keys from the BLE state** (`left`, `ta`, `tb` in `BleFrames.decodeState`) and the duplicate `BleLink._lastS` | ~0.3 KB per state update, transient | `BleFramesTest` checks those keys; adjust the test |
 | **Cache settings read every second** (`myTeam()` reads two properties per redraw) | GC churn only | Must refresh on every change path (Setup, phone settings, tournament player) |
