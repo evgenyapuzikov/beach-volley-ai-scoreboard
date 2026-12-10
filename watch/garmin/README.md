@@ -205,9 +205,9 @@ Memory" in `LocalBoard.save`); 1.2.0 deletes that old history on start.
 ## Languages
 
 The watch texts follow the watch's own language: English, German, French,
-Spanish, Greek or Russian (English for any other language). There is no language
+Spanish, Italian, Portuguese, Greek, Russian or Ukrainian (English for any other language). There is no language
 setting: Connect IQ picks the resource folder by the watch's system language
-(`resources-deu`, `-fre`, `-spa`, `-gre`, `-rus`). The English text is in the code,
+(`resources-deu`, `-fre`, `-spa`, `-ita`, `-por`, `-gre`, `-rus`, `-ukr`). The English text is in the code,
 `Tr.t("SET")`; each language's translations are `|SET=...` lines in four
 string resources Tr1..Tr4 of its `strings/tr.xml` (empty in
 [resources/strings/tr.xml](resources/strings/tr.xml) for English), looked up

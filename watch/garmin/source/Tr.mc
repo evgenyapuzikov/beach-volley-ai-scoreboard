@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 //
 // Watch texts in the watch's own language. Connect IQ picks the resource
-// folder by the watch's system language (resources-deu, -fre, -spa, -gre, -rus):
-// the code has the English text, Tr.t("SET"), and each language folder's
-// strings/tr.xml the translations as "|SET=..." lines in four string
-// resources Tr1..Tr4. resources/strings/tr.xml (English and every language
-// without a folder) has them empty, so the English text shows.
+// folder by the watch's system language (resources-deu, -fre, -spa, -ita,
+// -por, -gre, -rus, -ukr): the code has the English text, Tr.t("SET"),
+// and each language folder's strings/tr.xml the translations as "|SET=..."
+// lines in four string resources Tr1..Tr4. resources/strings/tr.xml
+// (English and every language without a folder) has them empty, so the
+// English text shows.
 //
 // Memory (the Instinct 2 has about 19 KB to spare): another language costs
 // no memory, only a few KB of the download. Translations are looked up when
