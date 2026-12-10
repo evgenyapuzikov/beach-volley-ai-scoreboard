@@ -1,0 +1,50 @@
+<strings>
+  <!-- Ukrainian texts of the phone app's settings and the activity's data labels:
+       Connect IQ shows them when the phone / watch language is Ukrainian. The watch's
+       own texts are in tr.xml. -->
+  <string id="UrlTitle">Табло: URL (…/watch, через телефон)</string>
+  <string id="TokenTitle">Табло: токен годинника</string>
+  <string id="UseBleTitle">Табло: Bluetooth (без телефона)</string>
+  <string id="BoardCodeTitle">Табло: код (BR-4821: 4821; меню годинника: Знайти табло)</string>
+  <string id="UseBoardTitle">Табло: використовувати (вимк. = лише годинник, за замовчуванням)</string>
+  <string id="TeamTitle">Моя команда</string>
+  <string id="TeamA">Команда A (перша)</string>
+  <string id="TeamB">Команда B (друга)</string>
+  <string id="TourPlayerTitle">Номер гравця в турнірі</string>
+  <string id="TourPlayerNone">Немає (як «Моя команда»)</string>
+  <string id="SideOutBuzzTitle">Вібрація при переході подачі (сайд-аут)</string>
+  <string id="ButtonScoringTitle">Venu: рахунок кнопками (START ми, BACK вони) замість дотиків</string>
+  <string id="VibrateTitle">Вібрація на кожне очко</string>
+  <string id="ErrorSoundTitle">Звук при помилках</string>
+  <string id="SyncTitle">Табло: інтервал синхронізації (секунди)</string>
+  <string id="SyncPrompt">від 5 до 600; 0 = лише за START (економить батарею)</string>
+  <string id="AlertsTitle">Сигнали: зміна сторін, сет, кінець матчу</string>
+  <string id="DebugLogTitle">Журнал налагодження (у LOGS/&lt;app&gt;.TXT, якщо файл є)</string>
+  <string id="RecordTitle">Записувати тренування (пульс, рахунок)</string>
+  <string id="GpsTitle">GPS-трек у тренуванні (витрачає батарею)</string>
+  <string id="LocalPointsTitle">Без табло: очок до перемоги</string>
+  <string id="LocalBestOfTitle">Без табло: сети</string>
+  <string id="OneSet">Один сет</string>
+  <string id="BestOfThree">З трьох сетів (3-й до 15)</string>
+  <string id="LocalPlayersTitle">Без табло: гравців у команді</string>
+  <string id="Players1">1 (без номерів гравців)</string>
+  <string id="LocalSwitchTitle">Без табло: зміна сторін</string>
+  <string id="SwitchStandard">Стандарт: кожні 7 очок (5 у сеті до 15)</string>
+  <string id="Switch5">Кожні 5 очок</string>
+  <string id="Switch7">Кожні 7 очок</string>
+  <string id="SwitchAt6">Один раз, коли в команди 6</string>
+  <string id="SwitchAt8">Один раз, коли в команди 8</string>
+  <string id="SwitchAt11">Один раз, коли в команди 11</string>
+  <string id="SwitchNever">Ніколи</string>
+  <string id="LocalFirstServeTitle">Без табло: перша подача</string>
+  <string id="ServeUs">Моя команда</string>
+  <string id="ServeThem">Суперники</string>
+  <string id="FitUs">Ми</string>
+  <string id="FitThem">Вони</string>
+  <string id="FitSetUs">Сет: ми</string>
+  <string id="FitSetThem">Сет: вони</string>
+  <string id="FitSetsUs">Виграно сетів: ми</string>
+  <string id="FitSetsThem">Виграно сетів: вони</string>
+  <string id="FitPoints">оч.</string>
+  <string id="FitSets">сети</string>
+</strings>
