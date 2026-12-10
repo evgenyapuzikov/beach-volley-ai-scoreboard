@@ -1,0 +1,9 @@
+<strings>
+  <!-- Watch texts (source/Tr.mc): English is the text in the code, so these are
+       empty. Each language folder (resources-deu, -fre, -spa, -gre, -rus) has its
+       strings/tr.xml with "|English=Translation" lines in Tr1..Tr4. -->
+  <string id="Tr1">|</string>
+  <string id="Tr2">|</string>
+  <string id="Tr3">|</string>
+  <string id="Tr4">|</string>
+</strings>

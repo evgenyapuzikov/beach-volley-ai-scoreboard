@@ -1,9 +1,7 @@
 <strings>
-  <!-- Russian watch texts (setting "Watch language", source/Tr.mc): "|English=Russian",
-       the English text exactly as in the code. Four parts, so a lookup loads little
-       at a time (all of it as one table does not fit the Instinct 2's memory).
-       Not translated per system language: the same in every one. -->
-  <string id="Ru1" translatable="false">
+  <!-- Russian watch texts (source/Tr.mc): "|English=Russian", the English text
+       exactly as in the code. Four parts, so a lookup loads little at a time. -->
+  <string id="Tr1">
     |SET=СЕТ
     |SERVE=ПОДАЧА
     |BALL=МЯЧ
@@ -38,7 +36,7 @@
     |TOO MANY QUEUED=ОЧЕРЕДЬ ПОЛНА
     |REJECTED=ОТКЛОНЕНО
     |</string>
-  <string id="Ru2" translatable="false">
+  <string id="Tr2">
     |NO TIMEOUTS=НЕТ ТАЙМ-АУТА
     |MATCH IS OVER=МАТЧ ОКОНЧЕН
     |NOTHING TO UNDO=НЕТ ДЕЙСТВИЙ
@@ -72,7 +70,7 @@
     |Discard &amp; exit=Удалить и выйти
     |Break=Перерыв
     |</string>
-  <string id="Ru3" translatable="false">
+  <string id="Tr3">
     |{} min={} мин
     |We serve=Подаём мы
     |They serve=Подают они
@@ -106,14 +104,12 @@
     |Tournament player #=Номер в турнире
     |Tournament #=Номер в турнире
     |</string>
-  <string id="Ru4" translatable="false">
+  <string id="Tr4">
     |None=Нет
     |use My team=как «Моя команда»
     |Controls=Управление
     |Buttons=Кнопки
     |Tap=Касание
-    |Language=Язык
-    |Auto=Авто
     |On=Вкл
     |Off=Выкл
     |Debug log=Журнал отладки

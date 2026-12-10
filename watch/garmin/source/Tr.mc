@@ -1,63 +1,41 @@
 // SPDX-License-Identifier: MIT
 //
-// Watch texts in English or Russian. The "Language" setting (phone app and
-// Setup -> Language): 0 = Auto (the watch's own language), 1 = English,
-// 2 = Russian. Connect IQ picks resource folders (resources-rus) by the
-// watch language only, so an app setting needs its own texts: the code has
-// the English text, Tr.t("SET"), and resources/strings/ru.xml the Russian
-// ones as "|SET=СЕТ" lines in four string resources.
+// Watch texts in the watch's own language. Connect IQ picks the resource
+// folder by the watch's system language (resources-deu, -fre, -spa, -gre, -rus):
+// the code has the English text, Tr.t("SET"), and each language folder's
+// strings/tr.xml the translations as "|SET=..." lines in four string
+// resources Tr1..Tr4. resources/strings/tr.xml (English and every language
+// without a folder) has them empty, so the English text shows.
 //
-// Memory (the Instinct 2 has about 19 KB to spare): English costs nothing
-// beyond the code. Russian texts are looked up when first shown (one part
-// loaded at a time) and kept in a small cache. A table of all of them, or a
-// resource id per text, does not fit.
+// Memory (the Instinct 2 has about 19 KB to spare): another language costs
+// no memory, only a few KB of the download. Translations are looked up when
+// first shown (one part loaded at a time) and kept in a small cache. A table
+// of all of them, or a resource id per text, does not fit.
 //
 // The phone app's setting titles and the activity's data labels in Garmin
-// Connect follow the phone / watch language (resources-rus), as Connect IQ
-// does for every app.
+// Connect come from the same folders (strings/strings.xml).
 //
 // Button names (START, BACK) stay in English: they are printed on the watch.
 // The board's team and player names stay as the board sends them (ASCII).
 
-import Toybox.Application;
 import Toybox.Lang;
-import Toybox.System;
 import Toybox.WatchUi;
 
 module Tr {
-    const AUTO = 0;
-    const ENGLISH = 1;
-    const RUSSIAN = 2;
     const CACHE_MAX = 24;  // texts kept; a screen or menu shows fewer
 
-    var _russian as Boolean = false;
+    var _on as Boolean = false;  // the watch's language has translations
     var _cache as Dictionary<String, String> = {};
 
-    //! The "Language" setting, 0..2.
-    function setting() as Number {
-        var v = Application.Properties.getValue("Language");
-        return v instanceof Number && v >= AUTO && v <= RUSSIAN ? v as Number : AUTO;
-    }
-
-    function setSetting(v as Number) as Void {
-        Application.Properties.setValue("Language", v);
-        load();
-    }
-
-    //! At start and when the setting changes.
+    //! At start: English (empty Tr1) or a translated language.
     function load() as Void {
-        var v = setting();
-        _russian = v == RUSSIAN || (v == AUTO && System.getDeviceSettings().systemLanguage == System.LANGUAGE_RUS);
+        _on = (WatchUi.loadResource(Rez.Strings.Tr1) as String).length() > 8;
         _cache = {};
     }
 
-    function russian() as Boolean {
-        return _russian;
-    }
-
-    //! `en` in the chosen language (`en` itself if there is no translation).
+    //! `en` in the watch's language (`en` itself if there is no translation).
     function t(en as String) as String {
-        if (!_russian) {
+        if (!_on) {
             return en;
         }
         var v = _cache[en];
@@ -71,10 +49,10 @@ module Tr {
         return v;
     }
 
-    //! The Russian text of `en` from ru.xml, or `en`.
+    //! The translation of `en` from tr.xml, or `en`.
     function find(en as String) as String {
         var key = "|" + en + "=";
-        var parts = [Rez.Strings.Ru1, Rez.Strings.Ru2, Rez.Strings.Ru3, Rez.Strings.Ru4];
+        var parts = [Rez.Strings.Tr1, Rez.Strings.Tr2, Rez.Strings.Tr3, Rez.Strings.Tr4];
         for (var i = 0; i < parts.size(); i++) {
             var all = WatchUi.loadResource(parts[i]) as String;
             var at = all.find(key);
@@ -97,8 +75,8 @@ module Tr {
         return s.substring(0, n) as String;
     }
 
-    //! A text with a number: f("{} points", 21) is "21 points" (Russian
-    //! word order and endings differ, so the number goes into the text).
+    //! A text with a number: f("{} points", 21) is "21 points" (word
+    //! order and endings differ by language, so the number goes into the text).
     function f(en as String, n as Number) as String {
         var text = t(en);
         var i = text.find("{}");
@@ -120,10 +98,5 @@ module Tr {
         }
         var tr = t(e);
         return tr.equals(e) ? null : tr;
-    }
-
-    //! Setup's "Language" sublabel: each language in its own name.
-    function label(v as Number) as String {
-        return v == ENGLISH ? "English" : (v == RUSSIAN ? "Русский" : t("Auto"));
     }
 }

@@ -1,0 +1,50 @@
+<strings>
+  <!-- Greek texts of the phone app's settings and the activity's data labels:
+       Connect IQ shows them when the phone / watch language is Greek. The watch's
+       own texts are in tr.xml. -->
+  <string id="UrlTitle">Πίνακας: URL (…/watch, μέσω κινητού)</string>
+  <string id="TokenTitle">Πίνακας: token ρολογιού</string>
+  <string id="UseBleTitle">Πίνακας: Bluetooth (χωρίς κινητό)</string>
+  <string id="BoardCodeTitle">Πίνακας: κωδικός (BR-4821: 4821· μενού ρολογιού: Εύρεση πίνακα)</string>
+  <string id="UseBoardTitle">Πίνακας: χρήση (ανενεργό = μόνο ρολόι, προεπιλογή)</string>
+  <string id="TeamTitle">Η ομάδα μου</string>
+  <string id="TeamA">Ομάδα A (πρώτη)</string>
+  <string id="TeamB">Ομάδα B (δεύτερη)</string>
+  <string id="TourPlayerTitle">Αρ. παίκτη στο τουρνουά</string>
+  <string id="TourPlayerNone">Κανένας (όπως «Η ομάδα μου»)</string>
+  <string id="SideOutBuzzTitle">Δόνηση όταν το σερβίς αλλάζει ομάδα (side-out)</string>
+  <string id="ButtonScoringTitle">Venu: σκορ με κουμπιά (START εμείς, BACK αυτοί) αντί για αγγίγματα</string>
+  <string id="VibrateTitle">Δόνηση σε κάθε πόντο</string>
+  <string id="ErrorSoundTitle">Ήχος σε σφάλματα</string>
+  <string id="SyncTitle">Πίνακας: διάστημα συγχρονισμού (δευτερόλεπτα)</string>
+  <string id="SyncPrompt">5 έως 600· 0 = συγχρονισμός μόνο με START (εξοικονομεί μπαταρία)</string>
+  <string id="AlertsTitle">Ειδοποιήσεις: αλλαγή γηπέδου, σετ, τέλος αγώνα</string>
+  <string id="DebugLogTitle">Αρχείο αποσφαλμάτωσης (στο LOGS/&lt;app&gt;.TXT, αν υπάρχει το αρχείο)</string>
+  <string id="RecordTitle">Καταγραφή δραστηριότητας (καρδιακοί παλμοί, σκορ)</string>
+  <string id="GpsTitle">Διαδρομή GPS στη δραστηριότητα (περισσότερη μπαταρία)</string>
+  <string id="LocalPointsTitle">Χωρίς πίνακα: πόντοι για νίκη</string>
+  <string id="LocalBestOfTitle">Χωρίς πίνακα: σετ</string>
+  <string id="OneSet">Ένα σετ</string>
+  <string id="BestOfThree">Δύο στα τρία (3ο σετ στους 15)</string>
+  <string id="LocalPlayersTitle">Χωρίς πίνακα: παίκτες ανά ομάδα</string>
+  <string id="Players1">1 (χωρίς αριθμούς παικτών)</string>
+  <string id="LocalSwitchTitle">Χωρίς πίνακα: αλλαγή γηπέδου</string>
+  <string id="SwitchStandard">Κανονικό: κάθε 7 πόντους (5 σε σετ στους 15)</string>
+  <string id="Switch5">Κάθε 5 πόντους</string>
+  <string id="Switch7">Κάθε 7 πόντους</string>
+  <string id="SwitchAt6">Μία φορά, όταν μια ομάδα φτάσει τους 6</string>
+  <string id="SwitchAt8">Μία φορά, όταν μια ομάδα φτάσει τους 8</string>
+  <string id="SwitchAt11">Μία φορά, όταν μια ομάδα φτάσει τους 11</string>
+  <string id="SwitchNever">Ποτέ</string>
+  <string id="LocalFirstServeTitle">Χωρίς πίνακα: πρώτο σερβίς</string>
+  <string id="ServeUs">Η ομάδα μου</string>
+  <string id="ServeThem">Η άλλη ομάδα</string>
+  <string id="FitUs">Εμείς</string>
+  <string id="FitThem">Αυτοί</string>
+  <string id="FitSetUs">Σετ: εμείς</string>
+  <string id="FitSetThem">Σετ: αυτοί</string>
+  <string id="FitSetsUs">Σετ που κερδήθηκαν: εμείς</string>
+  <string id="FitSetsThem">Σετ που κερδήθηκαν: αυτοί</string>
+  <string id="FitPoints">πόντοι</string>
+  <string id="FitSets">σετ</string>
+</strings>

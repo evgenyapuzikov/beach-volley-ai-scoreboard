@@ -263,7 +263,7 @@ function setupMenu(client as BoardClient) as WatchUi.Menu2 {
     return menu;
 }
 
-//! Setup's items, written into `menu`: when Mode or Language changes, the
+//! Setup's items, written into `menu`: when Mode changes, the
 //! open menu is rewritten in place instead of building a second one beside it.
 function fillSetup(menu as WatchUi.Menu2, client as BoardClient) as Void {
     var n = putItem(menu, 0, Tr.t("Mode"), modeText(client, client.mode()), :mode);
@@ -276,7 +276,6 @@ function fillSetup(menu as WatchUi.Menu2, client as BoardClient) as Void {
     if (touchOnly()) {
         n = putItem(menu, n, Tr.t("Controls"), controlsLabel(), :controls);
     }
-    n = putItem(menu, n, Tr.t("Language"), Tr.label(Tr.setting()), :language);
     n = putItem(menu, n, "GPS", onOff(Recorder.gpsSetting()), :gps);
     n = putItem(menu, n, Tr.t("Debug log"), onOff(Diag.enabled), :debugLog);
     n = putItem(menu, n, Tr.t("Diagnostics"), Diag.memoryText(), :diag);
@@ -663,14 +662,13 @@ class ChoiceDelegate extends WatchUi.Menu2InputDelegate {
 }
 
 //! "Setup" items: toggles stay in the menu to show the change; Find board and
-//! Diagnostics open on top, so BACK returns to Setup. A Mode or Language
+//! Diagnostics open on top, so BACK returns to Setup. A Mode
 //! change rewrites the open menu in place (fillSetup), no second Setup menu.
 class SetupDelegate extends WatchUi.Menu2InputDelegate {
     private var _client as BoardClient;
     private var _recorder as Recorder;
     private var _where as WatchUi.MenuItem?;  // the main menu's "Match settings"
     private var _menu as WatchUi.Menu2;
-    private var _relabel as Boolean = false;  // the language changed: the main menu below is stale
 
     function initialize(client as BoardClient, recorder as Recorder, where as WatchUi.MenuItem?, menu as WatchUi.Menu2) {
         Menu2InputDelegate.initialize();
@@ -680,14 +678,8 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
         _menu = menu;
     }
 
-    //! After a language change BACK goes straight to the score (the main
-    //! menu below still has the old texts; it is built anew when opened).
     function onBack() as Void {
-        if (_relabel) {
-            popViews(2);
-        } else {
-            WatchUi.popView(WatchUi.SLIDE_RIGHT);
-        }
+        WatchUi.popView(WatchUi.SLIDE_RIGHT);
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
@@ -727,13 +719,6 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :controls) {
             Application.Properties.setValue("ButtonScoring", !buttonScoring());
             item.setSubLabel(controlsLabel());
-        } else if (id == :language) {
-            // Auto -> English -> Russian -> Auto. Every text changes: Setup
-            // now; BACK then skips the stale main menu.
-            Tr.setSetting((Tr.setting() + 1) % 3);
-            _relabel = true;
-            _menu.setTitle(menuTitle(Tr.t("Setup")));
-            fillSetup(_menu, _client);
         } else if (id == :gps) {
             var on = !Recorder.gpsSetting();
             _recorder.setGps(on);
