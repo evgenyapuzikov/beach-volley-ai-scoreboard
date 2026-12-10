@@ -1,0 +1,50 @@
+<strings>
+  <!-- Spanish texts of the phone app's settings and the activity's data labels:
+       Connect IQ shows them when the phone / watch language is Spanish. The watch's
+       own texts are in tr.xml. -->
+  <string id="UrlTitle">Marcador: URL (…/watch, a través del teléfono)</string>
+  <string id="TokenTitle">Marcador: token del reloj</string>
+  <string id="UseBleTitle">Marcador: Bluetooth (sin teléfono)</string>
+  <string id="BoardCodeTitle">Marcador: código (BR-4821: 4821; menú del reloj: Buscar marcador)</string>
+  <string id="UseBoardTitle">Marcador: usarlo (desactivado = solo reloj, por defecto)</string>
+  <string id="TeamTitle">Mi equipo</string>
+  <string id="TeamA">Equipo A (primero)</string>
+  <string id="TeamB">Equipo B (segundo)</string>
+  <string id="TourPlayerTitle">N.º de jugador en torneo</string>
+  <string id="TourPlayerNone">Ninguno (según Mi equipo)</string>
+  <string id="SideOutBuzzTitle">Vibrar cuando el saque cambia de equipo (side-out)</string>
+  <string id="ButtonScoringTitle">Venu: marcar con botones (START nosotros, BACK ellos) en vez de toques</string>
+  <string id="VibrateTitle">Vibrar en cada punto</string>
+  <string id="ErrorSoundTitle">Sonido en errores</string>
+  <string id="SyncTitle">Marcador: intervalo de sincronización (segundos)</string>
+  <string id="SyncPrompt">5 a 600; 0 = sincronizar solo con START (ahorra batería)</string>
+  <string id="AlertsTitle">Avisos: cambio de campo, set, fin del partido</string>
+  <string id="DebugLogTitle">Registro de depuración (en LOGS/&lt;app&gt;.TXT, si el archivo existe)</string>
+  <string id="RecordTitle">Grabar actividad (frecuencia cardiaca, marcador)</string>
+  <string id="GpsTitle">Ruta GPS en la actividad (gasta más batería)</string>
+  <string id="LocalPointsTitle">Sin marcador: puntos para ganar</string>
+  <string id="LocalBestOfTitle">Sin marcador: sets</string>
+  <string id="OneSet">Un set</string>
+  <string id="BestOfThree">Al mejor de tres (3.er set a 15)</string>
+  <string id="LocalPlayersTitle">Sin marcador: jugadores por equipo</string>
+  <string id="Players1">1 (sin números de jugador)</string>
+  <string id="LocalSwitchTitle">Sin marcador: cambio de campo</string>
+  <string id="SwitchStandard">Estándar: cada 7 puntos (5 en un set a 15)</string>
+  <string id="Switch5">Cada 5 puntos</string>
+  <string id="Switch7">Cada 7 puntos</string>
+  <string id="SwitchAt6">Una vez, cuando un equipo llega a 6</string>
+  <string id="SwitchAt8">Una vez, cuando un equipo llega a 8</string>
+  <string id="SwitchAt11">Una vez, cuando un equipo llega a 11</string>
+  <string id="SwitchNever">Nunca</string>
+  <string id="LocalFirstServeTitle">Sin marcador: primer saque</string>
+  <string id="ServeUs">Mi equipo</string>
+  <string id="ServeThem">El otro equipo</string>
+  <string id="FitUs">Nosotros</string>
+  <string id="FitThem">Ellos</string>
+  <string id="FitSetUs">Set: nosotros</string>
+  <string id="FitSetThem">Set: ellos</string>
+  <string id="FitSetsUs">Sets ganados: nosotros</string>
+  <string id="FitSetsThem">Sets ganados: ellos</string>
+  <string id="FitPoints">ptos</string>
+  <string id="FitSets">sets</string>
+</strings>

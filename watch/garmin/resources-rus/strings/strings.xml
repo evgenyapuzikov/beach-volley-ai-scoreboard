@@ -1,14 +1,12 @@
 <strings>
   <!-- Russian texts of the phone app's settings and the activity's data labels:
        Connect IQ shows them when the phone / watch language is Russian. The watch's
-       own texts are in resources/strings/ru.xml (setting "Watch language"). -->
+       own texts are in tr.xml. -->
   <string id="UrlTitle">Табло: URL (…/watch, через телефон)</string>
   <string id="TokenTitle">Табло: токен часов</string>
   <string id="UseBleTitle">Табло: Bluetooth (без телефона)</string>
   <string id="BoardCodeTitle">Табло: код (BR-4821: 4821; меню часов: Найти табло)</string>
   <string id="UseBoardTitle">Табло: использовать (выкл. = только часы, по умолчанию)</string>
-  <string id="LanguageTitle">Язык часов</string>
-  <string id="LanguageAuto">Авто (как на часах)</string>
   <string id="TeamTitle">Моя команда</string>
   <string id="TeamA">Команда A (первая)</string>
   <string id="TeamB">Команда B (вторая)</string>

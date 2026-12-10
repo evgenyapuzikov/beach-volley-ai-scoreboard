@@ -38,13 +38,6 @@
       <listEntry value="1">@Strings.ServeThem</listEntry>
     </settingConfig>
   </setting>
-  <setting propertyKey="@Properties.Language" title="@Strings.LanguageTitle">
-    <settingConfig type="list">
-      <listEntry value="0">@Strings.LanguageAuto</listEntry>
-      <listEntry value="1">@Strings.LanguageEnglish</listEntry>
-      <listEntry value="2">@Strings.LanguageRussian</listEntry>
-    </settingConfig>
-  </setting>
   <setting propertyKey="@Properties.MyTeam" title="@Strings.TeamTitle">
     <settingConfig type="list">
       <listEntry value="0">@Strings.TeamA</listEntry>

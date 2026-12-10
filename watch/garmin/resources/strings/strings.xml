@@ -5,10 +5,6 @@
   <string id="UseBleTitle">Scoreboard: Bluetooth (no phone needed)</string>
   <string id="BoardCodeTitle">Scoreboard: board code (BR-4821: 4821; watch menu: Find board)</string>
   <string id="UseBoardTitle">Scoreboard: use one (off = watch only, the default)</string>
-  <string id="LanguageTitle">Watch language</string>
-  <string id="LanguageAuto">Auto (as the watch)</string>
-  <string id="LanguageEnglish" translatable="false">English</string>
-  <string id="LanguageRussian" translatable="false">Русский</string>
   <string id="TeamTitle">My team</string>
   <string id="TeamA">Team A (first team)</string>
   <string id="TeamB">Team B (second team)</string>

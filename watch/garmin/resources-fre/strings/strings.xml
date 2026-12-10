@@ -1,0 +1,50 @@
+<strings>
+  <!-- French texts of the phone app's settings and the activity's data labels:
+       Connect IQ shows them when the phone / watch language is French. The watch's
+       own texts are in tr.xml. -->
+  <string id="UrlTitle">Tableau : URL (…/watch, via le téléphone)</string>
+  <string id="TokenTitle">Tableau : jeton de la montre</string>
+  <string id="UseBleTitle">Tableau : Bluetooth (sans téléphone)</string>
+  <string id="BoardCodeTitle">Tableau : code (BR-4821 : 4821 ; menu de la montre : Trouver le tableau)</string>
+  <string id="UseBoardTitle">Tableau : l'utiliser (désactivé = montre seule, par défaut)</string>
+  <string id="TeamTitle">Mon équipe</string>
+  <string id="TeamA">Équipe A (première)</string>
+  <string id="TeamB">Équipe B (deuxième)</string>
+  <string id="TourPlayerTitle">N° de joueur en tournoi</string>
+  <string id="TourPlayerNone">Aucun (selon Mon équipe)</string>
+  <string id="SideOutBuzzTitle">Vibrer quand le service change d'équipe (side-out)</string>
+  <string id="ButtonScoringTitle">Venu : marquer avec les boutons (START nous, BACK eux) au lieu de toucher</string>
+  <string id="VibrateTitle">Vibrer à chaque point</string>
+  <string id="ErrorSoundTitle">Son en cas d'erreur</string>
+  <string id="SyncTitle">Tableau : intervalle de synchro (secondes)</string>
+  <string id="SyncPrompt">5 à 600 ; 0 = synchro seulement avec START (économise la batterie)</string>
+  <string id="AlertsTitle">Alertes : changement de côté, set, fin du match</string>
+  <string id="DebugLogTitle">Journal de débogage (dans LOGS/&lt;app&gt;.TXT, si le fichier existe)</string>
+  <string id="RecordTitle">Enregistrer l'activité (fréquence cardiaque, score)</string>
+  <string id="GpsTitle">Trace GPS dans l'activité (consomme plus de batterie)</string>
+  <string id="LocalPointsTitle">Sans tableau : points pour gagner</string>
+  <string id="LocalBestOfTitle">Sans tableau : sets</string>
+  <string id="OneSet">Un set</string>
+  <string id="BestOfThree">Au meilleur des trois (3e set à 15)</string>
+  <string id="LocalPlayersTitle">Sans tableau : joueurs par équipe</string>
+  <string id="Players1">1 (sans numéros de joueur)</string>
+  <string id="LocalSwitchTitle">Sans tableau : changement de côté</string>
+  <string id="SwitchStandard">Standard : tous les 7 points (5 dans un set à 15)</string>
+  <string id="Switch5">Tous les 5 points</string>
+  <string id="Switch7">Tous les 7 points</string>
+  <string id="SwitchAt6">Une fois, quand une équipe atteint 6</string>
+  <string id="SwitchAt8">Une fois, quand une équipe atteint 8</string>
+  <string id="SwitchAt11">Une fois, quand une équipe atteint 11</string>
+  <string id="SwitchNever">Jamais</string>
+  <string id="LocalFirstServeTitle">Sans tableau : premier service</string>
+  <string id="ServeUs">Mon équipe</string>
+  <string id="ServeThem">L'autre équipe</string>
+  <string id="FitUs">Nous</string>
+  <string id="FitThem">Eux</string>
+  <string id="FitSetUs">Set : nous</string>
+  <string id="FitSetThem">Set : eux</string>
+  <string id="FitSetsUs">Sets gagnés : nous</string>
+  <string id="FitSetsThem">Sets gagnés : eux</string>
+  <string id="FitPoints">pts</string>
+  <string id="FitSets">sets</string>
+</strings>

@@ -42,7 +42,6 @@ class BeachRefApp extends Application.AppBase {
     //! New URL / token / team from the Connect IQ phone app.
     function onSettingsChanged() as Void {
         Diag.load();
-        Tr.load();
         _recorder.syncGps();  // the phone's GPS switch applies at once
         if (_client != null) {
             (_client as BoardClient).loadSettings();

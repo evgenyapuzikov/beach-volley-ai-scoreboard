@@ -110,10 +110,10 @@ class ScoreView extends WatchUi.View {
             dc.fillCircle(cx, cy, box != null ? (box.width as Number) / 2 : 30);
             dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         }
-        // The top of the window is narrow: "ПОДАЧА" does not fit there, a
-        // shorter word does (in English "SERVE" always shows).
+        // The top of the window is narrow: a translation ("ПОДАЧА") may not
+        // fit there, a shorter word does (in English "SERVE" always shows).
         var label = Tr.t("SERVE");
-        if (Tr.russian() && dc.getTextWidthInPixels(label, Graphics.FONT_XTINY) > circleWidth(box) * 3 / 4) {
+        if (!label.equals("SERVE") && dc.getTextWidthInPixels(label, Graphics.FONT_XTINY) > circleWidth(box) * 3 / 4) {
             label = Tr.t("BALL");
         }
         drawAt(dc, cx, cy - step, Graphics.FONT_XTINY, label);
@@ -261,9 +261,9 @@ class ScoreView extends WatchUi.View {
         } else if (s["win"] instanceof String) {
             text = "START: " + Tr.t("NEW");  // a new match (fits the round screens)
         } else if (s["mp"] instanceof String) {
-            text = Tr.t("MATCH PT") + " " + who(s["mp"] as String, us);
+            text = point(dc, Tr.t("MATCH PT"), who(s["mp"] as String, us), w - 2 * margin);
         } else if (s["sp"] instanceof String) {
-            text = Tr.t("SET PT") + " " + who(s["sp"] as String, us);
+            text = point(dc, Tr.t("SET PT"), who(s["sp"] as String, us), w - 2 * margin);
         } else if (s["sw"] == true) {
             text = Tr.t("SWITCH SIDES");
         } else {
@@ -367,6 +367,13 @@ class ScoreView extends WatchUi.View {
         var info = Activity.getActivityInfo();
         var hr = info != null ? info.currentHeartRate : null;
         return hr != null ? Tr.t("HR") + " " + hr.toString() : "";
+    }
+
+    //! "SET PT US", or just "SET PT" if a translation is too long for the
+    //! line (the leading team is the one with the set point).
+    private function point(dc as Graphics.Dc, label as String, team as String, width as Number) as String {
+        var text = label + " " + team;
+        return dc.getTextWidthInPixels(text, Graphics.FONT_XTINY) <= width ? text : label;
     }
 
     private function who(teams as String, us as String) as String {

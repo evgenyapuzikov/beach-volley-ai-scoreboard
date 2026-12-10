@@ -24,7 +24,8 @@ and what is left if a future feature needs more room.
 |---|---|---|---|
 | 1.8.0 store package (`-e`, no `-r`) | 50,582 B | 9,894 B | 63,154 B |
 | 1.8.0 release (`-r`) | 49,483 B | 9,894 B | 62,055 B |
-| **1.8.1 release (`-r`)** | **47,046 B** | **8,931 B** | **58,655 B** |
+| 1.8.1 release (`-r`) | 47,046 B | 8,931 B | 58,655 B |
+| **1.9.0 release (`-r`)**: no Language setting, German / French / Spanish / Greek | **46,639 B** | **8,818 B** | **58,135 B** |
 
 Static totals include the class table (2,442 B, unchanged by merging
 classes) and exceptions (236 B). Other models, release builds: fēnix 6
@@ -100,9 +101,12 @@ Roughly in order of value for the risk. Sizes are estimates until measured.
 | **Cache settings read every second** (`myTeam()` reads two properties per redraw) | GC churn only | Must refresh on every change path (Setup, phone settings, tournament player) |
 | **More Instinct-only exclusions:** `drawCircle` / `drawHeader` / `MenuTitle` are Instinct-only, the colour helpers never colour there | ~0.5–1 KB on the other models | Low; same pattern as 1.8.1 |
 | **Shorter or fewer log messages** (`Recorder` close sequence, `timerStateText`) | ~0.5–1 KB static | Less detail in field reports; the close logs found the Enduro 3 bug |
-| **Smaller Russian cache** (`Tr.CACHE_MAX` 24 → 12) | ~0.5–1 KB heap in Russian | More lookups when browsing menus |
+| **Smaller translation cache** (`Tr.CACHE_MAX` 24 → 12) | ~0.5–1 KB heap in a translated language | More lookups when browsing menus |
 
-Not recommended (they lose features): following only the watch's language
-(no Language setting, about 2.5–4 KB), a build without Bluetooth for the
-smallest watches (about 10 KB), or compacting `ru.xml` (its texts are loaded
-one at a time and never stay in memory whole).
+Done in 1.9.0: the watch follows only its own language (no Language
+setting: 520 B static on the Instinct 2, after the new fallback that drops the team from a set or match point line when it does not fit); each language is a resource folder,
+so another one costs no memory, only download size.
+
+Not recommended (they lose features): a build without Bluetooth for the
+smallest watches (about 10 KB), or compacting the `tr.xml` files (their texts
+are loaded one part at a time and never stay in memory whole).
