@@ -19,10 +19,7 @@
     |SWITCH SIDES=ΑΛΛΑΓΗ
     |PAUSED=ΠΑΥΣΗ
     |HR=ΣΦ
-    |SET URL=ΟΡΙΣΤΕ URL
-    |in Connect IQ app=στην εφαρμογή Connect IQ
     |CONNECTING=ΣΥΝΔΕΣΗ
-    |NO URL=ΧΩΡΙΣ URL
     |BAD TOKEN=ΑΡΝΗΣΗ
     |NOT PAIRED=ΣΥΖΕΥΞΗ
     |FIND BOARD=ΠΙΝΑΚΑΣ;

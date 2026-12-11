@@ -7,7 +7,7 @@
 //   SEA            (  HR  )     window: heart rate ("--" without a reading:
 //   IN 6:32        ( 112  )     the wrist sensor drops out under water)
 //        23.4 °C  v             watch temperature to 0.1, arrow: falling / steady / rising
-//         SETTLING              STABLE once it changes by 0.1 or less per minute
+//         SETTLING              STABLE once it changes by 0.1 or less in 3 minutes
 //    ‾‾‾\_______                the last 30 minutes, a sample every 20 s
 //   ---------------------
 //         14:05                 or the call back: YOUR GAME / NEXT GAME / GAME ON / BREAK OVER
@@ -48,14 +48,16 @@ class SeaView extends WatchUi.View {
     function onUpdate(dc as Graphics.Dc) as Void {
         var now = Time.now().value();
         var c = Sensor.getInfo().temperature;
-        if (c == null && (Toybox has :SensorHistory)) {
-            // Some watches fill Sensor.Info only with an external sensor: the history has the built-in one.
-            var s = SensorHistory.getTemperatureHistory({:period => 1}).next();
+        if (c == null && (Toybox has :SensorHistory) && (SensorHistory has :getTemperatureHistory)) {
+            // Some watches fill Sensor.Info only with an external sensor: the history has the
+            // built-in one. vivoactive 5 / 6 have neither: no temperature ("--.-").
+            var it = SensorHistory.getTemperatureHistory({:period => 1});
+            var s = it != null ? it.next() : null;
             c = s != null ? s.data : null;
         }
         var t = c != null ? Math.round(c * 10).toNumber() : null;
         var n = _samples.size();
-        if (t != null && now >= _nextS) {
+        if (t != null && (now >= _nextS || now < _nextS - 20)) {  // (or the clock stepped back)
             _nextS = now + 20;
             _samples.add(t);
             n++;
@@ -64,8 +66,10 @@ class SeaView extends WatchUi.View {
                 n--;
             }
         }
-        // Change over the last minute in tenths; 99 in the first minute.
-        var d = n >= 4 ? _samples[n - 1] - _samples[n - 4] : 99;
+        // Change over the last 3 minutes in tenths (99 before that): the history
+        // updates only every minute or two, so a shorter span can see no change
+        // while the watch is still cooling.
+        var d = n >= 10 ? _samples[n - 1] - _samples[n - 10] : 99;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
         var xt = Graphics.FONT_XTINY;
@@ -78,7 +82,7 @@ class SeaView extends WatchUi.View {
 
         // "23.4" big, "°C" / "°F" beside it, a triangle under the unit while it changes.
         var f = System.getDeviceSettings().temperatureUnits == System.UNIT_STATUTE;
-        var text = t != null ? ((f ? t * 9 / 5 + 320 : t) / 10.0).format("%.1f") : "--.-";
+        var text = t != null ? (f ? t * 0.18 + 32 : t / 10.0).format("%.1f") : "--.-";
         var font = Graphics.FONT_NUMBER_MEDIUM;
         var unit = f ? "°F" : "°C";
         var uw = dc.getTextWidthInPixels(unit, xt);
@@ -90,12 +94,15 @@ class SeaView extends WatchUi.View {
         if (d != 99 && d.abs() >= 2) {
             x += uw / 2;
             var ay = y + fh / 5;
-            var k = d < 0 ? 5 : -5;
-            dc.fillPolygon([[x - 5, ay - k], [x + 5, ay - k], [x, ay + k]]);
+            var a = sx(dc, 5);
+            var k = d < 0 ? a : -a;
+            dc.fillPolygon([[x - a, ay - k], [x + a, ay - k], [x, ay + k]]);
         }
-        var stable = d.abs() <= 1;
-        setColor(dc, stable ? Graphics.COLOR_GREEN : Graphics.COLOR_YELLOW);
-        drawCentered(dc, p[1] - sy(dc, 10), xt, stable ? Tr.t("STABLE") : Tr.t("SETTLING"));
+        if (n > 0) {
+            var stable = d.abs() <= 1;
+            setColor(dc, stable ? Graphics.COLOR_GREEN : Graphics.COLOR_YELLOW);
+            drawCentered(dc, p[1] - sy(dc, 10), xt, stable ? Tr.t("STABLE") : Tr.t("SETTLING"));
+        }
 
         // The curve, the full width being 30 minutes; at least 1 degree high,
         // so sensor noise does not look like a change.

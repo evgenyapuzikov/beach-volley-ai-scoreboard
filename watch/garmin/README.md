@@ -189,7 +189,7 @@ no point.
  SEA            (  HR  )     window: heart rate ("--" without a reading:
  IN 6:32        ( 112  )     the wrist sensor often drops out in water)
       23.4 °C  v             watch temperature to 0.1, arrow: falling / rising
-       SETTLING              STABLE once it changes by 0.1 ° or less a minute
+       SETTLING              STABLE once it changes by 0.1 ° or less in 3 minutes
   ‾‾‾\_______                the last 30 minutes, a sample every 20 s
  ---------------------
        14:05                 time of day, or the call back (below)
@@ -201,10 +201,13 @@ temperature, state and curve (blue), then `IN 6:32  HR 112` at the bottom.
 
 - **The temperature is the watch's own**, not the water's: it needs about
   5-15 minutes in the sea to settle and stays a little warmer (the wrist).
-  Hence the arrow and SETTLING / STABLE: read it once it says STABLE.
-- **The activity keeps recording** and the swim is a lap of its own (one lap
-  ends when the screen opens, the next when it closes). A paused recording
-  resumes for the swim and pauses again after it.
+  Hence the arrow and SETTLING / STABLE: read it once it says STABLE. The
+  vívoactive 5 / 6 have no temperature sensor: `--.-`, the rest works.
+- **The activity keeps recording** and the swim is a lap of its own, without
+  a set score (one lap ends when the screen opens, the next when it closes).
+  A paused recording resumes for the swim and pauses again after it; the
+  swim's lap then ends at save, or when recording resumes. No match alerts
+  while swimming (only the call back).
 - **Call back** (3 buzzes, 45 s apart, and a yellow line at the bottom):
   `NEXT GAME` when a tournament game ends (the board waits for the next one),
   `YOUR GAME` when a game starts with your tournament player number in it

@@ -38,7 +38,9 @@ class Recorder {
     private var _set as Number = 0;    // set number of the last update
     private var _over as Boolean = false;  // the match was over at the last update
     private var _autoPaused as Boolean = false;
-    private var _seaPaused as Boolean = false;  // paused before "Into the sea"
+    private var _seaPaused as Boolean = false;  // pause again after "Into the sea"
+    private var _inSea as Boolean = false;
+    private var _lapOnResume as Boolean = false;  // the swim's lap ends when recording resumes
     private var _gps as Boolean = false;  // location events on
     private var _closeTimer as Timer.Timer? = null;
     private var _closingSession as ActivityRecording.Session? = null;
@@ -171,29 +173,43 @@ class Recorder {
 
     function resume() as Void {
         if (_session != null && !isRecording()) {
-            (_session as ActivityRecording.Session).start();
+            var session = _session as ActivityRecording.Session;
+            session.start();
+            if (_lapOnResume) {
+                session.addLap();
+            }
+            _lapOnResume = false;
         }
     }
 
-    //! "Into the sea" (Sea.mc): the swim is a lap of its own, recorded also
-    //! after the match (the recording pauses at the match end) and resumed
-    //! from a pause; afterwards the recording is paused again if it was.
+    //! "Into the sea" (Sea.mc): the swim is a lap of its own, without a set
+    //! score, recorded also after the match (the recording pauses at the
+    //! match end) or from a pause; afterwards the recording is paused again
+    //! if it was (the swim's lap then ends at save, or when recording
+    //! resumes: no empty lap). update() leaves laps and pausing alone meanwhile.
     function seaStart() as Void {
         if (_session == null) {
             return;
         }
         _seaPaused = !isRecording();
+        _inSea = true;
+        _lapOnResume = false;  // an earlier swim's lap ends here, not twice
         resume();
-        (_session as ActivityRecording.Session).addLap();
+        (_session as ActivityRecording.Session).addLap();  // ends the set's (or the last swim's) lap
+        set(_setUs, 0);
+        set(_setThem, 0);
     }
 
     function seaEnd() as Void {
         if (_session == null) {
             return;
         }
-        (_session as ActivityRecording.Session).addLap();
+        _inSea = false;
         if (_seaPaused) {
             pause();
+            _lapOnResume = true;
+        } else {
+            (_session as ActivityRecording.Session).addLap();  // the next update() fills the set score
         }
         _seaPaused = false;
     }
@@ -222,6 +238,22 @@ class Recorder {
         var over = false;
         if (s["win"] != null) {
             over = true;
+        }
+        if (_lapOnResume && !over && _over && _autoPaused) {
+            resume();  // a new match (or the final point undone) after a swim: its lap ends first
+        }
+        if (_inSea || _lapOnResume) {
+            // Swimming, or paused after a swim with its lap still open: that lap
+            // keeps no set score. A match that ends during the swim pauses after
+            // it, one that starts on the board does not.
+            if (_inSea && over != _over) {
+                _seaPaused = over;
+                _autoPaused = over;
+            }
+            _laps = finished;
+            _set = curSet;
+            _over = over;
+            return;
         }
         if (_laps < 0) {
             set(_setUs, a);    // the lap fields follow the current set, so each lap

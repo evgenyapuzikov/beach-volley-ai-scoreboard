@@ -65,12 +65,12 @@ class LocalBoard {
         var saved = Application.Storage.getValue("local");
         var base = Application.Storage.getValue("localBase");
         var ev = Application.Storage.getValue("localEv");
-        if (saved instanceof Array && saved.size() == L_FIELDS && base instanceof Array && ev instanceof ByteArray) {
+        if (saved instanceof Array && saved.size() == L_FIELDS && base instanceof Array && base.size() == L_FIELDS &&
+            ev instanceof ByteArray) {
             state = saved as Array<Number>;
             _base = base as Array<Number>;
             _baseDirty = false;
             _events = ev;
-            _points = state[L_POINTS];
         }
         _first = team(first);  // configure() keeps a serve chosen at 0-0
         configure(points, bestOf, players, switchEvery, first);
@@ -78,19 +78,25 @@ class LocalBoard {
 
     //! Match settings: at once if no point has been played yet (or there is
     //! no match). During a match, changing winning points also applies at once
-    //! if the current set is not already decided; all other settings apply with
-    //! the next new match. A first server chosen at 0-0 ("New match": We / They
-    //! serve) stays unless the first-serve setting itself changed.
+    //! if the current set is not already decided (otherwise with the next
+    //! settings change that can, or the next match); all other settings apply
+    //! with the next new match. A first server chosen at 0-0 ("New match": We /
+    //! They serve) stays unless the first-serve setting itself changed. Called
+    //! on every settings change: unchanged match settings change nothing (a
+    //! break timer at 0-0 keeps running, the undo list stays).
     function configure(points as Number, bestOf as Number, players as Number, switchEvery as Number,
                        first as String) as Void {
         var prevFirst = _first;
-        var prevPoints = _points;
         _points = points < 5 ? 5 : (points > 99 ? 99 : points);
         _bestOf = bestOf == 3 ? 3 : 1;
         _players = players < 1 ? 1 : (players > 4 ? 4 : players);
         _switchEvery = switchEvery < 0 ? -1 : (switchEvery > 199 ? 199 : switchEvery);
         _first = team(first);
         var s = state;
+        if (s.size() > 0 && s[L_POINTS] == _points && s[L_BESTOF] == _bestOf && s[L_PLAYERS] == _players &&
+            s[L_SWITCH] == _switchEvery && _first == prevFirst) {
+            return;
+        }
         if (s.size() == 0 || notStarted()) {
             var chosen = s.size() > 0 ? s[L_FIRST] : 0;
             reset();
@@ -98,7 +104,7 @@ class LocalBoard {
                 setFirst(chosen);
                 _base = state.slice(0, null);
             }
-        } else if (_points != prevPoints && s[L_WIN] == 0) {
+        } else if (_points != s[L_POINTS] && s[L_WIN] == 0) {
             var a = s[L_A];
             var b = s[L_B];
             var hi = a > b ? a : b;
@@ -201,7 +207,6 @@ class LocalBoard {
             "to" => s[L_TO], "srv" => name(s[L_SRV]), "p" => p, "left" => name(s[L_LEFT]),
             "sw" => s[L_SW] == 1, "ta" => s[L_TA], "tb" => s[L_TB], "win" => name(s[L_WIN]),
             "sp" => sp.length() > 0 ? sp : null, "mp" => mp.length() > 0 ? mp : null,
-            "na" => "Team A", "nb" => "Team B",
             "tl" => tl > 0 ? tl : null, "bt" => bt > 0 ? bt : null,
             "el" => (s[L_T1] > 0 ? s[L_T1] : now) - s[L_T0]
         };

@@ -18,7 +18,7 @@ import argparse
 import struct
 import sys
 
-BUDGET = 63_000  # bytes, Instinct 2 release build (1.8.1: 58,655; 1.10.0 with the sea screen: 62,446; 1.10.1: 61,421)
+BUDGET = 63_000  # bytes, Instinct 2 release build (1.8.1: 58,655; 1.10.0 with the sea screen: 62,446; 1.10.1: 61,421; 1.10.2: 61,763)
 
 LOADED = {
     0xC0DEBABE: "code",

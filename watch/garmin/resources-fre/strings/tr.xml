@@ -19,10 +19,7 @@
     |SWITCH SIDES=CHANGER CÔTÉ
     |PAUSED=EN PAUSE
     |HR=FC
-    |SET URL=DÉFINIR URL
-    |in Connect IQ app=dans l'app Connect IQ
     |CONNECTING=CONNEXION
-    |NO URL=PAS D'URL
     |BAD TOKEN=REFUSÉ
     |NOT PAIRED=À APPAIRER
     |FIND BOARD=TABLEAU ?

@@ -70,8 +70,7 @@ class ScoreView extends WatchUi.View {
             drawHeader(dc, s, us, them);
         }
         if (s == null) {
-            drawCentered(dc, sy(dc, 100), Graphics.FONT_SMALL, _client.status == BoardClient.NO_URL ? Tr.t("SET URL") : Tr.t("CONNECTING"));
-            drawCentered(dc, sy(dc, 128), Graphics.FONT_XTINY, _client.status == BoardClient.NO_URL ? Tr.t("in Connect IQ app") : "");
+            drawCentered(dc, sy(dc, 100), Graphics.FONT_SMALL, Tr.t("CONNECTING"));
             return;
         }
         drawScores(dc, s, us, them, round);
@@ -310,7 +309,6 @@ class ScoreView extends WatchUi.View {
     private function statusText() as String {
         var n = _client.pending();
         switch (_client.status) {
-            case BoardClient.NO_URL: return Tr.t("NO URL");
             case BoardClient.TOKEN: return Tr.t("BAD TOKEN");
             case BoardClient.NOT_PAIRED: return Tr.t("NOT PAIRED");
             case BoardClient.LOCAL: return _client.needBoard ? Tr.t("FIND BOARD") : Tr.t("LOCAL");
@@ -368,9 +366,15 @@ function sy(dc as Graphics.Dc, v as Number) as Number {
     return v * dc.getHeight() / 176;
 }
 
-//! Colour on colour screens; white on the black/white ones.
+//! Colour on colour screens; white on the black/white ones (the Instinct).
+(:round)
 function setColor(dc as Graphics.Dc, color as Graphics.ColorType) as Void {
-    dc.setColor(dc.getWidth() > 176 ? color : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+    dc.setColor(color, Graphics.COLOR_TRANSPARENT);
+}
+
+(:subscreen)
+function setColor(dc as Graphics.Dc, color as Graphics.ColorType) as Void {
+    dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 }
 
 //! Time of day, "14:05" (or "2:05" in 12-hour mode).
@@ -385,6 +389,7 @@ function clock() as String {
 
 //! Match time: "25:13", or "1:02:45" from an hour on.
 function duration(seconds as Number) as String {
+    seconds = seconds < 0 ? 0 : seconds;  // the clock can step back (GPS time)
     var h = seconds / 3600;
     var m = (seconds % 3600) / 60;
     var s = (seconds % 60).format("%02d");
