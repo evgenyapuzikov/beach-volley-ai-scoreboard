@@ -19,10 +19,7 @@
     |SWITCH SIDES=ЗМІНА СТОРІН
     |PAUSED=ПАУЗА
     |HR=ПУЛЬС
-    |SET URL=ВКАЖІТЬ URL
-    |in Connect IQ app=у застосунку Connect IQ
     |CONNECTING=ПІДКЛЮЧЕННЯ
-    |NO URL=НЕМАЄ URL
     |BAD TOKEN=ВІДМОВА
     |NOT PAIRED=З'ЄДНАТИ
     |FIND BOARD=ТАБЛО?

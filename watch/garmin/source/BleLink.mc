@@ -268,7 +268,15 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             // Re-read while scoring (a new match, a tournament game): fresh
             // names and tournament fields on the last state.
             if (linkState == READY && _lastS != null) {
-                var s = _lastS as Dictionary;
+                // A new dictionary: the client keeps the last one as "prev" and
+                // compares (the sea call back looks for a change in "tq").
+                var last = _lastS as Dictionary;
+                var s = {};
+                var keys = last.keys();
+                for (var i = 0; i < keys.size(); i++) {
+                    s[keys[i]] = last[keys[i]];
+                }
+                _lastS = s;
                 s["na"] = _na;
                 s["nb"] = _nb;
                 s["tg"] = _tour != null ? _tour["tg"] : null;

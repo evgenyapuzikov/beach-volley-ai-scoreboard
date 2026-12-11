@@ -401,3 +401,20 @@ function localUndoListFoldsAfter400Steps(logger as Logger) as Boolean {
     }
     return true;
 }
+
+(:test)
+function localSameSettingsChangeNothing(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 2);
+    b.startBreak(120);
+    b.configure(21, 1, 2, -1, "A");                       // another setting changed (My team, Vibrate ...)
+    T.expect(T.at(b.snapshot(), "bt") != null, true);     // the break at 0-0 keeps running
+    T.scoreTimes(b, "A", 16);
+    T.scoreTimes(b, "B", 12);
+    b.configure(15, 1, 2, -1, "A");                       // 16-12: not for this set
+    T.expect(T.at(b.snapshot(), "to"), 21);
+    b.configure(21, 1, 2, -1, "A");                       // and back: the undo list stays
+    T.expect(b.eventCount(), 28);
+    T.expect(T.at(b.apply("undo", null), "ok"), true);
+    T.expect(T.at(b.snapshot(), "b"), 11);
+    return true;
+}

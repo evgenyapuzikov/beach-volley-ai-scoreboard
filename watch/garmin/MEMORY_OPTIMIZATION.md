@@ -27,7 +27,8 @@ and what is left if a future feature needs more room.
 | 1.8.1 release (`-r`) | 47,046 B | 8,931 B | 58,655 B |
 | 1.9.0 release (`-r`): no Language setting, German / French / Spanish / Greek | 46,639 B | 8,818 B | 58,135 B |
 | 1.10.0 release (`-r`): Into the sea screen (Sea.mc, call back, sea lap) | 50,512 B | 9,256 B | 62,446 B |
-| **1.10.1 release (`-r`)**: compact LocalBoard | **49,607 B** | **9,136 B** | **61,421 B** |
+| 1.10.1 release (`-r`): compact LocalBoard | 49,607 B | 9,136 B | 61,421 B |
+| **1.10.2 release (`-r`)**: review fixes (sea screen, swim lap, BLE call back, settings at 0-0) | **49,995 B** | **9,090 B** | **61,763 B** |
 
 Static totals include the class table (2,442 B, unchanged by merging
 classes) and exceptions (236 B). Other models, release builds: fēnix 6

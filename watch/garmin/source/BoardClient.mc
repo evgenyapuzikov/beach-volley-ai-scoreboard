@@ -27,7 +27,6 @@ import Toybox.WatchUi;
 class BoardClient {
     // Connection state shown on the watch.
     enum {
-        NO_URL,    // no board URL in the settings
         SYNCING,   // request in flight
         ONLINE,    // last request answered
         OFFLINE,   // no answer: retrying
@@ -52,7 +51,7 @@ class BoardClient {
     const ERROR_SHOW_S = 4;
 
     var state as Dictionary? = null;   // the board's compact state ("s")
-    var status as Number = NO_URL;
+    var status as Number = OFFLINE;  // set by loadSettings()
     var error as String? = null;       // last failed action, shown briefly
     var errorUntil as Number = 0;
     var stateAtS as Number = 0;        // when "state" arrived (counts the timeout down)
@@ -96,8 +95,8 @@ class BoardClient {
         _id = watchId();
         loadSettings();
         var savedFor = Application.Storage.getValue("stateUrl");
-        if (!(savedFor instanceof String) || !savedFor.equals(stateKey())) {
-            state = null;  // saved for another board (or before this setting)
+        if (_local == null && (!(savedFor instanceof String) || !savedFor.equals(stateKey()))) {
+            state = null;  // saved for another board (or before this setting); watch only has its own
         }
     }
 
@@ -316,7 +315,7 @@ class BoardClient {
                 _local = null;
                 state = null;  // the board's state replaces the local match (no alerts between the two)
             }
-            if (status == NO_URL || status == TOKEN || status == LOCAL) {
+            if (status == TOKEN || status == LOCAL) {
                 status = OFFLINE;
             }
         }
@@ -605,10 +604,6 @@ class BoardClient {
             }
             return;
         }
-        if (_url.length() == 0) {
-            status = NO_URL;
-            return;
-        }
         _inFlight = msg;
         status = SYNCING;
         var headers = {"Content-Type" => Communications.REQUEST_CONTENT_TYPE_JSON};
@@ -659,7 +654,8 @@ class BoardClient {
                 errorTone();         // once when the board goes away, not on every retry
             }
             status = OFFLINE;        // network error or 5xx: retry the same seq
-            _nextRetryS = now + RETRY_EVERY_S;
+            // A 4xx on a sync (a wrong URL) will not heal in 3 s: every 30 s.
+            _nextRetryS = now + (code >= 400 && code < 500 ? 30 : RETRY_EVERY_S);
         }
         if (status == ONLINE) {
             pump();
@@ -717,8 +713,9 @@ class BoardClient {
         state = next;
         stateAtS = nowS();
         if (prev != null) {
-            alertFor(prev, next);
-            if (_sea && _local == null) {
+            if (!_sea) {
+                alertFor(prev, next);  // not for the games others play while you swim
+            } else if (_local == null) {
                 seaCallFor(prev, next);
             }
         }
@@ -802,7 +799,8 @@ class BoardClient {
                 }
             }
         } else if (seaCall == null && next["win"] == null &&
-                   (num(next, "a") + num(next, "b") > num(prev, "a") + num(prev, "b") || num(next, "set") > num(prev, "set"))) {
+                   (num(next, "a") + num(next, "b") > num(prev, "a") + num(prev, "b") || num(next, "set") > num(prev, "set") ||
+                    (prev["win"] != null && num(next, "a") + num(next, "b") > 0))) {  // a new match already under way
             call = Tr.t("GAME ON");
         }
         if (call != null) {
