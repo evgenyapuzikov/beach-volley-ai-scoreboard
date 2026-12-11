@@ -78,6 +78,11 @@ class BoardClient {
     private var _onFound as Method? = null;
     var needBoard as Boolean = false;      // Bluetooth chosen, no board yet: "FIND BOARD"
     private var _breakBuzzedAt as Number = 0;  // end time of the break already buzzed
+    // "Into the sea" (Sea.mc): the call back to the court, buzzed up to 3 times.
+    var seaCall as String? = null;
+    private var _sea as Boolean = false;
+    private var _seaBuzzLeft as Number = 0;
+    private var _seaNextBuzzS as Number = 0;
     private var _recorder as Recorder?;
 
     function initialize(recorder as Recorder?) {
@@ -679,6 +684,11 @@ class BoardClient {
         }
         askServeIfShown();
         breakAlert(now);
+        if (_seaBuzzLeft > 0 && now >= _seaNextBuzzS) {
+            _seaBuzzLeft--;
+            _seaNextBuzzS = now + 45;
+            alert([1000, 300, 1000, 300, 1000], Attention.TONE_TIME_ALERT);
+        }
         if (_local != null) {
             if (state != null && (state["tl"] != null || state["bt"] != null)) {
                 publish((_local as LocalBoard).snapshot());  // the countdown runs out on the watch
@@ -708,6 +718,9 @@ class BoardClient {
         stateAtS = nowS();
         if (prev != null) {
             alertFor(prev, next);
+            if (_sea && _local == null) {
+                seaCallFor(prev, next);
+            }
         }
         if (_recorder != null) {
             (_recorder as Recorder).update(next, myTeam());
@@ -757,6 +770,54 @@ class BoardClient {
         }
     }
 
+    // ---- "Into the sea": calling the swimmer back ----------------------------------
+
+    function seaStart() as Void {
+        _sea = true;
+        callBack(null);
+    }
+
+    function seaEnd() as Void {
+        _sea = false;
+        callBack(null);
+    }
+
+    //! A tournament game ended (the next one may be yours), your game started
+    //! ("Tournament player #"; any game without it), or play resumed on the
+    //! board. Only from a board: watch only has no one else to start play.
+    private function seaCallFor(prev as Dictionary, next as Dictionary) as Void {
+        var call = null;
+        var was = prev["tq"] == true;
+        var waits = next["tq"] == true;
+        if (next["tg"] instanceof String) {
+            if (waits && !was) {
+                call = Tr.t("NEXT GAME");
+            } else if (was && !waits) {
+                var p = Application.Properties.getValue("TourPlayer");
+                var tp = next["tp"];
+                if (!(p instanceof Number && p > 0)) {
+                    call = Tr.t("GAME ON");
+                } else if (tp instanceof String && tp.find(p.toString()) != null) {
+                    call = Tr.t("YOUR GAME");
+                }
+            }
+        } else if (seaCall == null && next["win"] == null &&
+                   (num(next, "a") + num(next, "b") > num(prev, "a") + num(prev, "b") || num(next, "set") > num(prev, "set"))) {
+            call = Tr.t("GAME ON");
+        }
+        if (call != null) {
+            callBack(call);
+        }
+    }
+
+    //! Shows `call` on the sea screen and buzzes now and twice more, 45 s
+    //! apart (easy to miss while swimming); null clears it.
+    private function callBack(call as String?) as Void {
+        seaCall = call;
+        _seaBuzzLeft = call != null ? 3 : 0;
+        _seaNextBuzzS = 0;
+    }
+
     //! Buzz once when the break timer runs out (counted down on the watch
     //! between syncs). A break ended early (point, stop) never gets here: its
     //! state has no "bt" any more.
@@ -768,7 +829,9 @@ class BoardClient {
         var end = stateAtS + bt;
         if (now >= end && (end - _breakBuzzedAt).abs() > 5) {  // once per break, despite sync jitter
             _breakBuzzedAt = end;
-            if (setting("Alerts", true)) {
+            if (_sea) {
+                callBack(Tr.t("BREAK OVER"));
+            } else if (setting("Alerts", true)) {
                 alert([800, 300, 800], Attention.TONE_TIME_ALERT);
             }
         }

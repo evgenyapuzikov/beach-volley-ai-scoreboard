@@ -8,6 +8,7 @@
 //   session "Sets us" / "Sets them"  sets won
 // Volleyball is FIT sport 75 (Activity.SPORT_VOLLEYBALL, API 4.1.6); older
 // devices such as the Instinct 2 (API 3.4) get the number directly.
+// "Into the sea" (Sea.mc) records the swim as a lap of its own.
 // With the "Gps" setting (off by default; watch menu: GPS) the activity also
 // records a GPS track: continuous location events while recording.
 
@@ -37,6 +38,7 @@ class Recorder {
     private var _set as Number = 0;    // set number of the last update
     private var _over as Boolean = false;  // the match was over at the last update
     private var _autoPaused as Boolean = false;
+    private var _seaPaused as Boolean = false;  // paused before "Into the sea"
     private var _gps as Boolean = false;  // location events on
     private var _closeTimer as Timer.Timer? = null;
     private var _closingSession as ActivityRecording.Session? = null;
@@ -171,6 +173,29 @@ class Recorder {
         if (_session != null && !isRecording()) {
             (_session as ActivityRecording.Session).start();
         }
+    }
+
+    //! "Into the sea" (Sea.mc): the swim is a lap of its own, recorded also
+    //! after the match (the recording pauses at the match end) and resumed
+    //! from a pause; afterwards the recording is paused again if it was.
+    function seaStart() as Void {
+        if (_session == null) {
+            return;
+        }
+        _seaPaused = !isRecording();
+        resume();
+        (_session as ActivityRecording.Session).addLap();
+    }
+
+    function seaEnd() as Void {
+        if (_session == null) {
+            return;
+        }
+        (_session as ActivityRecording.Session).addLap();
+        if (_seaPaused) {
+            pause();
+        }
+        _seaPaused = false;
     }
 
     //! Keeps the score fields current; writes a lap when a set is won.

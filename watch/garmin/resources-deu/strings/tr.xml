@@ -134,5 +134,15 @@
     |MEM=MEM
     |UNDO STEPS=RÜCKGÄNGIG
     |no errors=keine Fehler
+    |Into the sea=Ins Meer
+    |temperature, HR=Temperatur, HF
+    |SEA=MEER
+    |IN=ZEIT
+    |STABLE=STABIL
+    |SETTLING=ÄNDERT SICH
+    |NEXT GAME=NEUES SPIEL
+    |YOUR GAME=DEIN SPIEL
+    |GAME ON=ES GEHT LOS
+    |BREAK OVER=PAUSE VORBEI
     |</string>
 </strings>

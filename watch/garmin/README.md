@@ -84,6 +84,7 @@ BeachRef
 ├── End timeout            while a timeout runs (instead of the two above)
 ├── Break timer            1-10 min  ("Stop break" while one runs)
 ├── New match              during a match → We serve / They serve
+├── Into the sea           water temperature, heart rate (see Into the sea)
 ├── Match settings         sublabel: "board" or "watch only"
 │   ├── Points to win      21 / 15 / 11 / 25
 │   ├── Sets               one / best of 3
@@ -177,6 +178,39 @@ They serve"; the choice starts the new match, BACK keeps the old one. In a match
 set ends ("Next set: serve"); the choice starts the next set at 0-0. BACK keeps
 the default (the team that received first in the last set). With a board this
 is the `settings` intent with `team`; in watch only mode an undoable step.
+
+## Into the sea
+
+Menu → **Into the sea**, for a swim between or after games. BACK returns to
+the score; every other button and the touchscreen do nothing, so a wave scores
+no point.
+
+```
+ SEA            (  HR  )     window: heart rate ("--" without a reading:
+ IN 6:32        ( 112  )     the wrist sensor often drops out in water)
+      23.4 °C  v             watch temperature to 0.1, arrow: falling / rising
+       SETTLING              STABLE once it changes by 0.1 ° or less a minute
+  ‾‾‾\_______                the last 30 minutes, a sample every 20 s
+ ---------------------
+       14:05                 time of day, or the call back (below)
+```
+
+Colour screens show the same: SEA and the time of day on top, the
+temperature, state and curve (blue), then `IN 6:32  HR 112` at the bottom.
+°F when the watch is set to statute units.
+
+- **The temperature is the watch's own**, not the water's: it needs about
+  5-15 minutes in the sea to settle and stays a little warmer (the wrist).
+  Hence the arrow and SETTLING / STABLE: read it once it says STABLE.
+- **The activity keeps recording** and the swim is a lap of its own (one lap
+  ends when the screen opens, the next when it closes). A paused recording
+  resumes for the swim and pauses again after it.
+- **Call back** (3 buzzes, 45 s apart, and a yellow line at the bottom):
+  `NEXT GAME` when a tournament game ends (the board waits for the next one),
+  `YOUR GAME` when a game starts with your tournament player number in it
+  (Setup → Tournament player #; without a number: `GAME ON`), outside a
+  tournament `GAME ON` at the first point of play, and `BREAK OVER` when the
+  break timer ends (also in watch-only mode).
 
 ## Diagnostics and logs
 
@@ -275,7 +309,7 @@ custom data (`source/Recorder.mc`, labels in `resources/fitcontributions/`):
 | In Garmin Connect | |
 |---|---|
 | Chart "Us" / "Them" | the current set score over time |
-| Laps | one per set, with "Set: us" / "Set: them" (the set's score) |
+| Laps | one per set, with "Set: us" / "Set: them" (the set's score), and one per swim (Into the sea) |
 | Summary | "Sets won: us" / "Sets won: them" |
 
 The activity type is volleyball (FIT sport 75; the Instinct 2's Connect IQ

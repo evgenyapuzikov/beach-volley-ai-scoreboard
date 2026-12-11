@@ -25,7 +25,8 @@ and what is left if a future feature needs more room.
 | 1.8.0 store package (`-e`, no `-r`) | 50,582 B | 9,894 B | 63,154 B |
 | 1.8.0 release (`-r`) | 49,483 B | 9,894 B | 62,055 B |
 | 1.8.1 release (`-r`) | 47,046 B | 8,931 B | 58,655 B |
-| **1.9.0 release (`-r`)**: no Language setting, German / French / Spanish / Greek | **46,639 B** | **8,818 B** | **58,135 B** |
+| 1.9.0 release (`-r`): no Language setting, German / French / Spanish / Greek | 46,639 B | 8,818 B | 58,135 B |
+| **1.10.0 release (`-r`)**: Into the sea screen (Sea.mc, call back, sea lap) | **50,512 B** | **9,256 B** | **62,446 B** |
 
 Static totals include the class table (2,442 B, unchanged by merging
 classes) and exceptions (236 B). Other models, release builds: fēnix 6
@@ -34,6 +35,15 @@ classes) and exceptions (236 B). Other models, release builds: fēnix 6
 Runtime, same simulator harness (debug build, Russian, every screen and
 menu): Instinct 2 peak **88 KB (1.8.0) → 85 KB (1.8.1)**, so roughly 79 KB on a
 watch running the store package.
+
+**1.10.0** adds about 4.3 KB of static memory for Into the sea (the screen
+about 3 KB, the call back, lap and shared drawing helpers the rest), back to
+the size of 1.8.0's store package, which ran without problems. Release-build
+harness (every screen, the sea screen with a full 30-minute curve): Instinct 2
+peak **81 KB of 91 KB**. `tools/memsize.py`'s budget went from 60,000 to
+63,000 B with it. Other models, release builds: fēnix 6 63,401 B, Venu 4
+53,321 B. The first item under "More, if needed" (compact LocalBoard) wins
+back the most if a later feature needs room.
 
 ### Match data (watch-only scoring)
 
@@ -86,7 +96,7 @@ costs are used here):
    the Instinct 2 / 2X / 3 Solar leave out touch input and the round layout
    (`(:round)`, `(:touch)`); other models leave out the drawn menu titles
    (`(:subscreen)`).
-8. **Budget check:** `tools/memsize.py` fails above 60,000 B (Instinct 2
+8. **Budget check:** `tools/memsize.py` fails above 60,000 B (63,000 B since 1.10.0; Instinct 2
    release build).
 
 ## More, if needed

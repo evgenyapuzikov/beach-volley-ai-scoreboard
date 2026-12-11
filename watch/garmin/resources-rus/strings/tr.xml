@@ -134,5 +134,15 @@
     |MEM=ПАМ.
     |UNDO STEPS=ШАГОВ ОТМЕНЫ
     |no errors=ошибок нет
+    |Into the sea=В море
+    |temperature, HR=температура, пульс
+    |SEA=МОРЕ
+    |IN=ВОДА
+    |STABLE=СТАБИЛЬНО
+    |SETTLING=МЕНЯЕТСЯ
+    |NEXT GAME=СЛЕД. ИГРА
+    |YOUR GAME=ВАША ИГРА
+    |GAME ON=ИГРА ИДЁТ
+    |BREAK OVER=ВРЕМЯ ВЫШЛО
     |</string>
 </strings>

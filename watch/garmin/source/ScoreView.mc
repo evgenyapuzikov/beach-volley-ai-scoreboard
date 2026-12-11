@@ -307,26 +307,6 @@ class ScoreView extends WatchUi.View {
         return dc.getTextWidthInPixels(text, font) <= width ? font : Graphics.FONT_XTINY;
     }
 
-    //! The round window of Instinct models; null elsewhere (fenix has no
-    //! getSubscreen at all).
-    private function subscreen() as Graphics.BoundingBox? {
-        return (WatchUi has :getSubscreen) ? WatchUi.getSubscreen() : null;
-    }
-
-    //! Positions of the Instinct layout, designed on 176x176, for this screen.
-    private function sx(dc as Graphics.Dc, v as Number) as Number {
-        return v * dc.getWidth() / 176;
-    }
-
-    private function sy(dc as Graphics.Dc, v as Number) as Number {
-        return v * dc.getHeight() / 176;
-    }
-
-    //! Colour on colour screens; white on the black/white ones.
-    private function setColor(dc as Graphics.Dc, color as Graphics.ColorType) as Void {
-        dc.setColor(dc.getWidth() > 176 ? color : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-    }
-
     private function statusText() as String {
         var n = _client.pending();
         switch (_client.status) {
@@ -342,24 +322,6 @@ class ScoreView extends WatchUi.View {
             case BoardClient.SYNCING: return n > 0 ? Tr.t("SENDING") + " " + n.toString() : Tr.t("SYNC");
             default: return Tr.t("ONLINE");
         }
-    }
-
-    //! Time of day, "14:05" (or "2:05" in 12-hour mode).
-    private function clock() as String {
-        var t = System.getClockTime();
-        var h = t.hour;
-        if (!System.getDeviceSettings().is24Hour) {
-            h = h % 12 == 0 ? 12 : h % 12;
-        }
-        return h.toString() + ":" + t.min.format("%02d");
-    }
-
-    //! Match time: "25:13", or "1:02:45" from an hour on.
-    private function duration(seconds as Number) as String {
-        var h = seconds / 3600;
-        var m = (seconds % 3600) / 60;
-        var s = (seconds % 60).format("%02d");
-        return h > 0 ? h.toString() + ":" + m.format("%02d") + ":" + s : m.toString() + ":" + s;
     }
 
     //! "HR 128" while recording (empty until the sensor has a reading).
@@ -387,12 +349,52 @@ class ScoreView extends WatchUi.View {
         var v = s[key];
         return v instanceof Number ? v : 0;
     }
+}
 
-    private function drawAt(dc as Graphics.Dc, x as Number, y as Number, font as Graphics.FontType, text as String) as Void {
-        dc.drawText(x, y, font, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-    }
+// ---- Drawing helpers, shared with the sea screen (Sea.mc) -------------------------
 
-    private function drawCentered(dc as Graphics.Dc, y as Number, font as Graphics.FontType, text as String) as Void {
-        drawAt(dc, dc.getWidth() / 2, y, font, text);
+//! The round window of Instinct models; null elsewhere (fenix has no
+//! getSubscreen at all).
+function subscreen() as Graphics.BoundingBox? {
+    return (WatchUi has :getSubscreen) ? WatchUi.getSubscreen() : null;
+}
+
+//! Positions of the Instinct layout, designed on 176x176, for this screen.
+function sx(dc as Graphics.Dc, v as Number) as Number {
+    return v * dc.getWidth() / 176;
+}
+
+function sy(dc as Graphics.Dc, v as Number) as Number {
+    return v * dc.getHeight() / 176;
+}
+
+//! Colour on colour screens; white on the black/white ones.
+function setColor(dc as Graphics.Dc, color as Graphics.ColorType) as Void {
+    dc.setColor(dc.getWidth() > 176 ? color : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+}
+
+//! Time of day, "14:05" (or "2:05" in 12-hour mode).
+function clock() as String {
+    var t = System.getClockTime();
+    var h = t.hour;
+    if (!System.getDeviceSettings().is24Hour) {
+        h = h % 12 == 0 ? 12 : h % 12;
     }
+    return h.toString() + ":" + t.min.format("%02d");
+}
+
+//! Match time: "25:13", or "1:02:45" from an hour on.
+function duration(seconds as Number) as String {
+    var h = seconds / 3600;
+    var m = (seconds % 3600) / 60;
+    var s = (seconds % 60).format("%02d");
+    return h > 0 ? h.toString() + ":" + m.format("%02d") + ":" + s : m.toString() + ":" + s;
+}
+
+function drawAt(dc as Graphics.Dc, x as Number, y as Number, font as Graphics.FontType, text as String) as Void {
+    dc.drawText(x, y, font, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+}
+
+function drawCentered(dc as Graphics.Dc, y as Number, font as Graphics.FontType, text as String) as Void {
+    drawAt(dc, dc.getWidth() / 2, y, font, text);
 }

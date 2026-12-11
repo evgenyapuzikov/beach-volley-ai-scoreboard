@@ -234,6 +234,7 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
         if (!over) {
             menu.addItem(newMatch);
         }
+        menu.addItem(new WatchUi.MenuItem(Tr.t("Into the sea"), Tr.t("temperature, HR"), :sea, null));
         menu.addItem(new WatchUi.MenuItem(Tr.t("Match settings"), settingsWhere(_client), :settings, null));
         menu.addItem(new WatchUi.MenuItem(Tr.t("Setup"), null, :setup, null));
         if (rec) {
@@ -545,6 +546,12 @@ class MainMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :newMatch) {
             // BACK: back to the menu; a choice: straight to the score.
             WatchUi.pushView(newMatchMenu(), new ChoiceDelegate(:newMatch, _client, null, 2), WatchUi.SLIDE_LEFT);
+            return;
+        } else if (id == :sea) {
+            // Replaces the menu: BACK on the sea screen returns to the score.
+            _client.seaStart();
+            _recorder.seaStart();
+            WatchUi.switchToView(new SeaView(_client), new SeaDelegate(_client, _recorder), WatchUi.SLIDE_UP);
             return;
         } else if (id == :setup) {
             // Mode changes where Match settings apply: Setup updates that sublabel.
