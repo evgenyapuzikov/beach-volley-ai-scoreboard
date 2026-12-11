@@ -8,61 +8,71 @@
 // 3 (deciding set to 15), side switches (standard: every 7 points of the set
 // total, 5 in a set to 15; or every N; or never), the first serving team,
 // side-outs and the serving order per team, one timeout per team and set
-// (30 s), undo, and the match clock ("el"). It produces the same compact state as the board's
-// watch protocol ("s", docs/watch_protocol.md), so the screen is the same.
+// (30 s), undo, and the match clock ("el"). snapshot() produces the same
+// compact state as the board's watch protocol ("s", docs/watch_protocol.md),
+// so the screen is the same.
 //
-// Undo keeps the match start ("base") and a list of small event codes (a
-// point or a counted timeout), and replays all but the last one. A full state
-// copy per point (the first version) ran out of the Instinct 2's 96 KB at
-// about 25 points; an event is one Number.
+// Memory (MEMORY_OPTIMIZATION.md): the state is an array of 24 Numbers (the
+// L_* fields below), not a dictionary; set point, match point and the
+// serving player's number are worked out only for the screen (snapshot).
+// Undo keeps the match start ("base") and one byte per event (a point, a
+// counted timeout or a chosen first server), and replays all but the last.
+// 1.10.0 and earlier saved dictionaries: such a match is dropped (0-0).
 
 import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Time;
 
+// Fields of LocalBoard.state. Teams: 1 = A, 2 = B, 0 = none. Per-team
+// fields come in pairs, A then B (index: L_A - 1 + team). Flags are 0 / 1,
+// times are seconds (Time.now), 0 = not set.
+enum {
+    L_A, L_B,            // points in the current set
+    L_SA, L_SB,          // sets won
+    L_TA, L_TB,          // timeouts taken in this set
+    L_PA, L_PB,          // the team's current server in its order (0 = not served yet)
+    L_SET, L_TO,         // set number, points to win it
+    L_SRV, L_FIRST,      // serving team; team that served first in this set
+    L_LEFT, L_SW,        // team on the left; side switch on the last point
+    L_WIN, L_OVER,       // match winner; set won, the next point starts the next set
+    L_T0, L_T1,          // match start; match end (the clock stops)
+    L_TOAT, L_BTEND,     // timeout started; break timer ends
+    L_SWITCH,            // -1 standard (7 / 5), 0 never, N every N, 100 + N once at N
+    L_BESTOF, L_PLAYERS, L_POINTS,  // match settings
+    L_FIELDS
+}
+
 class LocalBoard {
     const TIMEOUT_S = 30;
     const MAX_EVENTS = 400;  // 3 long sets; older events are folded into the base
 
-    // Event codes.
-    const EV_POINT_A = 1;
-    const EV_POINT_B = 2;
-    const EV_TIMEOUT_A = 3;
-    const EV_TIMEOUT_B = 4;
-    const EV_SERVE_A = 5;  // first server chosen (at 0-0 or between sets)
-    const EV_SERVE_B = 6;
+    // Events (one byte each): 1 / 2 point A / B, 3 / 4 counted timeout A / B,
+    // 5 / 6 first server A / B (at 0-0 of a set, or between sets).
 
-    var state as Dictionary = {};
-    private var _base as Dictionary = {};                    // state at the match start
-    private var _baseDirty as Boolean = true;                // _base changed since save()
-    private var _events as Array<Number> = [] as Array<Number>;
+    var state as Array<Number> = [] as Array<Number>;
+    private var _base as Array<Number> = [] as Array<Number>;  // state at the match start
+    private var _baseDirty as Boolean = true;                    // _base changed since save()
+    private var _events as ByteArray = []b;
     private var _replaying as Boolean = false;
     private var _points as Number = 21;
     private var _bestOf as Number = 1;
     private var _players as Number = 2;
-    private var _switchEvery as Number = -1;  // -1 standard (7 / 5), 0 never, N every N, 100 + N once at N
-    private var _first as String = "A";       // team serving first in set 1
+    private var _switchEvery as Number = -1;
+    private var _first as Number = 1;  // team serving first in set 1
 
     function initialize(points as Number, bestOf as Number, players as Number, switchEvery as Number,
                         first as String) {
-        Application.Storage.deleteValue("localHist");  // the first version's state copies (too big)
         var saved = Application.Storage.getValue("local");
-        if (saved instanceof Dictionary && saved["to"] instanceof Number && saved["t0"] instanceof Number) {
-            state = saved as Dictionary;
-            if (state["points"] instanceof Number) {
-                _points = state["points"] as Number;
-            }
-            var base = Application.Storage.getValue("localBase");
-            var ev = Application.Storage.getValue("localEv");
-            if (base instanceof Dictionary && ev instanceof Array) {
-                _base = base;
-                _baseDirty = false;
-                _events = ev as Array<Number>;
-            } else {
-                _base = copy(state);  // saved by the first version: undo back to here only
-            }
+        var base = Application.Storage.getValue("localBase");
+        var ev = Application.Storage.getValue("localEv");
+        if (saved instanceof Array && saved.size() == L_FIELDS && base instanceof Array && ev instanceof ByteArray) {
+            state = saved as Array<Number>;
+            _base = base as Array<Number>;
+            _baseDirty = false;
+            _events = ev;
+            _points = state[L_POINTS];
         }
-        _first = first.equals("B") ? "B" : "A";  // configure() keeps a serve chosen at 0-0
+        _first = team(first);  // configure() keeps a serve chosen at 0-0
         configure(points, bestOf, players, switchEvery, first);
     }
 
@@ -79,50 +89,46 @@ class LocalBoard {
         _bestOf = bestOf == 3 ? 3 : 1;
         _players = players < 1 ? 1 : (players > 4 ? 4 : players);
         _switchEvery = switchEvery < 0 ? -1 : (switchEvery > 199 ? 199 : switchEvery);
-        _first = first.equals("B") ? "B" : "A";
-        if (!(state["to"] instanceof Number) || notStarted()) {
-            var chosen = state["first"];
+        _first = team(first);
+        var s = state;
+        if (s.size() == 0 || notStarted()) {
+            var chosen = s.size() > 0 ? s[L_FIRST] : 0;
             reset();
-            if (_first.equals(prevFirst) && chosen instanceof String && !chosen.equals(_first)) {
+            if (_first == prevFirst && chosen != 0 && chosen != _first) {
                 setFirst(chosen);
-                _base = copy(state);
+                _base = state.slice(0, null);
             }
-        } else if (_points != prevPoints && state["win"] == null) {
-            var a = state["a"] as Number;
-            var b = state["b"] as Number;
+        } else if (_points != prevPoints && s[L_WIN] == 0) {
+            var a = s[L_A];
+            var b = s[L_B];
             var hi = a > b ? a : b;
             var lo = a > b ? b : a;
-            var alreadyWon = state["over"] != true && hi >= _points && hi - lo >= 2;
-            if (!alreadyWon) {
-                state["points"] = _points;
-                if (state["over"] != true) {
-                    state["to"] = _points;
-                    updatePoints();
+            if (s[L_OVER] == 1 || hi < _points || hi - lo < 2) {  // the set is not already won
+                s[L_POINTS] = _points;
+                if (s[L_OVER] == 0) {
+                    s[L_TO] = _points;
                 }
                 // Fold the settings change into the undo base (like MatchEngine::update_config)
                 // so undo stays consistent from this point forward.
-                _base = copy(state);
-                _events = [] as Array<Number>;
+                _base = s.slice(0, null);
+                _events = []b;
                 _baseDirty = true;
             }
         }
     }
 
     function notStarted() as Boolean {
-        if (state["a"] != 0 || state["b"] != 0 || state["sa"] != 0 || state["sb"] != 0 ||
-            state["set"] != 1 || _events.size() > 0) {
-            return false;
-        }
-        return true;
+        var s = state;
+        return s[L_A] == 0 && s[L_B] == 0 && s[L_SA] == 0 && s[L_SB] == 0 && s[L_SET] == 1 && _events.size() == 0;
     }
 
     function save() as Void {
-        Application.Storage.setValue("local", state as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+        Application.Storage.setValue("local", state as Array<Application.Storage.ValueType>);
         if (_baseDirty) {  // changes only at a new match or when old events are folded in
-            Application.Storage.setValue("localBase", _base as Dictionary<Application.Storage.KeyType, Application.Storage.ValueType>);
+            Application.Storage.setValue("localBase", _base as Array<Application.Storage.ValueType>);
             _baseDirty = false;
         }
-        Application.Storage.setValue("localEv", _events as Array<Application.Storage.ValueType>);
+        Application.Storage.setValue("localEv", _events);
     }
 
     //! Undo steps available (diagnostics).
@@ -133,20 +139,21 @@ class LocalBoard {
     //! Applies one watch-protocol intent: {"do": ..., "team": ...}.
     //! Returns {"ok": true} or {"ok": false, "error": "..."}.
     function apply(what as String, team as String?) as Dictionary {
+        var t = team != null && team.equals("B") ? 2 : 1;
         if (what.equals("point")) {
-            return point(team != null ? team : "A");
+            return point(t);
         } else if (what.equals("undo")) {
             if (_events.size() == 0) {
                 return {"ok" => false, "error" => "nothing_to_undo"};
             }
             undo();
         } else if (what.equals("timeout")) {
-            return timeout(team);
+            return timeout(team != null ? t : 0);
         } else if (what.equals("serve")) {
-            return serve(team != null ? team : "A");
+            return serve(t);
         } else if (what.equals("end_timeout") || what.equals("stop_timer")) {
-            state["toAt"] = null;  // like the board: either ends the countdown
-            state["btEnd"] = null;
+            state[L_TOAT] = 0;  // like the board: either ends the countdown
+            state[L_BTEND] = 0;
         } else if (what.equals("new_match")) {
             reset();
         }
@@ -158,25 +165,46 @@ class LocalBoard {
         if (seconds < 10 || seconds > 600) {
             return {"ok" => false, "error" => "timer: 10 s .. 10 min"};
         }
-        state["toAt"] = null;  // replaces a running timeout
-        state["btEnd"] = Time.now().value() + seconds;
+        state[L_TOAT] = 0;  // replaces a running timeout
+        state[L_BTEND] = Time.now().value() + seconds;
         return {"ok" => true};
     }
 
-    //! The compact state with the timeout's and break's seconds left filled in.
+    //! The board's compact state ("s" in the watch protocol) for the screen:
+    //! set / match point, the serving player's number and the seconds left of
+    //! a timeout or break are worked out here.
     function snapshot() as Dictionary {
-        var s = copy(state);
+        var s = state;
         var now = Time.now().value();
-        var at = state["toAt"];
-        var left = at instanceof Number ? TIMEOUT_S - (now - at) : 0;
-        s["tl"] = left > 0 ? left : null;
-        var end = state["btEnd"];
-        var bleft = end instanceof Number ? end - now : 0;
-        s["bt"] = bleft > 0 ? bleft : null;
-        var t0 = state["t0"];
-        var t1 = state["t1"];
-        s["el"] = t0 instanceof Number ? (t1 instanceof Number ? t1 : now) - t0 : null;
-        return s;
+        var over = s[L_OVER] == 1;
+        var sp = "";
+        var mp = "";
+        if (s[L_WIN] == 0 && !over) {
+            for (var t = 1; t <= 2; t++) {
+                var mine = s[t - 1] + 1;  // after one more point
+                if (mine >= s[L_TO] && mine - s[2 - t] >= 2) {
+                    sp += name(t);
+                    if (s[L_SA - 1 + t] + 1 > s[L_BESTOF] / 2) {
+                        mp += name(t);
+                    }
+                }
+            }
+        }
+        // The serving player's number: 0 = no numbers (1 player); a new set
+        // starts each team's order again.
+        var p = s[L_PA - 1 + s[L_SRV]];
+        p = s[L_PLAYERS] < 2 ? 0 : (over || p == 0 ? 1 : p);
+        var tl = s[L_TOAT] > 0 ? TIMEOUT_S - (now - s[L_TOAT]) : 0;
+        var bt = s[L_BTEND] > 0 ? s[L_BTEND] - now : 0;
+        return {
+            "a" => s[L_A], "b" => s[L_B], "sa" => s[L_SA], "sb" => s[L_SB], "set" => s[L_SET],
+            "to" => s[L_TO], "srv" => name(s[L_SRV]), "p" => p, "left" => name(s[L_LEFT]),
+            "sw" => s[L_SW] == 1, "ta" => s[L_TA], "tb" => s[L_TB], "win" => name(s[L_WIN]),
+            "sp" => sp.length() > 0 ? sp : null, "mp" => mp.length() > 0 ? mp : null,
+            "na" => "Team A", "nb" => "Team B",
+            "tl" => tl > 0 ? tl : null, "bt" => bt > 0 ? bt : null,
+            "el" => (s[L_T1] > 0 ? s[L_T1] : now) - s[L_T0]
+        };
     }
 
     // ---- Rules ---------------------------------------------------------------------
@@ -184,19 +212,18 @@ class LocalBoard {
     //! Back to the base, replay every event but the last. Running countdowns
     //! (timeout, break) and the match start time stay as they were.
     private function undo() as Void {
-        var toAt = state["toAt"];
-        var btEnd = state["btEnd"];
-        var keep = _events.slice(0, _events.size() - 1) as Array<Number>;
-        state = copy(_base);
-        _events = [] as Array<Number>;
+        var toAt = state[L_TOAT];
+        var btEnd = state[L_BTEND];
+        var keep = _events.slice(0, _events.size() - 1);
+        state = _base.slice(0, null);
         _replaying = true;
         for (var i = 0; i < keep.size(); i++) {
-            applyEvent(keep[i]);
+            applyEvent(keep[i] as Number);
         }
         _replaying = false;
         _events = keep;
-        state["toAt"] = toAt;
-        state["btEnd"] = btEnd;
+        state[L_TOAT] = toAt;
+        state[L_BTEND] = btEnd;
     }
 
     private function record(e as Number) as Void {
@@ -209,22 +236,22 @@ class LocalBoard {
             var current = state;
             state = _base;
             _replaying = true;
-            applyEvent(_events[0]);
+            applyEvent(_events[0] as Number);
             _replaying = false;
             _base = state;
             _baseDirty = true;
             state = current;
-            _events = _events.slice(1, null) as Array<Number>;
+            _events = _events.slice(1, null);
         }
     }
 
     private function applyEvent(e as Number) as Void {
-        if (e == EV_POINT_A || e == EV_POINT_B) {
-            point(e == EV_POINT_A ? "A" : "B");
-        } else if (e == EV_SERVE_A || e == EV_SERVE_B) {
-            serve(e == EV_SERVE_A ? "A" : "B");
+        if (e <= 2) {
+            point(e);
+        } else if (e <= 4) {
+            timeout(e - 2);
         } else {
-            timeout(e == EV_TIMEOUT_A ? "A" : "B");
+            serve(e - 4);
         }
     }
 
@@ -232,192 +259,126 @@ class LocalBoard {
     //! starts now, as on the board). Undoable, except at the very start of
     //! the match: there it is part of the match setup (the base), so settings
     //! still apply at once and there is nothing to undo.
-    private function serve(team as String) as Dictionary {
+    private function serve(t as Number) as Dictionary {
         var s = state;
-        if (s["win"] != null) {
+        if (s[L_WIN] != 0) {
             return {"ok" => false, "error" => "match_over"};
         }
         if (!_replaying && notStarted()) {
-            setFirst(team);
-            _base = copy(state);
+            setFirst(t);
+            _base = s.slice(0, null);
             _baseDirty = true;
             return {"ok" => true};
         }
-        if (s["over"] == true) {
-            s["srv"] = team;
-            nextSet();  // the first server of the new set is "srv"
-        } else if ((s["a"] as Number) != 0 || (s["b"] as Number) != 0) {
+        if (s[L_OVER] == 1) {
+            nextSet();
+        } else if (s[L_A] != 0 || s[L_B] != 0) {
             return {"ok" => false, "error" => "only at the start of a set"};
         }
-        setFirst(team);
-        record(team.equals("A") ? EV_SERVE_A : EV_SERVE_B);
+        setFirst(t);
+        record(4 + t);
         return {"ok" => true};
     }
 
-    private function setFirst(team as String) as Void {
+    //! Team t serves first in this set: its order starts at player 1.
+    private function setFirst(t as Number) as Void {
         var s = state;
-        s["srv"] = team;
-        s["first"] = team;
-        s["pa"] = team.equals("A") ? 1 : 0;
-        s["pb"] = team.equals("B") ? 1 : 0;
-        updateServer();
-        updatePoints();
+        s[L_SRV] = t;
+        s[L_FIRST] = t;
+        s[L_PA] = 2 - t;
+        s[L_PB] = t - 1;
     }
 
     private function reset() as Void {
-        _events = [] as Array<Number>;
-        state = {
-            "a" => 0, "b" => 0, "sa" => 0, "sb" => 0, "set" => 1, "to" => _points,
-            "srv" => _first, "first" => _first, "pa" => _first.equals("A") ? 1 : 0,
-            "pb" => _first.equals("B") ? 1 : 0, "p" => _players >= 2 ? 1 : 0,
-            "switch" => _switchEvery, "t0" => Time.now().value(), "t1" => null,
-            "left" => "A", "na" => "Team A", "nb" => "Team B", "sp" => null, "mp" => null,
-            "sw" => false, "ta" => 0, "tb" => 0, "toAt" => null, "btEnd" => null, "win" => null,
-            "over" => false, "bestOf" => _bestOf, "players" => _players, "points" => _points
-        };
-        _base = copy(state);
+        _events = []b;
+        var t = _first;
+        state = [0, 0, 0, 0, 0, 0, 2 - t, t - 1, 1, _points, t, t, 1, 0, 0, 0,
+                 Time.now().value(), 0, 0, 0, _switchEvery, _bestOf, _players, _points] as Array<Number>;
+        _base = state.slice(0, null);
         _baseDirty = true;
     }
 
-    private function point(team as String) as Dictionary {
-        if (state["win"] != null) {
+    private function point(t as Number) as Dictionary {
+        var s = state;
+        if (s[L_WIN] != 0) {
             return {"ok" => false, "error" => "match_over"};
         }
-        var s = state;
-        if (s["over"] == true) {
+        if (s[L_OVER] == 1) {
             nextSet();
         }
-        s["toAt"] = null;  // a point ends a running timeout or break
-        s["btEnd"] = null;
-        var mine = team.equals("A") ? "a" : "b";
-        var theirs = team.equals("A") ? "b" : "a";
-        if (!team.equals(s["srv"] as String)) {  // side-out: the next server of that team
-            s["srv"] = team;
-            var key = team.equals("A") ? "pa" : "pb";
-            var n = s["players"] as Number;
-            var cur = s[key] as Number;
-            s[key] = cur == 0 ? 1 : (cur % n) + 1;
+        s[L_TOAT] = 0;  // a point ends a running timeout or break
+        s[L_BTEND] = 0;
+        if (t != s[L_SRV]) {  // side-out: the next server of that team
+            s[L_SRV] = t;
+            var k = L_PA - 1 + t;
+            s[k] = s[k] % s[L_PLAYERS] + 1;
         }
-        s[mine] = (s[mine] as Number) + 1;
-        var a = s["a"] as Number;
-        var b = s["b"] as Number;
-        var to = s["to"] as Number;
-        var hi = s[mine] as Number;
-        var lo = s[theirs] as Number;
-        s["sw"] = false;
+        var hi = s[t - 1] + 1;
+        var lo = s[2 - t];
+        s[t - 1] = hi;
+        var to = s[L_TO];
+        s[L_SW] = 0;
         if (hi >= to && hi - lo >= 2) {  // set won
-            var setsKey = team.equals("A") ? "sa" : "sb";
-            s[setsKey] = (s[setsKey] as Number) + 1;
-            if ((s[setsKey] as Number) * 2 > (s["bestOf"] as Number)) {
-                s["win"] = team;
-                s["t1"] = _replaying ? s["t1"] : Time.now().value();  // the match clock stops
+            var k = L_SA - 1 + t;
+            s[k] += 1;
+            if (s[k] * 2 > s[L_BESTOF]) {
+                s[L_WIN] = t;
+                if (!_replaying) {
+                    s[L_T1] = Time.now().value();  // the match clock stops
+                }
             } else {
-                s["over"] = true;  // the next point starts the next set
-                s["srv"] = other(s["first"] as String);  // the team that received first serves first
+                s[L_OVER] = 1;  // the next point starts the next set
+                s[L_SRV] = 3 - s[L_FIRST];  // the team that received first serves first
             }
         } else {
-            var every = s["switch"];
-            var interval = every instanceof Number && every >= 0 ? every : (to >= 21 ? 7 : 5);
-            var due = false;
-            if (interval >= 100) {
-                due = hi == interval - 100 && lo < hi;  // once: the point that first brings a team to N
-            } else {
-                due = interval > 0 && (a + b) % interval == 0;
-            }
-            if (due) {
-                s["sw"] = true;
-                s["left"] = other(s["left"] as String);
+            var every = s[L_SWITCH];
+            var interval = every >= 0 ? every : (to >= 21 ? 7 : 5);
+            // Once: the point that first brings a team to N; or every N points of the set.
+            if (interval >= 100 ? hi == interval - 100 && lo < hi : interval > 0 && (hi + lo) % interval == 0) {
+                s[L_SW] = 1;
+                s[L_LEFT] = 3 - s[L_LEFT];
             }
         }
-        updateServer();
-        updatePoints();
-        record(team.equals("A") ? EV_POINT_A : EV_POINT_B);
+        record(t);
         return {"ok" => true};
     }
 
     private function nextSet() as Void {
         var s = state;
-        s["set"] = (s["set"] as Number) + 1;
-        s["a"] = 0;
-        s["b"] = 0;
-        s["over"] = false;
-        s["ta"] = 0;
-        s["tb"] = 0;
-        var deciding = (s["bestOf"] as Number) == 3 && (s["set"] as Number) == 3;
-        s["to"] = deciding ? 15 : (s["points"] as Number);
-        s["first"] = s["srv"];  // chosen when the last set ended
-        var first = s["srv"] as String;
-        s["pa"] = first.equals("A") ? 1 : 0;
-        s["pb"] = first.equals("B") ? 1 : 0;
+        s[L_SET] += 1;
+        s[L_A] = 0;
+        s[L_B] = 0;
+        s[L_TA] = 0;
+        s[L_TB] = 0;
+        s[L_OVER] = 0;
+        s[L_TO] = s[L_BESTOF] == 3 && s[L_SET] == 3 ? 15 : s[L_POINTS];
+        setFirst(s[L_SRV]);  // chosen when the last set ended
     }
 
-    private function timeout(team as String?) as Dictionary {
-        if (state["win"] != null || state["over"] == true) {
+    //! t: the team (counted, one per set), or 0 for a timeout nobody took.
+    private function timeout(t as Number) as Dictionary {
+        var s = state;
+        if (s[L_WIN] != 0 || s[L_OVER] == 1) {
             return {"ok" => false, "error" => "a timeout is only possible during a set"};
         }
-        if (team != null) {
-            var key = team.equals("A") ? "ta" : "tb";
-            if ((state[key] as Number) >= 1) {
+        if (t > 0) {
+            var k = L_TA - 1 + t;
+            if (s[k] >= 1) {
                 return {"ok" => false, "error" => "no timeouts left"};
             }
-            state[key] = (state[key] as Number) + 1;
-            record(team.equals("A") ? EV_TIMEOUT_A : EV_TIMEOUT_B);
+            s[k] = 1;
+            record(2 + t);
         }
-        state["toAt"] = Time.now().value();
-        state["btEnd"] = null;  // a timeout replaces a running break
+        s[L_TOAT] = Time.now().value();
+        s[L_BTEND] = 0;  // a timeout replaces a running break
         return {"ok" => true};
     }
 
-    //! "p": the serving player's number (0 = no numbers with 1 player).
-    private function updateServer() as Void {
-        var s = state;
-        if ((s["players"] as Number) < 2) {
-            s["p"] = 0;
-            return;
-        }
-        if (s["over"] == true) {
-            s["p"] = 1;  // the next set starts each team's order again
-            return;
-        }
-        var key = (s["srv"] as String).equals("A") ? "pa" : "pb";
-        var cur = s[key] as Number;
-        s["p"] = cur == 0 ? 1 : cur;
+    private function team(s as String) as Number {
+        return s.equals("B") ? 2 : 1;
     }
 
-    //! Set point / match point ("A", "B", "AB" or null), as on the board.
-    private function updatePoints() as Void {
-        var s = state;
-        s["sp"] = null;
-        s["mp"] = null;
-        if (s["win"] != null || s["over"] == true) {
-            return;
-        }
-        var sp = "";
-        var mp = "";
-        var to = s["to"] as Number;
-        var need = (s["bestOf"] as Number) / 2 + 1;
-        var teams = ["A", "B"];
-        for (var i = 0; i < 2; i++) {
-            var t = teams[i];
-            var mine = (s[t.equals("A") ? "a" : "b"] as Number) + 1;
-            var theirs = s[t.equals("A") ? "b" : "a"] as Number;
-            if (mine >= to && mine - theirs >= 2) {
-                sp += t;
-                if ((s[t.equals("A") ? "sa" : "sb"] as Number) + 1 >= need) {
-                    mp += t;
-                }
-            }
-        }
-        s["sp"] = sp.length() > 0 ? sp : null;
-        s["mp"] = mp.length() > 0 ? mp : null;
-    }
-
-    private function copy(d as Dictionary) as Dictionary {
-        var out = {};
-        var keys = d.keys();
-        for (var i = 0; i < keys.size(); i++) {
-            out[keys[i]] = d[keys[i]];
-        }
-        return out;
+    private function name(t as Number) as String? {
+        return t == 1 ? "A" : (t == 2 ? "B" : null);
     }
 }

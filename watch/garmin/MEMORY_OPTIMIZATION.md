@@ -26,7 +26,8 @@ and what is left if a future feature needs more room.
 | 1.8.0 release (`-r`) | 49,483 B | 9,894 B | 62,055 B |
 | 1.8.1 release (`-r`) | 47,046 B | 8,931 B | 58,655 B |
 | 1.9.0 release (`-r`): no Language setting, German / French / Spanish / Greek | 46,639 B | 8,818 B | 58,135 B |
-| **1.10.0 release (`-r`)**: Into the sea screen (Sea.mc, call back, sea lap) | **50,512 B** | **9,256 B** | **62,446 B** |
+| 1.10.0 release (`-r`): Into the sea screen (Sea.mc, call back, sea lap) | 50,512 B | 9,256 B | 62,446 B |
+| **1.10.1 release (`-r`)**: compact LocalBoard | **49,607 B** | **9,136 B** | **61,421 B** |
 
 Static totals include the class table (2,442 B, unchanged by merging
 classes) and exceptions (236 B). Other models, release builds: fēnix 6
@@ -42,8 +43,11 @@ the size of 1.8.0's store package, which ran without problems. Release-build
 harness (every screen, the sea screen with a full 30-minute curve): Instinct 2
 peak **81 KB of 91 KB**. `tools/memsize.py`'s budget went from 60,000 to
 63,000 B with it. Other models, release builds: fēnix 6 63,401 B, Venu 4
-53,321 B. The first item under "More, if needed" (compact LocalBoard) wins
-back the most if a later feature needs room.
+53,321 B.
+
+**1.10.1** compacts LocalBoard (below): 1,025 B less static memory on the
+Instinct 2 (fēnix 6 62,376 B, Venu 4 51,977 B), and about 7 KB less heap at
+the worst moment of a long watch-only match.
 
 ### Match data (watch-only scoring)
 
@@ -53,28 +57,31 @@ match. Within a match only the undo list grows, and `LocalBoard.MAX_EVENTS`
 caps it at 400 steps (older steps are folded into the base). With a board the
 watch keeps no history, only the ~0.9 KB screen snapshot.
 
-Measured in 1.8.1 with a scratch unit test on the Instinct 2 simulator
+Measured with a scratch unit test on the Instinct 2 simulator
 (`System.getSystemStats().usedMemory` around `new LocalBoard` and 0..800
 alternating points; test mode gives the app 8 MB, so only the per-object
 costs are used here):
 
-| Item | 1.8.1 | Compact LocalBoard (below) |
+| Item | 1.8.1 – 1.10.0 (dictionary) | 1.10.1 (compact) |
 |---|---|---|
-| State dictionary (29 keys); three copies held: `state`, `_base`, screen snapshot | ~870 B each, ~2.6 KB | 29-slot array 168 B, ~0.5 KB |
-| One undo step (point or timeout) | ~5 B (Number in an Array) | ~1 B (400-slot ByteArray: 424 B vs 2,024 B) |
-| Undo list at the 400-step cap | ~2.4 KB | ~0.4 KB |
-| Extra while undoing (copy of base + list, replay) | ~4.5 KB | ~1 KB |
-| **Worst case** | **~10 KB** | **~2 KB** |
+| Match state: `state` and `_base` (1.10.1: arrays of 24 Numbers) | ~870 B each, ~1.7 KB | board with both arrays 576 B |
+| Screen snapshot (dictionary for the screen) | ~870 B | ~1.3 KB, 20 keys (built from the array) |
+| One undo step (point, timeout or first server) | ~5 B (Number in an Array) | 1 B (ByteArray) |
+| Undo list at the 400-step cap | ~2.4 KB | 0.4 KB (board after 400 steps: 976 B) |
+| Extra while undoing (copy of base + list, replay) | ~4.5 KB | ~0.6 KB |
+| **Worst case** | **~10 KB** | **~3 KB** |
 
 - Memory stays flat after 400 steps (measured up to 800), so an endless
   deuce cannot run the watch out of memory.
 - A best-of-3 match to 21/21/15 has about 90–110 rallies, a long one with
   deuces 130–150: any real match is undoable back to 0-0.
 - With ~12 KB free above the store build's ~79 KB peak, the heap alone would
-  allow roughly 1,000 undo steps now, or 5,000+ after the compaction; the
+  allow roughly 1,000 undo steps with the dictionary, 5,000+ compact; the
   400 cap, not memory, is the limit.
-- The saved copy (`local`, `localBase`, `localEv` in Storage, ≤ ~2 KB) does
-  not count against the app's memory.
+- The saved copy (`local`, `localBase`, `localEv` in Storage, ≤ ~0.7 KB since
+  1.10.1) does not count against the app's memory. A match saved by 1.10.0
+  or earlier (dictionaries) is not converted: 1.10.1 drops it and starts at
+  0-0 (an app update rarely lands mid-match).
 
 ## Done in 1.8.1 (no visible changes)
 
@@ -99,14 +106,23 @@ costs are used here):
 8. **Budget check:** `tools/memsize.py` fails above 60,000 B (63,000 B since 1.10.0; Instinct 2
    release build).
 
+## Done in 1.10.1 (no visible changes)
+
+**Compact LocalBoard** (watch-only mode): the state is an array of 24
+Numbers (`L_*` fields: teams 1 / 2, flags 0 / 1) instead of a ~29-key
+dictionary, set / match point and the serving player's number are worked out
+only in `snapshot()`, and the undo list is a ByteArray (one byte per step).
+Measured above: 1,025 B static, worst case ~10 → ~3 KB heap. 18 unit tests,
+two new: save and reload with the undo list (and an old saved match dropped),
+and the fold after 400 steps.
+
 ## More, if needed
 
 Roughly in order of value for the risk. Sizes are estimates until measured.
 
 | Option | Saves (est.) | Risk / cost |
 |---|---|---|
-| **Compact LocalBoard state** (watch-only mode): numeric fields instead of a ~29-key dictionary, `_base` as a short array, `snapshot()` with only the displayed keys, undo events in a ByteArray (or packed 4 per Number) instead of one Number per array slot | ~8 KB at the worst moment (undo late in a long match: ~10 → ~2 KB, measured costs above); ~1.5 KB static | Rules code; saved matches (`localBase`, `localEv` in Storage) need a migration; covered by the 16 unit tests, add more for the migration |
-| **Undo without a full replay copy:** `undo()` copies `_base` and slices `_events`; pop in place and rebuild from a reused buffer | ~1–2 KB peak on undo in a long match | Same code as above, do together |
+| **Undo without a replay copy:** `undo()` still copies `_base` (~0.2 KB) and slices `_events` (≤ 0.4 KB) | ~0.6 KB peak on undo in a long match | Small win since 1.10.1 |
 | **Drop unused keys from the BLE state** (`left`, `ta`, `tb` in `BleFrames.decodeState`) and the duplicate `BleLink._lastS` | ~0.3 KB per state update, transient | `BleFramesTest` checks those keys; adjust the test |
 | **Cache settings read every second** (`myTeam()` reads two properties per redraw) | GC churn only | Must refresh on every change path (Setup, phone settings, tournament player) |
 | **More Instinct-only exclusions:** `drawCircle` / `drawHeader` / `MenuTitle` are Instinct-only, the colour helpers never colour there | ~0.5–1 KB on the other models | Low; same pattern as 1.8.1 |
