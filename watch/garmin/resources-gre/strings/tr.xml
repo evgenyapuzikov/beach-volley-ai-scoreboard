@@ -134,5 +134,15 @@
     |MEM=RAM
     |UNDO STEPS=ΒΗΜΑΤΑ ΑΝΑΙΡ.
     |no errors=χωρίς σφάλματα
+    |Into the sea=Στη θάλασσα
+    |temperature, HR=θερμοκρασία, ΣΦ
+    |SEA=ΘΑΛΑΣΣΑ
+    |IN=ΝΕΡΟ
+    |STABLE=ΣΤΑΘΕΡΗ
+    |SETTLING=ΑΛΛΑΖΕΙ
+    |NEXT GAME=ΕΠΟΜ. ΑΓΩΝΑΣ
+    |YOUR GAME=ΣΕΙΡΑ ΣΑΣ
+    |GAME ON=ΣΕ ΕΞΕΛΙΞΗ
+    |BREAK OVER=ΤΕΛΟΣ ΠΑΥΣΗΣ
     |</string>
 </strings>

@@ -134,5 +134,15 @@
     |MEM=MEM.
     |UNDO STEPS=DESHACER
     |no errors=sin errores
+    |Into the sea=Al mar
+    |temperature, HR=temperatura, FC
+    |SEA=MAR
+    |IN=AGUA
+    |STABLE=ESTABLE
+    |SETTLING=CAMBIANDO
+    |NEXT GAME=SIG. PARTIDO
+    |YOUR GAME=TE TOCA
+    |GAME ON=EN JUEGO
+    |BREAK OVER=FIN DESCANSO
     |</string>
 </strings>

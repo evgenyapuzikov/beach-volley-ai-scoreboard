@@ -134,5 +134,15 @@
     |MEM=MEM
     |UNDO STEPS=ANNULLAMENTI
     |no errors=nessun errore
+    |Into the sea=In mare
+    |temperature, HR=temperatura, FC
+    |SEA=MARE
+    |IN=ACQUA
+    |STABLE=STABILE
+    |SETTLING=VARIA
+    |NEXT GAME=FINE GARA
+    |YOUR GAME=TOCCA A TE
+    |GAME ON=SI GIOCA
+    |BREAK OVER=FINE PAUSA
     |</string>
 </strings>
