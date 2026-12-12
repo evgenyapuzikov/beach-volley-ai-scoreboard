@@ -403,6 +403,13 @@ audio AEC and wake word. The log prints free memory after the network start.
    `http://beachref.local` opens from a phone and a laptop, that the PIN
    login takes well under a second (PBKDF2, 10,000 iterations), and the free
    internal SRAM after the network start.
+   First test 2026-12-12 (Android, board alone): `BeachRef-Setup` joined,
+   the admin page opened at `http://192.168.4.1`, a home network added in
+   Settings connected in ~3.5 s (`sta ip ... gw ...`) and the hotspot closed
+   10 s later; `http://beachref.local` then resolved from a Windows laptop on
+   the same network. After 10 minutes: internal SRAM 152 KB free, lowest
+   101 KB. Still to check: the sign-in page popping up by itself (iPhone
+   and Android), the phone hotspot, the PIN login time.
 10. **Secrets encryption:** enable NVS encryption (`nvs_keys` partition, flash
    encryption decision) and move the LLM key and Wi-Fi passwords there; see
    below. Decide on secure boot with signed images at the same time (updates
