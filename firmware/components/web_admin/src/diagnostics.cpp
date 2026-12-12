@@ -133,6 +133,8 @@ std::string EspDiagnostics::info_json() {
   w.kv("psram_free", static_cast<uint64_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
   w.end_object();
   w.key("crash").raw_json(crash_json());
+  const std::string hw = deps_.hardware_json ? deps_.hardware_json() : std::string();
+  w.key("hardware").raw_json(hw.empty() ? "null" : hw);
   w.end_object();
   return std::move(w).str();
 }

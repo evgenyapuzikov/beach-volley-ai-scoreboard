@@ -16,7 +16,7 @@ This guide covers electrical assembly, bench testing, beach-proofing, and court 
 | Item | Exact spec | Included in box |
 | :--- | :--- | :--- |
 | **Outdoor LED panel** | LYSONLED Outdoor P5, `320 × 160 mm`, `64 × 32` px, SMD1921, **1/8 scan**, >4,500 nits, IP65 silicone front | Panel, 16-pin HUB75 flat ribbon cable, 5V power lead, rear silicone sealing gasket |
-| **Controller board** | Waveshare `ESP32-S3-RGB-Matrix` (ESP32-S3-N32R16: 32 MB flash, 16 MB PSRAM; dual MEMS mics + ES7210 echo cancellation; ES8311 codec; HUB75 port; 2-pin 5V output, JST-VH style, rated up to 10 A; SHTC3 temperature/humidity sensor; PCF85063 clock; BOOT and RESET buttons) | Driver board and the **8Ω 5W speaker** (check the rest against the box contents) |
+| **Controller board** | Waveshare `ESP32-S3-RGB-Matrix` (ESP32-S3-N32R16: 32 MB flash, 16 MB PSRAM; dual MEMS mics via ES7210 ADC (echo cancellation in software); ES8311 codec; HUB75 port; 2-pin 5V output, JST-VH style, rated up to 10 A; SHTC3 temperature/humidity sensor; PCF85063 clock; BOOT and RESET buttons) | Driver board and the **8Ω 5W speaker** (check the rest against the box contents) |
 
 ### Local consumables & mounting checklist
 Grab these small parts locally before assembly:

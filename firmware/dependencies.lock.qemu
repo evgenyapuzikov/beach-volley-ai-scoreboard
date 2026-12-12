@@ -15,6 +15,16 @@ dependencies:
     - esp32c6
     - esp32p4
     version: 0.4.0
+  espressif/esp_codec_dev:
+    component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.6.2
   espressif/esp_lcd_qemu_rgb:
     component_hash: e8981dd7399504a5ab647ce28a4876f8467c03b759895f50c24f0cb6095faaa0
     dependencies:
@@ -51,10 +61,11 @@ dependencies:
     version: 1.23.3
 direct_dependencies:
 - esphome/esp-hub75
+- espressif/esp_codec_dev
 - espressif/esp_lcd_qemu_rgb
 - espressif/mdns
 - idf
 - joltwallet/littlefs
-manifest_hash: e99cceb32c53483636ad0e22fa4a8412a3f3b2c12f9f157b98f503b963a14cbc
+manifest_hash: 0f9a4cc2669d9116b2b6d4a19611de3206b23dcf056f466ca718ed4e7c55ffeb
 target: esp32s3
 version: 3.0.0

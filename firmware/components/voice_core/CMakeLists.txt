@@ -1,5 +1,6 @@
 # voice_core — pure C++17 voice referee logic (no platform headers):
-# LLM tool dispatch onto MatchEngine and the commentary/banter policy.
+# LLM tool dispatch onto MatchEngine, the commentary/banter policy, and PCM
+# helpers (WAV files, synthesized test sounds, levels).
 # The device audio pipeline (wake word, I2S, LLM transport) lives in
 # voice_agent/ (Phase 4) and uses this component.
 
@@ -7,6 +8,7 @@ set(VOICE_CORE_SOURCES
     src/tool_dispatcher.cpp
     src/commentary.cpp
     src/local_commands.cpp
+    src/pcm.cpp
 )
 
 if(ESP_PLATFORM)

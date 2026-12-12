@@ -147,6 +147,24 @@ class Diagnostics {
   virtual std::string log_text() = 0;
   /// Erases the saved crash report; false if there was none.
   virtual bool clear_crash() = 0;
+
+  // Audio check (POST /debug/sound, GET /debug/mic). Boards without audio
+  // keep the defaults: both routes answer 404.
+  virtual bool has_audio() { return false; }
+  /// Plays a test sound ("whistle", "tone") to the end; false if the name is
+  /// unknown or playing failed.
+  virtual bool play_test_sound(const std::string& name) {
+    (void)name;
+    return false;
+  }
+  /// Records `seconds` (1..5) from the microphones into a WAV file, playing
+  /// test sound `sound` meanwhile unless it is ""; false if recording failed.
+  virtual bool record_wav(int seconds, const std::string& sound, std::string* wav) {
+    (void)seconds;
+    (void)sound;
+    (void)wav;
+    return false;
+  }
 };
 
 struct SavedNetwork {

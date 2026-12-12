@@ -117,6 +117,21 @@ struct FakeDiagnostics : Diagnostics {
     crash = false;
     return had;
   }
+  bool audio = true;
+  std::vector<std::string> played;
+  int recorded_seconds = 0;
+  std::string recorded_sound;
+  bool has_audio() override { return audio; }
+  bool play_test_sound(const std::string& name) override {
+    played.push_back(name);
+    return true;
+  }
+  bool record_wav(int seconds, const std::string& sound, std::string* wav) override {
+    recorded_seconds = seconds;
+    recorded_sound = sound;
+    *wav = std::string("RIFF\0\x01", 6);
+    return true;
+  }
 };
 
 struct FakeNetwork : Network {
@@ -1164,6 +1179,39 @@ TEST_F(AdminCoreTest, DebugNeedsThePinAndClearsTheCrash) {
   EXPECT_EQ(req("DELETE", "/api/v1/debug/crash").status, 404);
   EXPECT_TRUE(parse(req("GET", "/api/v1/debug")).get("info")->get("crash")->is(JsonValue::Type::Null));
   EXPECT_EQ(req("GET", "/api/v1/debug/other").status, 404);
+}
+
+TEST_F(AdminCoreTest, DebugAudioCheck) {
+  set_pin("1234");
+  const std::string session = cookie;
+  cookie.clear();
+  EXPECT_EQ(req("POST", "/api/v1/debug/sound", "{}").status, 401);
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic").status, 401);
+  cookie = session;
+  EXPECT_EQ(req("POST", "/api/v1/debug/sound", "{}").status, 200);
+  EXPECT_EQ(req("POST", "/api/v1/debug/sound", R"({"sound":"tone"})").status, 200);
+  EXPECT_EQ(req("POST", "/api/v1/debug/sound", R"({"sound":"airhorn"})").status, 400);
+  EXPECT_EQ(req("POST", "/api/v1/debug/sound", R"({"sound":1})").status, 400);
+  EXPECT_EQ(diagnostics.played, (std::vector<std::string>{"whistle", "tone"}));
+  const HttpResponse wav = req("GET", "/api/v1/debug/mic");
+  EXPECT_EQ(wav.status, 200);
+  EXPECT_EQ(wav.content_type, "audio/wav");
+  EXPECT_EQ(wav.body, std::string("RIFF\0\x01", 6)) << "binary body kept as is";
+  EXPECT_EQ(diagnostics.recorded_seconds, 3);
+  EXPECT_EQ(diagnostics.recorded_sound, "");
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic?sound=whistle&seconds=2").status, 200);
+  EXPECT_EQ(diagnostics.recorded_sound, "whistle");
+  EXPECT_EQ(diagnostics.recorded_seconds, 2);
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic?sound=boom").status, 400);
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic?seconds=5").status, 200);
+  EXPECT_EQ(diagnostics.recorded_seconds, 5);
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic?seconds=6").status, 400);
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic?seconds=0").status, 400);
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic?seconds=").status, 400);
+  EXPECT_EQ(req("GET", "/api/v1/debug/sound").status, 405);
+  diagnostics.audio = false;
+  EXPECT_EQ(req("POST", "/api/v1/debug/sound", "{}").status, 404);
+  EXPECT_EQ(req("GET", "/api/v1/debug/mic").status, 404);
 }
 
 TEST_F(AdminCoreTest, DebugWithoutDiagnosticsIs404) {

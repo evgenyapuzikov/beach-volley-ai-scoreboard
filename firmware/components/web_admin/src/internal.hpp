@@ -71,9 +71,20 @@ class EspRandom : public admin::Random {
 /// and the log lines captured by start_log_capture().
 class EspDiagnostics : public admin::Diagnostics {
  public:
+  explicit EspDiagnostics(const Deps& deps) : deps_(deps) {}
   std::string info_json() override;
   std::string log_text() override;
   bool clear_crash() override;
+  bool has_audio() override { return deps_.has_audio && deps_.has_audio(); }
+  bool play_test_sound(const std::string& name) override {
+    return deps_.play_test_sound && deps_.play_test_sound(name);
+  }
+  bool record_wav(int seconds, const std::string& sound, std::string* wav) override {
+    return deps_.record_wav && deps_.record_wav(seconds, sound, wav);
+  }
+
+ private:
+  Deps deps_;
 };
 
 // ---- firmware updates (ota.cpp) ----

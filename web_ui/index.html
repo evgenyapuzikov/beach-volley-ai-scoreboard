@@ -215,6 +215,11 @@
         <p class="hint">Full report over USB: <code>idf.py coredump-info</code></p>
         <button id="dbgClearCrash" class="danger">Clear crash report</button>
       </div>
+      <div id="dbgAudio" hidden>
+        <p class="hint">Audio check: play a sound, or record the mics for 3 s (with the whistle: the speaker's echo).</p>
+        <div class="row"><button id="dbgWhistle">Whistle</button><button id="dbgTone">Tone</button><button id="dbgRec">Record</button><button id="dbgRecEcho">Record + whistle</button></div>
+        <div class="row" id="dbgRecOut" hidden><audio id="dbgPlayer" controls></audio><a id="dbgSave" download="beachref-mic.wav">Save WAV</a></div>
+      </div>
       <pre id="dbgLog" class="log"></pre>
       <div class="row"><button id="dbgRefresh">Refresh</button><button id="dbgCopy">Copy log</button></div>
     </details>

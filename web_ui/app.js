@@ -462,6 +462,10 @@ async function loadDebug() {
     rows.push(["Internal RAM free", `${kb(i.heap.internal_free)} (lowest ${kb(i.heap.internal_min_free)}, largest block ${kb(i.heap.internal_largest)})`]);
     rows.push(["PSRAM free", kb(i.heap.psram_free)]);
   }
+  const hw = i.hardware || {};
+  if (hw.i2c) rows.push(["I2C devices", hw.i2c.length ? hw.i2c.join(" ") : "none"]);
+  if (hw.audio != null) rows.push(["Audio", hw.audio ? "ready" : "not working (see the log)"]);
+  $("dbgAudio").hidden = !hw.audio;
   $("dbgInfo").innerHTML = rows.filter((x) => x[1] != null).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   const c = i.crash;
   $("dbgCrash").hidden = !c;
@@ -473,6 +477,25 @@ async function loadDebug() {
   const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
   log.textContent = r.log || "";
   if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+// Audio check: POST /debug/sound, GET /debug/mic (a WAV file, not JSON).
+async function recordMic(sound) {
+  const q = `/debug/mic?seconds=3${sound ? "&sound=" + sound : ""}`;
+  toast("Recording 3 s...");
+  let res = await fetch(API + q, { credentials: "same-origin" }).catch(() => null);
+  if (res && res.status === 401 && (await login())) res = await fetch(API + q, { credentials: "same-origin" }).catch(() => null);
+  if (!res || !res.ok) {
+    const d = res ? await res.json().catch(() => ({})) : {};
+    toast(d.error || "Recording failed");
+    return;
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if ($("dbgPlayer").src) URL.revokeObjectURL($("dbgPlayer").src);
+  $("dbgPlayer").src = url;
+  $("dbgSave").href = url;
+  $("dbgRecOut").hidden = false;
+  loadDebug();  // the log has the mic levels
 }
 
 // ---- Firmware update (PIN): POST /firmware with the app image, then the board restarts ----------
@@ -570,6 +593,10 @@ function wire() {
     if (await tryApi("POST", "/firmware/go-back", {})) waitForRestart(`Going back to ${fwInfo.other.version}.`);
   };
   $("dbgRefresh").onclick = loadDebug;
+  $("dbgWhistle").onclick = () => tryApi("POST", "/debug/sound", { sound: "whistle" });
+  $("dbgTone").onclick = () => tryApi("POST", "/debug/sound", { sound: "tone" });
+  $("dbgRec").onclick = () => recordMic("");
+  $("dbgRecEcho").onclick = () => recordMic("whistle");
   $("dbgCopy").onclick = async () => {
     try {
       await navigator.clipboard.writeText($("dbgLog").textContent);

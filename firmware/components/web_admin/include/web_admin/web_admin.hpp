@@ -30,6 +30,14 @@ struct Deps {
   /// The tournament changed (docs/tournament.md), also once at start: a copy
   /// for the panel, and whether its screens cover the scoreboard.
   std::function<void(const tournament::Tournament& t, bool on_board)> tournament;
+  /// Audio check for the admin page's Debug section (admin::Diagnostics):
+  /// whether the speaker and mics work, play a test sound, record a WAV.
+  /// Empty: the board has no audio (QEMU).
+  std::function<bool()> has_audio;
+  std::function<bool(const std::string& sound)> play_test_sound;
+  std::function<bool(int seconds, const std::string& sound, std::string* wav)> record_wav;
+  /// Extra JSON object for GET /debug ("hardware"), e.g. the I2C scan; "null" if empty.
+  std::function<std::string()> hardware_json;
 };
 
 /// Copies every log line into a 16 KB buffer in PSRAM for the admin page's

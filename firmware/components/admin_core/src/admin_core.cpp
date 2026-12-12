@@ -732,6 +732,43 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
       if (!p_.diagnostics->clear_crash()) return error(404, "no crash report");
       return ok_empty();
     }
+    // Audio check. Both block the API while they run (a few seconds).
+    if (parts.size() == 2 && (parts[1] == "sound" || parts[1] == "mic")) {
+      if (!p_.diagnostics->has_audio()) return error(404, "no audio on this board");
+      if (parts[1] == "sound" && m == "POST") {
+        JsonValue body;
+        HttpResponse err;
+        if (!body_object(req.body, &body, &err)) return err;
+        std::string sound = "whistle";
+        if (const JsonValue* s = body.get("sound")) {
+          if (!s->is(JsonValue::Type::String)) return error(400, "sound must be a string");
+          sound = s->text;
+        }
+        if (sound != "whistle" && sound != "tone") return error(400, "sound must be whistle or tone");
+        if (!p_.diagnostics->play_test_sound(sound)) return error(500, "playing failed (see the log)");
+        return ok_empty();
+      }
+      if (parts[1] == "mic" && m == "GET") {
+        int seconds = 3;
+        const auto q = parse_query(query);
+        if (const auto it = q.find("seconds"); it != q.end()) {
+          const std::string& s = it->second;
+          if (s.size() != 1 || s[0] < '1' || s[0] > '5') return error(400, "seconds must be 1..5");
+          seconds = s[0] - '0';
+        }
+        std::string sound;  // optional: play it meanwhile (speaker echo check)
+        if (const auto it = q.find("sound"); it != q.end()) {
+          sound = it->second;
+          if (sound != "whistle" && sound != "tone") return error(400, "sound must be whistle or tone");
+        }
+        HttpResponse r;
+        if (!p_.diagnostics->record_wav(seconds, sound, &r.body)) return error(500, "recording failed (see the log)");
+        r.content_type = "audio/wav";
+        r.headers.push_back({"Content-Disposition", "attachment; filename=\"beachref-mic.wav\""});
+        return r;
+      }
+      return error(405, "method not allowed");
+    }
     return error(404, "not found");
   }
   if (head == "firmware") {
