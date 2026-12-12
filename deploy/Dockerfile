@@ -4,16 +4,16 @@
 #   docker build -f deploy/Dockerfile -t beachref-sim .      (from the repo root)
 #
 # Contents: the native beachref_sim (the board's C++ engine, display and admin
-# code), the Python server and pages, prompts/, synthetic reply clips and the
-# small English Vosk model. No secrets: the Gemini key comes from the
+# code), the Python server and pages, prompts/ (with the board's reply clips) and
+# the small English Vosk model. No secrets: the Gemini key comes from the
 # environment at run time.
 
 ARG PYTHON_IMAGE=python:3.12-slim-trixie
 
-# ---- 1. build beachref_sim, the reply clips and fetch the Vosk model --------------------
+# ---- 1. build beachref_sim and fetch the Vosk model ---------------------------------------
 FROM ${PYTHON_IMAGE} AS build
 RUN apt-get update \
- && apt-get install -y --no-install-recommends g++ cmake ninja-build espeak-ng sox curl unzip ca-certificates \
+ && apt-get install -y --no-install-recommends g++ cmake ninja-build curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY CMakeLists.txt ./
@@ -28,10 +28,7 @@ RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBEACHREF_BUILD_TES
  && cmake --build build --target beachref_sim \
  && strip build/simulator/beachref_sim
 
-COPY prompts prompts
-COPY simulator/voice/make_clips.py simulator/voice/make_clips.py
-RUN python simulator/voice/make_clips.py --out /out/clips
-
+RUN mkdir -p /out
 ARG VOSK_MODEL=vosk-model-small-en-us-0.15
 ARG VOSK_SHA256=30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498
 RUN curl -fsSL -o /tmp/model.zip "https://alphacephei.com/vosk/models/${VOSK_MODEL}.zip" \
@@ -57,7 +54,6 @@ COPY web_ui web_ui
 COPY simulator/server.py simulator/server.py
 COPY simulator/web simulator/web
 COPY simulator/voice/*.py simulator/voice/
-COPY --from=build /out/clips simulator/voice/clips
 
 USER beachref
 VOLUME /data

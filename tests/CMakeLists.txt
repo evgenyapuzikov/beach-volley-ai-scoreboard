@@ -57,11 +57,31 @@ add_executable(voice_core_tests
   voice_core/test_commentary.cpp
   voice_core/test_local_commands.cpp
   voice_core/test_pcm.cpp
+  voice_core/test_announcer.cpp
+  voice_core/test_clip_pack.cpp
 )
 target_link_libraries(voice_core_tests PRIVATE beachref::voice_core GTest::gtest_main)
 target_include_directories(voice_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(voice_core_tests PRIVATE
   BEACHREF_PROMPTS_DIR="${PROJECT_SOURCE_DIR}/prompts")
+# The clip pack the firmware embeds, built the same way (pack_clips.py fails
+# the build if a clip is missing); ClipPack.RealPackHasEveryClip reads it.
+find_package(Python3 3.8 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  file(GLOB clip_wavs CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/prompts/clips/*.wav")
+  set(clip_pack "${CMAKE_CURRENT_BINARY_DIR}/clips.bin")
+  set(pack_script "${PROJECT_SOURCE_DIR}/firmware/components/voice_agent/tools/pack_clips.py")
+  add_custom_command(
+    OUTPUT "${clip_pack}"
+    COMMAND ${Python3_EXECUTABLE} "${pack_script}" "${PROJECT_SOURCE_DIR}/prompts/clips.json"
+            "${PROJECT_SOURCE_DIR}/prompts/clips" "${clip_pack}"
+    DEPENDS "${pack_script}" "${PROJECT_SOURCE_DIR}/prompts/clips.json" ${clip_wavs}
+    COMMENT "pack prompts/clips"
+    VERBATIM)
+  add_custom_target(voice_core_clip_pack DEPENDS "${clip_pack}")
+  add_dependencies(voice_core_tests voice_core_clip_pack)
+  target_compile_definitions(voice_core_tests PRIVATE BEACHREF_CLIP_PACK="${clip_pack}")
+endif()
 gtest_discover_tests(voice_core_tests DISCOVERY_TIMEOUT 60)
 
 add_executable(tournament_tests

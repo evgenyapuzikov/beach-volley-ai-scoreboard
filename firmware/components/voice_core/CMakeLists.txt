@@ -9,6 +9,8 @@ set(VOICE_CORE_SOURCES
     src/commentary.cpp
     src/local_commands.cpp
     src/pcm.cpp
+    src/announcer.cpp
+    src/clip_pack.cpp
 )
 
 if(ESP_PLATFORM)

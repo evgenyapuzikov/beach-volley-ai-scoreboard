@@ -205,6 +205,7 @@ AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(
   if (p_.store->get("players", &players) && !players.empty()) p_.match->players_load(players);
   p_.match->set_commentary(settings_.commentary);
   p_.match->set_brightness(brightness_percent());
+  p_.match->set_volume(settings_.volume);
   p_.match->set_digit_look(settings_.digit_font, settings_.digit_style);
 }
 
@@ -942,6 +943,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     settings_ = s;
     p_.match->set_commentary(settings_.commentary);
     p_.match->set_brightness(brightness_percent());
+    p_.match->set_volume(settings_.volume);
     p_.match->set_digit_look(settings_.digit_font, settings_.digit_style);
     save("settings");
     return json_response(200, R"({"ok":true,"settings":)" + settings_json() + "}");

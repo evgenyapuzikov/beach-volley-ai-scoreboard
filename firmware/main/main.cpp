@@ -37,6 +37,7 @@
 #include "board_pins.hpp"
 #include "driver/i2c_master.h"
 #include "voice_agent/audio_io.hpp"
+#include "voice_agent/clip_player.hpp"
 #include "voice_core/pcm.hpp"
 #endif
 
@@ -148,6 +149,7 @@ void demo_task(void* arg) {
 // ---- I2C bus and audio ----------------------------------------------------------
 
 voice::AudioIo g_audio;
+voice::ClipPlayer g_clips;
 std::string g_i2c_devices = "[]";  // JSON array of the addresses that answered
 
 i2c_master_bus_handle_t start_i2c() {
@@ -185,11 +187,40 @@ std::vector<int16_t> test_sound(const std::string& name) {
   return voice::referee_whistle(voice::AudioIo::kSampleRate);
 }
 
-void start_audio(web::Deps& deps) {
+/// What the board says when the network changes: connecting (first try
+/// only), connected, lost, setup hotspot. Repeats of a state stay quiet.
+void say_link_state(web::LinkState state) {
+  static bool known = false;
+  static web::LinkState last = web::LinkState::Connecting;
+  if (known && state == last) return;
+  const bool was_connected = known && last == web::LinkState::Connected;
+  known = true;
+  last = state;
+  switch (state) {
+    case web::LinkState::Connecting: g_clips.say({was_connected ? "wifi_lost" : "wifi_connecting"}); break;
+    case web::LinkState::Connected: g_clips.say({"wifi_connected"}); break;
+    case web::LinkState::Setup: g_clips.say({"setup_hotspot"}); break;
+  }
+}
+
+void start_audio(fw::EngineHost& host, web::Deps& deps) {
   i2c_master_bus_handle_t bus = start_i2c();
   const voice::AudioPins pins{board::kI2sMclk, board::kI2sBclk, board::kI2sWs,
                               board::kI2sDout, board::kI2sDin,  board::kAudioPaEnable};
-  if (!bus || !g_audio.begin(bus, pins)) ESP_LOGE(kTag, "audio failed to start (see above); the board stays silent");
+  if (!bus || !g_audio.begin(bus, pins)) {
+    ESP_LOGE(kTag, "audio failed to start (see above); the board stays silent");
+  } else if (g_clips.begin(&g_audio)) {
+    g_clips.say({"startup"});
+    // Scores and calls after every point / undo / new match (any source),
+    // the whistle when a timeout or break runs out; the admin volume.
+    host.set_speech_listener([](const std::vector<std::string>& clips) { g_clips.say(clips); });
+    host.set_volume_listener([](int percent) { g_audio.set_volume(percent); });
+    auto panel_link_state = deps.link_state;
+    deps.link_state = [panel_link_state](web::LinkState state) {
+      if (panel_link_state) panel_link_state(state);
+      say_link_state(state);
+    };
+  }
   deps.has_audio = [] { return g_audio.ready(); };
   deps.play_test_sound = [](const std::string& name) { return g_audio.play(test_sound(name)); };
   deps.record_wav = [](int seconds, const std::string& sound, std::string* wav) {
@@ -270,7 +301,7 @@ extern "C" void app_main(void) {
                                                               : display::WifiState::Disconnected);
   };
 #if !CONFIG_BEACHREF_TARGET_QEMU
-  start_audio(deps);
+  start_audio(host, deps);
   log_memory("after audio start");
 #endif
   if (!web::start(deps)) ESP_LOGE(kTag, "network start incomplete (see log above); the scoreboard keeps running");

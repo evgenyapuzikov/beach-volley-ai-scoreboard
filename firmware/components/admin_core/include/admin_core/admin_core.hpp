@@ -109,6 +109,8 @@ class MatchBackend {
   /// Panel brightness chosen in the settings (day or sunset value), percent
   /// 1..100; the board applies its overheat dimming on top.
   virtual void set_brightness(int percent) { (void)percent; }
+  /// Speaker volume from the settings, percent 0..100 (0 = mute).
+  virtual void set_volume(int percent) { (void)percent; }
   /// Score digit font ("varsity" / "classic") and style ("bevel_3d",
   /// "bevel", "gradient", "shadow", "flat"): display::parse_digit_font/style.
   virtual void set_digit_look(const std::string& font, const std::string& style) {
