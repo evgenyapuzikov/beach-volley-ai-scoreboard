@@ -5,8 +5,10 @@
 
 CONFIG_IDF_TARGET="esp32s3"
 
-# Flash: 32 MB. VERIFY flash mode on the board (quad vs octal flash).
+# Flash: 32 MB octal (OPI, 1.8 V), confirmed on the board (esptool flash-id:
+# manufacturer c2 device 8039, "Flash type set in eFuse: octal").
 CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+CONFIG_ESPTOOLPY_OCT_FLASH=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
