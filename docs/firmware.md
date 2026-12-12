@@ -2,8 +2,9 @@
 
 `firmware/` is the ESP-IDF project for the Waveshare ESP32-S3-RGB-Matrix.
 It builds in CI and drives the scoreboard, the admin page and Wi-Fi end to
-end in code, but has **not run on hardware yet** (Phase 4A skeleton, 4B-2
-network).
+end in code. **First boot on the real board: 2026-12-12** (board alone, no
+panel yet): octal flash and PSRAM, LittleFS, the setup hotspot, the HTTP
+server and the HUB75 driver all start (see the bring-up checklist).
 
 ## Build
 
@@ -108,12 +109,12 @@ What to use when, from the first flash to a closed box on the beach:
 
 ### Connect the board (Windows + WSL)
 
-The ESP32-S3 has a built-in USB port that is a serial port and a JTAG
-debugger at the same time (`USB JTAG/serial debug unit`, USB ID `303a:1001`);
-the board's USB-C is expected to be wired to it (WS-PROD: "power, flashing and
-debugging"; confirm at bring-up). Nothing else is needed: no USB-UART adapter,
-no JTAG probe. If Windows shows a `CH340` / `CP210x` port instead, the board has
-a USB-UART chip: flashing and the log work the same, JTAG does not.
+The board has two USB-C ports: **USB** and **Power**. Use **USB**: it is
+wired to the ESP32-S3's built-in USB, which is a serial port and a JTAG
+debugger at the same time (Windows: `USB JTAG/serial debug unit`, USB ID
+`303a:1001`, plus a `USB Serial Device (COMn)`; confirmed). It also powers the
+board alone from a laptop. **Power** is for the powerbank once the panel is
+connected. Nothing else is needed: no USB-UART adapter, no JTAG probe.
 
 We build in WSL, which does not see USB devices by itself. Pass the port in
 with [usbipd-win](https://github.com/dorssel/usbipd-win):
@@ -138,11 +139,21 @@ ls /dev/ttyACM*                  # the board: /dev/ttyACM0
 and flash, and without it the port would vanish from WSL after the first
 flash.
 
-**Without usbipd:** build in WSL, flash from Windows with esptool
-(`py -m pip install esptool`), in the build folder (`\\wsl$\Ubuntu\home\<you>\...\firmware\build`):
-`py -m esptool --chip esp32s3 -p COM5 -b 460800 write-flash "@flash_args"`.
+**Without usbipd** (how the first flash was done): build in WSL, flash from
+Windows with esptool (`py -m pip install --user esptool`), in the build folder
+(`\\wsl$\Ubuntu\home\<you>\...\firmware\build`, or a copy of `flash_args`,
+`bootloader/`, `partition_table/`, `ota_data_initial.bin` and `beachref.bin`):
+`py -m esptool --chip esp32s3 -p COM3 -b 921600 write-flash "@flash_args"`.
 Any serial terminal (PuTTY, 115200 baud) then shows the log, but without the
-backtrace decoding of `idf.py monitor`.
+backtrace decoding of `idf.py monitor`. To reset the board from a script with
+pyserial on Windows, write DTR after every RTS change (`s.rts = True; s.dtr =
+s.dtr`): Windows applies an RTS change only together with DTR (esptool does
+the same); without it the reset never happens and the port stays silent.
+
+**Before the first flash, keep the factory image:** `py -m esptool -p COM3 -b
+921600 read-flash 0 0x2000000 factory.bin` (32 MB, about 3 minutes); then
+`erase-flash` once, so the demo's leftovers in NVS and the file-system area
+do not meet our firmware. `write-flash 0 factory.bin` restores it.
 
 ### Flash and watch the log
 
@@ -350,8 +361,18 @@ audio AEC and wake word. The log prints free memory after the network start.
    from a laptop port. Before the panel arrives: flash the board alone (see
    "Flash and debug"); the admin page's **Board view** shows the scoreboard
    the panel would show.
-2. **Flash / PSRAM:** confirm the module's flash mode (quad vs octal) and that
-   the boot log reports 16 MB octal PSRAM; fix `sdkconfig.defaults` if not.
+2. **Flash / PSRAM:** done 2026-12-12. esptool `flash-id`: ESP32-S3 (QFN56)
+   rev v0.2, 32 MB **octal** flash (Macronix `c2`/`8039`, 1.8 V, set in
+   eFuse), embedded 16 MB PSRAM (AP, 1.8 V). `sdkconfig.defaults` now sets
+   `CONFIG_ESPTOOLPY_OCT_FLASH` (off again in `sdkconfig.qemu`). Boot log:
+   `spi_flash: detected chip: mxic (opi)`, `flash io: opi_dtr`, `Found 16MB
+   PSRAM device`, `Speed: 80MHz`, memory test OK. (The bootloader's
+   `SPI Mode : SLOW READ` is normal for octal flash; the app switches to
+   OPI DTR.) The PSRAM memory test costs ~0.8 s of boot time
+   (`CONFIG_SPIRAM_MEMTEST`); keep it until the board has proven itself.
+   First boot, board alone: internal SRAM free 308 KB at boot, 194 KB after
+   the network, 169 KB after the panel driver (largest block 98 KB); PSRAM
+   16.3 MB free. Restart reason after a USB reset: `usb`.
 3. **Panel:** the boot screen should scroll `BEACHREF.LOCAL`, then the demo
    match runs. Scrambled rows → switch scan wiring (FULL ↔ INTERLEAVED). Dark
    panel → shift driver FM6126A. Wrong colours → check the R/G/B mapping.
@@ -382,6 +403,13 @@ audio AEC and wake word. The log prints free memory after the network start.
    `http://beachref.local` opens from a phone and a laptop, that the PIN
    login takes well under a second (PBKDF2, 10,000 iterations), and the free
    internal SRAM after the network start.
+   First test 2026-12-12 (Android, board alone): `BeachRef-Setup` joined,
+   the admin page opened at `http://192.168.4.1`, a home network added in
+   Settings connected in ~3.5 s (`sta ip ... gw ...`) and the hotspot closed
+   10 s later; `http://beachref.local` then resolved from a Windows laptop on
+   the same network. After 10 minutes: internal SRAM 152 KB free, lowest
+   101 KB. Still to check: the sign-in page popping up by itself (iPhone
+   and Android), the phone hotspot, the PIN login time.
 10. **Secrets encryption:** enable NVS encryption (`nvs_keys` partition, flash
    encryption decision) and move the LLM key and Wi-Fi passwords there; see
    below. Decide on secure boot with signed images at the same time (updates

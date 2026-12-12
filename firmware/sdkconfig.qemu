@@ -5,6 +5,8 @@
 # Espressif QEMU emulates at most 16 MB of flash: its own partition table with
 # 3 MB app slots (the board's has 6 MB slots on 32 MB flash).
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# QEMU emulates quad flash, not the board's octal flash.
+# CONFIG_ESPTOOLPY_OCT_FLASH is not set
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_qemu.csv"
 # QEMU's octal PSRAM model crashes QEMU when the bootloader writes to flash;
 # with rollback the bootloader writes the trial state after every update. So
