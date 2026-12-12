@@ -19,6 +19,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "admin_core/admin_core.hpp"
 #include "display_ui/banner_director.hpp"
@@ -48,6 +49,9 @@ struct Snapshot {
 class EngineHost : public admin::MatchBackend {
  public:
   using ToolListener = std::function<void(const std::string& result_json)>;
+  /// Clip ids to say (prompts/clips.json); must only queue them (called from
+  /// the display task too).
+  using SpeechListener = std::function<void(const std::vector<std::string>& clips)>;
 
   /// `max_brightness`: panel level (0..255) for a 100 % setting (Kconfig).
   EngineHost(uint64_t now_ms, int max_brightness, const display::ThermalLimits& limits = {});
@@ -64,6 +68,12 @@ class EngineHost : public admin::MatchBackend {
 
   /// Set once at startup, before other tasks call tools.
   void set_tool_listener(ToolListener listener) { listener_ = std::move(listener); }
+  /// Set once at startup: what the board says by itself (voice::announce
+  /// after real tool calls, never for the demo match; the whistle when a
+  /// timeout or break runs out).
+  void set_speech_listener(SpeechListener listener) { speech_ = std::move(listener); }
+  /// Set once at startup: the admin volume setting (0..100) changed.
+  void set_volume_listener(std::function<void(int)> listener) { volume_ = std::move(listener); }
 
   /// Copy of everything the display needs at `now_ms` (also advances the
   /// banner queue, which is driven by the point counter).
@@ -103,6 +113,7 @@ class EngineHost : public admin::MatchBackend {
   bool players_load(const std::string& json) override;
   void set_commentary(const std::string& level) override;
   void set_brightness(int percent) override;
+  void set_volume(int percent) override;
   void set_digit_look(const std::string& font, const std::string& style) override;
   int timeout_seconds_left() override;
   int break_seconds_left() override;
@@ -137,6 +148,9 @@ class EngineHost : public admin::MatchBackend {
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;
   ToolListener listener_;
+  SpeechListener speech_;
+  std::function<void(int)> volume_;
+  uint32_t whistles_ = 0;  // banners_.timeouts_over() already whistled
   int max_brightness_;
   int brightness_pct_ = 100;
   display::DigitLook digits_ = display::kBoardDigitLook;  // admin settings digit_font / digit_style

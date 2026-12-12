@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Offline spoken replies: play a list of clip ids (prompts/clips.json), the
-way the board will without an LLM. WAV files come from make_clips.py
-(simulator/voice/clips/<id>.wav, git-ignored); without them the words are
-printed instead.
+way the board will without an LLM. WAV files: prompts/clips/<id>.wav (the
+board's own clips, made by make_clips.py with Gemini TTS); without them the
+words are printed instead.
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CLIP_DIR = HERE / "clips"
 PROMPTS = HERE.parents[1] / "prompts"
+CLIP_DIR = PROMPTS / "clips"
 
 
 def load_clips() -> dict[str, str]:

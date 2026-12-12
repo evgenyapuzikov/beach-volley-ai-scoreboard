@@ -94,6 +94,8 @@ struct FakeMatch : MatchBackend {
   int brightness = -1;
   std::string climate = "null";
   void set_brightness(int percent) override { brightness = percent; }
+  int volume = -1;
+  void set_volume(int percent) override { volume = percent; }
   std::string digit_look;  // "font/style" last applied
   void set_digit_look(const std::string& font, const std::string& style) override { digit_look = font + "/" + style; }
   std::string climate_json() override { return climate; }
@@ -479,6 +481,17 @@ TEST_F(AdminCoreTest, HistoryRecordedOnMatchWon) {
   EXPECT_EQ(parse(req("GET", "/api/v1/history")).get("history")->items.size(), AdminCore::kMaxHistory);
   EXPECT_EQ(req("DELETE", "/api/v1/history").status, 200);
   EXPECT_EQ(req("GET", "/api/v1/history").body, R"({"ok":true,"history":[]})");
+}
+
+TEST_F(AdminCoreTest, VolumeSettingReachesTheBoard) {
+  EXPECT_EQ(match.volume, 70);  // default applied at start
+  ASSERT_EQ(req("PUT", "/api/v1/settings", R"({"volume":25})").status, 200);
+  EXPECT_EQ(match.volume, 25);
+  EXPECT_EQ(req("PUT", "/api/v1/settings", R"({"volume":101})").status, 400);
+  EXPECT_EQ(match.volume, 25);
+  match.volume = -1;
+  AdminCore reloaded(ports);
+  EXPECT_EQ(match.volume, 25);
 }
 
 TEST_F(AdminCoreTest, BrightnessSettingReachesTheBoard) {

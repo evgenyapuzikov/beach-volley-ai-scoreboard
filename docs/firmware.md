@@ -394,9 +394,18 @@ audio AEC and wake word. The log prints free memory after the network start.
 7. **Voice (4C):** ESP-SR audio front end + wake word ("Hi ESP" first; "Hey
    Ref" needs Espressif's customization service or a MultiNet wake phrase) +
    MultiNet loaded from `prompts/commands.json` (`esp_mn_commands_add`),
-   feeding `voice::CommandRouter`; clips from `prompts/clips.json` on
-   LittleFS (about 0.9 MB as 16 kHz WAV) played through the ES8311. Check the
-   MultiNet model size against the 4 MB `model` partition.
+   feeding `voice::CommandRouter`. Check the MultiNet model size against the
+   4 MB `model` partition. Done (step 2, 2026-12-12): the reply clips
+   (`prompts/clips/*.wav`, Gemini TTS voice "Puck", made by
+   `simulator/voice/make_clips.py`) are packed at build time
+   (`voice_agent/tools/pack_clips.py`, same peak loudness, 5 ms fades) and
+   embedded in the app (2.7 MB; the app is 4.3 MB of the 6 MB slot; QEMU
+   builds leave them out). `voice_agent::ClipPlayer` says them: the score
+   after every point / undo, "new match", "sides switched" (`voice::announce`,
+   by the commentary level; never for the demo match), the whistle when a
+   timeout or break runs out, and at start "Beach Ref is on" plus Wi-Fi
+   connecting / connected / lost / setup hotspot. The admin volume setting
+   drives the speaker.
 8. **Climate:** add the SHTC3 task (Waveshare's example runs it at 40 kHz
    with long clock-stretch waits) feeding `EngineHost::set_climate()` every
    ~10 s; compare the box reading with a thermometer in the sun; re-tune

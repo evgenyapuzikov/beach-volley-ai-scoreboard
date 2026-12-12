@@ -6,6 +6,7 @@
 #include "admin_core/admin_core.hpp"
 #include "display_ui/renderer.hpp"
 #include "esp_timer.h"
+#include "voice_core/announcer.hpp"
 
 namespace beachref::fw {
 
@@ -37,6 +38,7 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
   std::string json;
   bool ok = false;
   bool notify = false;
+  std::vector<std::string> clips;
   // Demo matches (before anyone controls the board) stay out of the player
   // list and the match history.
   const bool real = external_control_.load();
@@ -83,12 +85,14 @@ std::string EngineHost::call_tool(const std::string& name, const std::string& ar
     banners_.update(display::make_display_model(engine_, device_), now_ms);
     json = r.json;
     ok = r.ok;
+    if (ok && track_real && speech_) clips = voice::announce(name, engine_, policy_.level());
     const bool setting = name == "change_brightness" || name == "set_commentary";
     notify = ok && listener_ && (track_real || setting);
   }
   // Outside the lock: the listener may call back into this object. Settings
   // tools always reach the admin settings (they set the panel brightness).
   if (notify) listener_(json);
+  if (!clips.empty()) speech_(clips);
   return json;
 }
 
@@ -111,10 +115,13 @@ void EngineHost::set_tournament(const tournament::Tournament& t, bool on_board) 
 }
 
 Snapshot EngineHost::snapshot(uint64_t now_ms) {
-  std::lock_guard<std::mutex> lock(mu_);
+  std::unique_lock<std::mutex> lock(mu_);
   Snapshot s;
   s.model = panel_model(now_ms);
   banners_.update(s.model, now_ms);
+  // A timeout or break ran out (the panel flashes TIME): the whistle.
+  const bool whistle = banners_.timeouts_over() != whistles_;
+  whistles_ = banners_.timeouts_over();
   s.banners = banners_;
   s.brightness = display::effective_brightness(brightness_pct_, thermal_.scale(), max_brightness_);
   s.boot_screen = now_ms < boot_until_ms_;
@@ -127,6 +134,8 @@ Snapshot EngineHost::snapshot(uint64_t now_ms) {
     s.pairing_board = pairing_board_;
   }
   s.tournament = tournament_screen_;
+  lock.unlock();
+  if (whistle && speech_) speech_({"whistle"});
   return s;
 }
 
@@ -181,6 +190,10 @@ void EngineHost::set_digit_look(const std::string& font, const std::string& styl
   std::lock_guard<std::mutex> lock(mu_);
   display::parse_digit_font(font, &digits_.font);  // unknown names keep the current one
   display::parse_digit_style(style, &digits_.style);
+}
+
+void EngineHost::set_volume(int percent) {
+  if (volume_) volume_(percent);  // no state here: the audio side keeps it
 }
 
 void EngineHost::set_brightness(int percent) {

@@ -228,7 +228,7 @@ Every reply is `{ok, tournament}`:
 | `language` | `en` |
 | `commentary` | `silent` / `helpful` / `trash_talk` (applied to the voice core immediately) |
 | `speech_rate` | 0.5 – 2.0 |
-| `volume` | 0 – 100 |
+| `volume` | 0 – 100: speaker volume, applied at once (0 = mute) |
 | `brightness_day`, `brightness_sunset` | 5 – 100 |
 | `brightness_mode` | `day` / `sunset` |
 | `digit_font` | score digits: `varsity` (default: athletic block) / `classic` |

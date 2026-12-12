@@ -31,7 +31,7 @@ from collections import deque
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CLIP_DIR = HERE / "clips"
+CLIP_DIR = HERE.parents[1] / "prompts" / "clips"  # the board's own clips
 CLIP_ID = re.compile(r"^[a-z0-9_]{1,40}$")
 RATE = 16000
 MIN_SECONDS = 0.2
