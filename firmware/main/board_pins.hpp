@@ -6,8 +6,8 @@
 //            (section 4.2 "Confirm the Pins": "fixed ESP32-S3 GPIOs")
 //   [XZ]     https://github.com/78/xiaozhi-esp32/blob/main/main/boards/waveshare/esp32-s3-rgb-matrix/config.h
 //   [WS-ARD] https://docs.waveshare.com/ESP32-S3-RGB-Matrix/Arduino (example 08)
-// The HUB75 map agrees between WS-TUT and XZ. Audio pins are from XZ only
-// (re-check against the schematic during Phase 4C). Button and TF-card GPIOs
+// The HUB75 map agrees between WS-TUT and XZ. Audio pins agree between XZ and
+// Waveshare's own BSP (bsp/config.h) and work on the board (2026-12-12). Button and TF-card GPIOs
 // are not published in these sources: not defined here on purpose.
 // Details and sources per pin: docs/pinout.md.
 #pragma once
@@ -30,7 +30,7 @@ inline constexpr int kHub75Lat = 40;
 inline constexpr int kHub75Oe = 2;
 inline constexpr int kHub75Clk = 41;
 
-// ---- Audio: ES8311 codec + ES7210 mic ADC/AEC over I2S (XZ) ---------------------
+// ---- Audio: ES8311 codec + ES7210 mic ADC over I2S (XZ, WS-BSP) ------------------
 inline constexpr int kI2sMclk = 12;
 inline constexpr int kI2sBclk = 43;
 inline constexpr int kI2sWs = 38;

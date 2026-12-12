@@ -381,10 +381,16 @@ audio AEC and wake word. The log prints free memory after the network start.
 5. **Current:** measure at full brightness on the demo match and compare with
    the estimate in docs/display_ui.md (~1.1 A average, ~1.55 A worst for the
    panel); re-baseline the power test if needed.
-6. **Pins:** re-check the audio pins against the schematic before 4C.
-   Run an I2C scan on SDA 47 / SCL 48: expect SHTC3 0x70, PCF85063 0x51,
-   QMI8658 0x6A/0x6B and the two audio codecs (datasheet addresses, not yet
-   confirmed on this board).
+6. **Pins and audio:** done 2026-12-12. The audio pins agree between
+   Waveshare's own BSP and xiaozhi; the I2C scan at boot finds 0x18 ES8311,
+   0x40 ES7210, 0x51 PCF85063, 0x6b QMI8658, 0x70 SHTC3. Speaker and mics
+   checked from the admin page (Debug → *Audio check*): the whistle plays
+   clearly with no hiss at idle; a recording made while it plays peaks at
+   3.18 kHz (the whistle), and speech records clearly. At codec volume 100
+   with a full-scale whistle the board stays up on a laptop USB port. Loud
+   enough for a room, maybe not for a beach: compare with the powerbank and
+   the speaker in the enclosure; the external speaker upgrade (CLAUDE.md) is
+   the fallback.
 7. **Voice (4C):** ESP-SR audio front end + wake word ("Hi ESP" first; "Hey
    Ref" needs Espressif's customization service or a MultiNet wake phrase) +
    MultiNet loaded from `prompts/commands.json` (`esp_mn_commands_add`),

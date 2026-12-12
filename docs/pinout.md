@@ -34,7 +34,7 @@ unset instead would let the board's buffer input float and possibly drive pin
 the `STANDARD` (1/16 scan) menuconfig fallback toggles D: check pin 12 against
 pin 16 (GND) with a multimeter before trying it on this panel.
 
-## Audio (WS-BSP and XZ agree; re-check against WS-SCH in Phase 4C)
+## Audio (WS-BSP and XZ agree; verified on the board 2026-12-12)
 
 | Signal | GPIO |
 |---|---|
@@ -46,8 +46,11 @@ pin 16 (GND) with a multimeter before trying it on this panel.
 | Speaker amplifier enable (PA) | 11 |
 | Sample rate (in and out) | 16 kHz; XZ enables the AEC reference input |
 
-ES8311 and ES7210 use their drivers' default I2C addresses (XZ); the numeric
-values are not stated in the sources.
+ES8311 (speaker) at I2C **0x18**, ES7210 (mics) at **0x40**: the drivers'
+defaults, confirmed by the boot-time I2C scan. The ES7210 is only the mic
+ADC: echo cancellation is ESP-SR software (Phase 4C step 3) fed with a copy
+of the speaker signal. With the bus in 2-channel I2S mode both channels carry
+the mics (a whistle records at the same level on both).
 
 ## I2C (WS-BSP, XZ, WS-ARD)
 
@@ -58,9 +61,9 @@ values are not stated in the sources.
 
 Devices on this bus (WS-SCH, WS-BSP examples): **SHTC3** temperature/humidity,
 **PCF85063** RTC, **QMI8658** IMU, and the ES7210 / ES8311 audio codecs.
-Addresses are not written out in Waveshare's code (they come from the driver
-headers); the datasheet values SHTC3 0x70, PCF85063A 0x51, QMI8658 0x6B are
-to be confirmed with an I2C scan at bring-up. Waveshare's SHTC3 example uses
+The boot-time I2C scan on the board (2026-12-12) finds **0x18** ES8311,
+**0x40** ES7210, **0x51** PCF85063, **0x6b** QMI8658, **0x70** SHTC3 (the
+admin page's Debug section lists them). Waveshare's SHTC3 example uses
 40 kHz and a 10 ms clock-stretch wait.
 
 ## Buttons and TF card (WS-BSP; not used by the firmware yet)

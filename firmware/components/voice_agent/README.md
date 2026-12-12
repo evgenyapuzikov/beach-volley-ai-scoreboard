@@ -1,5 +1,18 @@
 # voice_agent
 
-Wake word (ESP-SR), audio pipeline and LLM tool dispatch into `MatchEngine`.
+The board's audio and voice (ESP-IDF only). Pure logic it relies on lives in
+[`voice_core`](../voice_core) and is host-tested.
 
-See [CLAUDE.md](../../../CLAUDE.md) for the specification. Not implemented yet (Phase 3/4).
+| Part | Status |
+|---|---|
+| `AudioIo` (`audio_io.hpp`): I2S 16 kHz duplex, ES8311 speaker codec + amplifier, ES7210 mic ADC, via `esp_codec_dev` | Phase 4C step 1 |
+| Clip player, spoken replies (`prompts/clips.json`) | step 2 |
+| ESP-SR: echo cancellation, wake word, on-board commands (`prompts/commands.json`) | step 3 |
+| Cloud turn (Gemini) with the tool contract (`prompts/tools.json`) | step 4 |
+
+Audio check from the admin page (Settings, Debug): play the whistle or a
+tone, and record the microphones as a WAV file (`POST /api/v1/debug/sound`,
+`GET /api/v1/debug/mic`, [docs/rest_api.md](../../../docs/rest_api.md)).
+
+See [CLAUDE.md](../../../CLAUDE.md) for the specification and
+[docs/hardware_voice.md](../../../docs/hardware_voice.md) for where speech runs.

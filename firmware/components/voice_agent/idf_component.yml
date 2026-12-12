@@ -1,0 +1,7 @@
+## Managed dependencies of voice_agent (ESP Component Registry).
+dependencies:
+  idf: ">=6.1.0"
+  # ES8311 (speaker) and ES7210 (mics) drivers over I2C + I2S data, as in
+  # Waveshare's audio example for the ESP32-S3-RGB-Matrix.
+  espressif/esp_codec_dev:
+    version: "^1.6.2"

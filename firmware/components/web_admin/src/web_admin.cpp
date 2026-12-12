@@ -29,7 +29,7 @@ bool start(const Deps& deps) {
   static NvsSecretStore secrets;
   static EspClock clock;
   static EspRandom random;
-  static EspDiagnostics diagnostics;
+  static EspDiagnostics diagnostics(deps);
   static EspUpdater updater(deps.show_text);
   static DeviceStore store(mount_storage());
 #if CONFIG_BEACHREF_TARGET_QEMU

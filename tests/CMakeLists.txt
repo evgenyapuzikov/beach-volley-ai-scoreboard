@@ -56,6 +56,7 @@ add_executable(voice_core_tests
   voice_core/test_tool_dispatcher.cpp
   voice_core/test_commentary.cpp
   voice_core/test_local_commands.cpp
+  voice_core/test_pcm.cpp
 )
 target_link_libraries(voice_core_tests PRIVATE beachref::voice_core GTest::gtest_main)
 target_include_directories(voice_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

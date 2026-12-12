@@ -23,7 +23,7 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 | Open to anyone on the board's network | Needs a PIN session (once a PIN is set) |
 |---|---|
 | `GET /status`, `GET /options`, `GET /auth`, `/auth/login`, `/auth/logout` | `GET/PUT /settings` |
-| `GET /frame` | `GET /debug`, `DELETE /debug/crash`, `GET /firmware` |
+| `GET /frame` | `GET /debug`, `DELETE /debug/crash`, `POST /debug/sound`, `GET /debug/mic`, `GET /firmware` |
 | | `POST /firmware`, `POST /firmware/go-back` (**a PIN must be set**) |
 | everything under `/match` | `GET/PUT /llm` |
 | `GET /history`, `GET /players`, `POST /players` | `/wifi…` |
@@ -84,7 +84,10 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
   The board copies frames only while this is read (10 s idle timeout).
 - `GET /debug` (PIN) → `{info, log}` (admin page: Settings → *Debug*). `info`
   on the board: `{version, idf, built, uptime_s, reset_reason, heap:
-  {internal_free, internal_min_free, internal_largest, psram_free}, crash}`;
+  {internal_free, internal_min_free, internal_largest, psram_free}, crash,
+  hardware}`; `hardware` is `null` or `{i2c: ["0x18", ...], audio}` (the
+  addresses that answered the boot-time I2C scan, and whether the speaker and
+  mics started);
   `reset_reason` is `power_on`, `software`, `crash`, `brownout`,
   `task_watchdog`, `interrupt_watchdog`, `watchdog`, `power_glitch`,
   `cpu_lockup`, ... ; `crash` is `null` or `{task, pc, backtrace: [hex...],
@@ -94,6 +97,14 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
   board without diagnostics.
 - `DELETE /debug/crash` (PIN) erases the saved crash dump; **404** if there
   is none.
+- Audio check (PIN; admin page: Debug → *Audio check*). **404** on a board
+  without audio (simulator, QEMU). Both block the API while they run.
+  - `POST /debug/sound` `{sound}` (`whistle` default, or `tone`): plays it to
+    the end → `{ok}`; **400** for another name.
+  - `GET /debug/mic?seconds=3&sound=whistle` → a WAV file (`audio/wav`, 16 kHz,
+    16 bit, 2 channels: the two mics). `seconds` 1..5 (default 3); optional
+    `sound` plays meanwhile, starting 0.5 s in (the speaker's echo, for the
+    echo canceller). The board logs the peak / RMS level per channel.
 
 ## Firmware update (PIN)
 

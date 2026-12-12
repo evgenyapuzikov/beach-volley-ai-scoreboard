@@ -11,11 +11,14 @@
 //   * demo task (CONFIG_BEACHREF_DEMO_MATCH): scores points so a freshly
 //     flashed board shows the whole scoreboard; stops for good as soon as
 //     anyone scores through the admin page or the watch app.
-// Audio and voice follow in 4C.
+//   * I2C bus (codecs, later the SHTC3 sensor and the RTC), scanned at boot;
+//     audio (voice_agent::AudioIo): speaker and mics, checked from the admin
+//     page's Debug section. Wake word and voice follow in the next 4C steps.
 #include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "display_ui/frame_tap.hpp"
 #include "display_ui/renderer.hpp"
@@ -29,6 +32,13 @@
 #include "panel.hpp"
 #include "sdkconfig.h"
 #include "web_admin/web_admin.hpp"
+
+#if !CONFIG_BEACHREF_TARGET_QEMU
+#include "board_pins.hpp"
+#include "driver/i2c_master.h"
+#include "voice_agent/audio_io.hpp"
+#include "voice_core/pcm.hpp"
+#endif
 
 namespace {
 
@@ -134,6 +144,76 @@ void demo_task(void* arg) {
 }
 #endif
 
+#if !CONFIG_BEACHREF_TARGET_QEMU
+// ---- I2C bus and audio ----------------------------------------------------------
+
+voice::AudioIo g_audio;
+std::string g_i2c_devices = "[]";  // JSON array of the addresses that answered
+
+i2c_master_bus_handle_t start_i2c() {
+  i2c_master_bus_config_t cfg = {};
+  cfg.i2c_port = I2C_NUM_0;
+  cfg.sda_io_num = static_cast<gpio_num_t>(board::kI2cSda);
+  cfg.scl_io_num = static_cast<gpio_num_t>(board::kI2cScl);
+  cfg.clk_source = I2C_CLK_SRC_DEFAULT;
+  cfg.glitch_ignore_cnt = 7;
+  cfg.flags.enable_internal_pullup = true;
+  i2c_master_bus_handle_t bus = nullptr;
+  const esp_err_t err = i2c_new_master_bus(&cfg, &bus);
+  if (err != ESP_OK) {
+    ESP_LOGE(kTag, "I2C bus: %s", esp_err_to_name(err));
+    return nullptr;
+  }
+  // Which chips answer (expected: ES8311 0x18, ES7210 0x40, plus the RTC,
+  // IMU and SHTC3 sensor): logged and shown in the admin page's Debug section.
+  std::string list;
+  std::string json = "[";
+  for (uint16_t addr = 0x08; addr < 0x78; ++addr) {
+    if (i2c_master_probe(bus, addr, 20) != ESP_OK) continue;
+    char hex[8];
+    std::snprintf(hex, sizeof hex, "0x%02x", addr);
+    list += list.empty() ? hex : std::string(" ") + hex;
+    json += std::string(json.size() > 1 ? "," : "") + "\"" + hex + "\"";
+  }
+  g_i2c_devices = json + "]";
+  ESP_LOGI(kTag, "I2C devices: %s", list.empty() ? "none" : list.c_str());
+  return bus;
+}
+
+std::vector<int16_t> test_sound(const std::string& name) {
+  if (name == "tone") return voice::sine_tone(voice::AudioIo::kSampleRate, 1000.0, 800);
+  return voice::referee_whistle(voice::AudioIo::kSampleRate);
+}
+
+void start_audio(web::Deps& deps) {
+  i2c_master_bus_handle_t bus = start_i2c();
+  const voice::AudioPins pins{board::kI2sMclk, board::kI2sBclk, board::kI2sWs,
+                              board::kI2sDout, board::kI2sDin,  board::kAudioPaEnable};
+  if (!bus || !g_audio.begin(bus, pins)) ESP_LOGE(kTag, "audio failed to start (see above); the board stays silent");
+  deps.has_audio = [] { return g_audio.ready(); };
+  deps.play_test_sound = [](const std::string& name) { return g_audio.play(test_sound(name)); };
+  deps.record_wav = [](int seconds, const std::string& sound, std::string* wav) {
+    const std::size_t frames = voice::AudioIo::kSampleRate * static_cast<std::size_t>(seconds);
+    const std::size_t count = frames * voice::AudioIo::kChannels;
+    std::unique_ptr<int16_t, void (*)(void*)> buf(
+        static_cast<int16_t*>(heap_caps_malloc(count * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+        heap_caps_free);
+    if (!buf) return false;
+    // The sound starts a moment in, so the recording has quiet first.
+    if (!sound.empty()) g_audio.play_async(test_sound(sound), 500);
+    if (!g_audio.record(buf.get(), frames)) return false;
+    const auto lv = voice::channel_levels(buf.get(), count, voice::AudioIo::kChannels);
+    ESP_LOGI(kTag, "mic %d s%s: left peak %d rms %.0f, right peak %d rms %.0f", seconds,
+             sound.empty() ? "" : (" with " + sound).c_str(), lv[0].peak, lv[0].rms, lv[1].peak, lv[1].rms);
+    *wav = voice::wav_file(buf.get(), count, voice::AudioIo::kSampleRate, voice::AudioIo::kChannels);
+    return true;
+  };
+  deps.hardware_json = [] {
+    return std::string(R"({"i2c":)") + g_i2c_devices + R"(,"audio":)" + (g_audio.ready() ? "true" : "false") + "}";
+  };
+}
+#endif
+
 void log_memory(const char* when) {
   ESP_LOGI(kTag, "%s: internal free %u KB (largest block %u KB), PSRAM free %u KB", when,
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
@@ -189,6 +269,10 @@ extern "C" void app_main(void) {
                         : state == web::LinkState::Connecting ? display::WifiState::Connecting
                                                               : display::WifiState::Disconnected);
   };
+#if !CONFIG_BEACHREF_TARGET_QEMU
+  start_audio(deps);
+  log_memory("after audio start");
+#endif
   if (!web::start(deps)) ESP_LOGE(kTag, "network start incomplete (see log above); the scoreboard keeps running");
   log_memory("after network start");
 
