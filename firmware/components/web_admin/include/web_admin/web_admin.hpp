@@ -6,6 +6,7 @@
 // admin_core. See docs/firmware.md ("Network").
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -66,5 +67,15 @@ void on_tool_result(const std::string& result_json);
 /// The AI referee settings (provider, model, key, persona, language) for the
 /// voice service; false before start().
 bool voice_config(admin::AdminCore::VoiceConfig* out);
+
+/// The Bluetooth watch link (component ble_watch) -> AdminCore::ble_*, from
+/// any task (docs/watch_ble.md). Before start(): no-ops / empty frames.
+void ble_connected(int conn);
+void ble_disconnected(int conn);
+admin::AdminCore::BleFrame ble_write(int conn, const uint8_t* data, std::size_t len);
+admin::AdminCore::BleFrame ble_state(int conn);
+admin::AdminCore::BleFrame ble_info(int conn);
+void ble_set_board_code(uint16_t code);
+bool ble_pairing_open();
 
 }  // namespace beachref::web

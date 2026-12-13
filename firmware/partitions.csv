@@ -8,12 +8,14 @@ nvs_keys,  data, nvs_keys, 0x10000,   0x1000,
 otadata,   data, ota,      0x11000,   0x2000,
 # Two app slots: updates over Wi-Fi go to the one not running, the previous
 # firmware stays in the other (go back, automatic rollback). USB flashing
-# writes ota_0.
-ota_0,     app,  ota_0,    0x20000,   0x600000,
-ota_1,     app,  ota_1,    0x620000,  0x600000,
+# writes ota_0. 8 MB each since Phase 4C step 5 (was 6 MB: ESP-SR, the clip
+# pack and NimBLE made the app 6 MB). Changing this layout needs one full USB
+# flash; the LittleFS data (history, players) starts empty after it.
+ota_0,     app,  ota_0,    0x20000,   0x800000,
+ota_1,     app,  ota_1,    0x820000,  0x800000,
 # ESP-SR wake-word / command models (Phase 4C).
-model,     data, spiffs,   0xC20000,  0x400000,
+model,     data, spiffs,   0x1020000, 0x400000,
 # LittleFS: match history and player registry; prompts/ and sound clips in Phase 4C (web_ui is embedded in the app).
-storage,   data, littlefs, 0x1020000, 0x400000,
+storage,   data, littlefs, 0x1420000, 0x400000,
 # Crash dump (ELF), read by the admin page's Debug section or `idf.py coredump-info`.
-coredump,  data, coredump, 0x1420000, 0x10000,
+coredump,  data, coredump, 0x1820000, 0x10000,

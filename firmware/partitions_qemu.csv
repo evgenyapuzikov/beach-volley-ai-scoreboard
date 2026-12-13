@@ -1,6 +1,6 @@
 # BeachRef partition table for QEMU (sdkconfig.qemu): Espressif QEMU emulates
 # at most 16 MB of flash, so the app slots are 3 MB here (the QEMU app is
-# under 1 MB) instead of the board's 6 MB. Same partitions and names as
+# under 1 MB) instead of the board's 8 MB. Same partitions and names as
 # partitions.csv otherwise.
 # Name,    Type, SubType,  Offset,   Size,     Flags
 nvs,       data, nvs,      0x9000,   0x6000,

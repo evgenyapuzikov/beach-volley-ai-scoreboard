@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "match_engine/json_reader.hpp"
+#include "psram_alloc/psram_alloc.hpp"
 
 namespace beachref::voice {
 
@@ -148,6 +149,7 @@ bool CloudVoice::submit(std::vector<int16_t> pcm16k) {
 void CloudVoice::task_entry(void* arg) { static_cast<CloudVoice*>(arg)->run(); }
 
 void CloudVoice::run() {
+  mem::prefer_psram_for_this_task();  // the turn's JSON trees: many small objects
   for (;;) {
     std::vector<int16_t> pcm;
     {

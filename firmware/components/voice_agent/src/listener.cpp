@@ -7,6 +7,7 @@
 #include "esp_afe_sr_models.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "psram_alloc/psram_alloc.hpp"
 #include "esp_log.h"
 #include "esp_mn_iface.h"
 #include "esp_mn_models.h"
@@ -144,6 +145,7 @@ void Listener::feed_loop() {
 }
 
 void Listener::detect_loop() {
+  mem::prefer_psram_for_this_task();  // commands run tools (JSON) from here
   const esp_afe_sr_iface_t* afe = afe_if(afe_);
   esp_afe_sr_data_t* data = afe_dat(afe_data_);
   const esp_mn_iface_t* mn = mn_if(mn_);

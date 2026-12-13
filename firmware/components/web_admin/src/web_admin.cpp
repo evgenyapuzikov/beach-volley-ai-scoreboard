@@ -64,6 +64,32 @@ void on_tool_result(const std::string& result_json) {
   if (AdminService* a = g_admin.load()) a->on_tool_result(result_json);
 }
 
+void ble_connected(int conn) {
+  if (AdminService* a = g_admin.load()) a->ble_connected(conn);
+}
+void ble_disconnected(int conn) {
+  if (AdminService* a = g_admin.load()) a->ble_disconnected(conn);
+}
+admin::AdminCore::BleFrame ble_write(int conn, const uint8_t* data, std::size_t len) {
+  AdminService* a = g_admin.load();
+  return a ? a->ble_write(conn, data, len) : admin::AdminCore::BleFrame{};
+}
+admin::AdminCore::BleFrame ble_state(int conn) {
+  AdminService* a = g_admin.load();
+  return a ? a->ble_state(conn) : admin::AdminCore::BleFrame{};
+}
+admin::AdminCore::BleFrame ble_info(int conn) {
+  AdminService* a = g_admin.load();
+  return a ? a->ble_info(conn) : admin::AdminCore::BleFrame{};
+}
+void ble_set_board_code(uint16_t code) {
+  if (AdminService* a = g_admin.load()) a->set_board_code(code);
+}
+bool ble_pairing_open() {
+  AdminService* a = g_admin.load();
+  return a && a->pairing_open();
+}
+
 bool voice_config(admin::AdminCore::VoiceConfig* out) {
   AdminService* a = g_admin.load();
   if (!a) return false;

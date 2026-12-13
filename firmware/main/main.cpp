@@ -29,6 +29,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "panel.hpp"
@@ -38,6 +39,7 @@
 #if !CONFIG_BEACHREF_TARGET_QEMU
 #include "board_pins.hpp"
 #include "driver/i2c_master.h"
+#include "ble_watch/ble_watch.hpp"
 #include "voice_agent/audio_io.hpp"
 #include "voice_agent/clip_player.hpp"
 #include "voice_agent/cloud_voice.hpp"
@@ -115,26 +117,26 @@ void demo_task(void* arg) {
                             R"("team_b_name":"Gulls","team_b_players":["Olga","Ira"],"best_of_sets":3})",
                             now_ms())) {
     ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
   }
   uint32_t rng = 0x2468ACEu;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2500));
     if (host->external_control()) {
       ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
-      vTaskDelete(nullptr);
+      vTaskDeleteWithCaps(nullptr);
     }
     if (host->match_over()) {
       for (int i = 0; i < 20; ++i) {  // let the match-over screen show (~10 s)
         vTaskDelay(pdMS_TO_TICKS(500));
         if (host->external_control()) {
           ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
-          vTaskDelete(nullptr);
+          vTaskDeleteWithCaps(nullptr);
         }
       }
       if (!host->call_demo_tool("reset_match", "{}", now_ms())) {
         ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
-        vTaskDelete(nullptr);
+        vTaskDeleteWithCaps(nullptr);
       }
       continue;
     }
@@ -145,7 +147,7 @@ void demo_task(void* arg) {
     std::snprintf(args, sizeof args, R"({"team":"%s","reason":"%s"})", team_a ? "A" : "B", reason);
     if (!host->call_demo_tool("add_point", args, now_ms())) {
       ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
-      vTaskDelete(nullptr);
+      vTaskDeleteWithCaps(nullptr);
     }
   }
 }
@@ -213,6 +215,20 @@ void say_link_state(web::LinkState state) {
 
 /// Wake word ("Hi ESP") or BOOT button -> one phrase of prompts/commands.json
 /// -> the command router (same tools as the LLM, no network needed).
+/// The watch link over Bluetooth LE (docs/watch_ble.md): bytes in and out
+/// here, the rules in the admin core.
+void start_ble() {
+  ble::Port port;
+  port.connected = [](int conn) { web::ble_connected(conn); };
+  port.disconnected = [](int conn) { web::ble_disconnected(conn); };
+  port.write = [](int conn, const uint8_t* data, std::size_t len) { return web::ble_write(conn, data, len); };
+  port.state = [](int conn) { return web::ble_state(conn); };
+  port.info = [](int conn) { return web::ble_info(conn); };
+  port.set_board_code = [](uint16_t code) { web::ble_set_board_code(code); };
+  port.pairing_open = [] { return web::ble_pairing_open(); };
+  if (!ble::start(std::move(port))) ESP_LOGE(kTag, "Bluetooth off (see above): no watches");
+}
+
 /// The AI referee: speech that is no board phrase goes to Gemini (key and
 /// persona from the admin settings), its tools run here, the reply is spoken.
 void start_cloud(fw::EngineHost& host) {
@@ -404,13 +420,20 @@ extern "C" void app_main(void) {
   }
   ESP_LOGI(kTag, "panel: %s", panel->name());
   log_memory("after panel start");
+  // Bluetooth after the panel: the panel's DMA descriptors need internal RAM
+  // the BLE controller would otherwise take.
+#if !CONFIG_BEACHREF_TARGET_QEMU
+  start_ble();
+  log_memory("after Bluetooth start");
+#endif
 
   static DisplayTaskArgs display_args{&host, panel};
   // Core 1: keep rendering away from Wi-Fi (core 0).
-  xTaskCreatePinnedToCore(display_task, "display", 6144, &display_args, 5, nullptr, 1);
+  // Stacks in PSRAM (internal RAM is short; neither task writes flash).
+  xTaskCreatePinnedToCoreWithCaps(display_task, "display", 6144, &display_args, 5, nullptr, 1, MALLOC_CAP_SPIRAM);
 
 #if CONFIG_BEACHREF_DEMO_MATCH
-  xTaskCreate(demo_task, "demo", 6144, &host, 3, nullptr);
+  xTaskCreatePinnedToCoreWithCaps(demo_task, "demo", 6144, &host, 3, nullptr, tskNO_AFFINITY, MALLOC_CAP_SPIRAM);
   ESP_LOGI(kTag, "demo match running (CONFIG_BEACHREF_DEMO_MATCH)");
 #endif
 }

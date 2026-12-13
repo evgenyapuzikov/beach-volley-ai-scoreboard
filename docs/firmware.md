@@ -75,7 +75,7 @@ python3 tools/qemu.py smoke     # the CI checks, headless
      back* restarts into `ota_0`.
 - **QEMU limits we work around:**
   - flash at most 16 MB: the QEMU build uses its own partition table,
-    `partitions_qemu.csv`, with 3 MB app slots instead of the board's 6 MB
+    `partitions_qemu.csv`, with 3 MB app slots instead of the board's 8 MB
     (the same partitions otherwise);
   - QEMU's octal PSRAM model crashes QEMU (segfault in `psram_transfer`) when
     the second-stage bootloader writes to flash. So `tools/qemu.py` writes
@@ -231,7 +231,7 @@ admin page **Settings → Firmware update** (PIN; `POST /api/v1/firmware`,
 docs/rest_api.md), choose `build/beachref.bin` (the app image: not the
 bootloader, not the merged flash image, not the ELF) and press *Install*.
 
-- **Two app slots** (`partitions.csv`): `ota_0` and `ota_1`, 6 MB each. USB
+- **Two app slots** (`partitions.csv`): `ota_0` and `ota_1`, 8 MB each. USB
   flashing writes `ota_0`; an update goes into whichever slot is not running,
   so the previous firmware stays on the board.
 - **Checked before it is written:** the first 288 bytes must be an ESP32-S3
@@ -286,13 +286,15 @@ bootloader, not the merged flash image, not the ELF) and press *Install*.
 | `firmware/components/{match_engine,display_ui,voice_core}` | the same pure C++17 code as the host tests and simulator (dual-mode CMake: IDF component on device) |
 | `firmware/components/admin_core` | the admin REST API (docs/rest_api.md) as pure C++17: PIN/sessions, settings, Wi-Fi list, players, history, watch protocol; platform access through ports (store, secrets, network, clock, random). Also the Wi-Fi decisions (`WifiPolicy`) and captive DNS replies. Same code in the simulator and on the board |
 | `firmware/components/web_admin` | ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, SNTP, HTTP server with the embedded admin page, NVS/LittleFS stores (see Network below), diagnostics, firmware updates (`ota.cpp`) |
+| `firmware/components/ble_watch` | ESP-IDF only, board build only: the NimBLE peripheral of the watch link (docs/watch_ble.md); the protocol itself is `admin_core`'s |
+| `firmware/components/psram_alloc` | ESP-IDF only: global `operator new` that sends a flagged task's C++ allocations to PSRAM (`mem::prefer_psram_for_this_task()`) |
 | `firmware/main/board_pins.hpp` | pin map, every pin with its source (docs/pinout.md) |
 | `firmware/main/panel.hpp` | the panel the display task draws on: `hub75_panel.cpp` on the board, `qemu_panel.cpp` in the QEMU build |
 | `firmware/main/hub75_canvas.hpp` | `ICanvas` on the esp-hub75 DMA driver, double-buffered: the only hardware drawing code |
 | `firmware/main/engine_host.*` | the one owner of the match: `MatchEngine` + `ToolDispatcher` + `BannerDirector` + `PlayerRegistry` behind a mutex; every way of scoring calls `call_tool()` with the LLM tool contract; also admin_core's `MatchBackend` |
 | `firmware/main/main.cpp` | log capture, NVS init, network start, panel start (no panel: draws for the board view only), display task (core 1, 30 fps, through a `TeeCanvas` for the admin page's board view), demo match (stops once the admin page or a watch scores) |
 | `firmware/main/Kconfig.projbuild` | `idf.py menuconfig` → *BeachRef*: scan wiring, shift driver, brightness, frame rate, demo match |
-| `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), otadata, two 6 MB app slots `ota_0` / `ota_1` (updates over Wi-Fi), 4 MB ESP-SR models (4C), 4 MB LittleFS (history, players; prompts and sounds in 4C), 64 KB crash dump; ends at 20.2 MB of the 32 MB. `partitions_qemu.csv`: the same with 3 MB app slots for QEMU's 16 MB flash |
+| `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), otadata, two 8 MB app slots `ota_0` / `ota_1` (updates over Wi-Fi; 6 MB until Phase 4C step 5, the change needs one full USB flash and empties LittleFS), 4 MB ESP-SR models at 0x1020000 (4C), 4 MB LittleFS (history, players), 64 KB crash dump; ends at 24.2 MB of the 32 MB. `partitions_qemu.csv`: the same with 3 MB app slots for QEMU's 16 MB flash |
 
 Rules from CLAUDE.md that the structure enforces: the pure components never
 include ESP-IDF headers (CI check); C++ exceptions and RTTI are off; HUB75
@@ -354,6 +356,8 @@ The Wi-Fi driver keeps no copy of its own (`WIFI_STORAGE_RAM`).
 **Memory:** Wi-Fi and lwIP buffers go to PSRAM where possible
 (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), leaving internal SRAM for TLS,
 audio AEC and wake word. The log prints free memory after the network start.
+With voice and Bluetooth running, internal RAM is the board's tightest
+resource; see the step 5 notes in the bring-up checklist.
 
 ## Bring-up checklist (when the hardware arrives)
 
@@ -404,8 +408,8 @@ audio AEC and wake word. The log prints free memory after the network start.
    threshold, and its scores (0.15..0.96 heard) are not on the scale of
    `min_confidence` (Vosk), so a detection counts as sure. Models:
    `srmodels.bin` (3 MB: wn9_hiesp, mn7_en) in the 4 MB `model` partition at
-   0xC20000; `idf.py flash` writes it, or by hand: `esptool write-flash
-   0xc20000 build/srmodels/srmodels.bin`. Memory: ESP-SR adds ~43 KB static
+   0x1020000 (0xC20000 before step 5); `idf.py flash` writes it, or by
+   hand: `esptool write-flash 0x1020000 build/srmodels/srmodels.bin`. Memory: ESP-SR adds ~43 KB static
    and ~85 KB at start in internal RAM even with
    `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096` and its task stacks in PSRAM:
    internal free after start is ~48 KB (was ~150 KB). The app is 5.4 MB of
@@ -429,9 +433,31 @@ audio AEC and wake word. The log prints free memory after the network start.
    free; mbedTLS now allocates in PSRAM with dynamic buffers, and Wi-Fi gives
    up speed for RAM (dynamic TX buffers, 8 static RX buffers, no Wi-Fi IRAM
    optimisation): ~60 KB internal free while idle, ~10 KB lowest during a
-   turn. **App size: 5.7 MB of the 6 MB slot (5 % free)**: the BLE watch
-   link (step 5) needs bigger app slots or the clip pack moved to its own
-   partition. Step 2
+   turn. App size then: 5.7 MB of the 6 MB slot, so step 5 made the slots
+   8 MB.
+   **Bluetooth watch link (step 5, 2026-12-13):** `firmware/components/ble_watch`
+   is a NimBLE peripheral (docs/watch_ble.md): advertises `BR-xxxx` (board code
+   from the Bluetooth address; this board is `BR-1050`), up to 3 connections,
+   the Intent / State / Info characteristics; every frame goes to
+   `AdminCore::ble_*` through `web_admin` (`web::ble_write` and friends), and
+   State is notified when the board's state changes (polled every 150 ms) and
+   after each intent. Peripheral role only, no security manager (Connect IQ
+   cannot bond), host memory in PSRAM. Not in the QEMU build. Tested with a
+   laptop BLE client playing the watch: pairing, HELLO, point, retry (`dup`),
+   undo, 30-60 ms per intent. App: 5.9 MB of the 8 MB slot (27 % free).
+   Memory: the BLE controller takes ~35 KB of internal RAM. Started before
+   the panel, it left the HUB75 driver no room for its DMA descriptors, so it
+   starts after the panel. To win back internal RAM: the display, demo, clip
+   and BLE task stacks are in PSRAM (`xTaskCreatePinnedToCoreWithCaps`; not
+   for tasks that touch flash, such as NVS reads), and
+   `firmware/components/psram_alloc` lets a task send its C++ `new` to PSRAM
+   (`mem::prefer_psram_for_this_task()`, used by the listener's detect loop,
+   the AI referee and the BLE tasks). Hardware AES needs an internal DMA
+   buffer that a cloud turn could no longer get ("esp-aes: Failed to allocate
+   memory"), so mbedTLS uses software AES (`CONFIG_MBEDTLS_HARDWARE_AES=n`).
+   Result: ~16-20 KB internal free while idle, under 4 KB at the lowest during
+   an AI referee turn (which then takes ~12 s). That margin is thin: check
+   `internal_min_free` after any change. Step 2
    (2026-12-12): the reply clips
    (`prompts/clips/*.wav`, Gemini TTS voice "Puck", made by
    `simulator/voice/make_clips.py`) are packed at build time
