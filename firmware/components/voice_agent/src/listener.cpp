@@ -32,9 +32,7 @@ model_iface_data_t* mn_dat(void* p) { return static_cast<model_iface_data_t*>(p)
 }  // namespace
 
 extern "C" const char _binary_commands_json_start[];
-#if CONFIG_BEACHREF_MICRO_WAKE_WORD
 extern "C" const uint8_t _binary_hey_beach_ref_tflite_start[];
-#endif
 
 std::string Listener::embedded_commands() { return _binary_commands_json_start; }
 
@@ -56,6 +54,10 @@ bool Listener::begin(AudioIo* audio, const CommandSet& commands, Callbacks callb
     return false;
   }
   cfg->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
+  // Wake word: our "Hey Beach Ref" (MicroWake below), not ESP-SR's WakeNet.
+  // Off even when an older srmodels.bin in the "model" partition still holds
+  // wn9_hiesp (a firmware update over Wi-Fi does not rewrite that partition).
+  cfg->wakenet_init = false;
   // Speech detection ends a request after ~0.8 s of quiet. The default mode
   // heard room noise as speech (requests always ran to the time limit);
   // the board's own sound (the chime) is not speech.
@@ -106,7 +108,6 @@ bool Listener::begin(AudioIo* audio, const CommandSet& commands, Callbacks callb
     gpio_config(&io);
   }
 
-#if CONFIG_BEACHREF_MICRO_WAKE_WORD
   // "Hey Beach Ref" (ours, models/train/README.md). Cutoff 0.95 from the
   // held-out real recordings: every wake word caught, no look-alike or talk
   // woke it (0.87 let "hey bitch" / "hey teach" through); window 5.
@@ -117,12 +118,11 @@ bool Listener::begin(AudioIo* audio, const CommandSet& commands, Callbacks callb
   WakeModelSettings beach_ref;
   beach_ref.cutoff = 242;  // 0.95
   if (!mww_->begin({{"Hey Beach Ref", _binary_hey_beach_ref_tflite_start, 28000, beach_ref}})) {
-    ESP_LOGW(kTag, "microWakeWord not available; Hi ESP only");
+    ESP_LOGE(kTag, "wake word model not available; BOOT button only");
     mww_.reset();
   }
   ESP_LOGI(kTag, "microWakeWord took %d bytes of internal RAM",
            static_cast<int>(internal_before) - static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
-#endif
 
   afe_ = afe;
   afe_data_ = afe_data;
@@ -187,14 +187,12 @@ void Listener::detect_loop() {
     clip.clear();
     chunks = speech_run = silence_chunks = 0;
     spoke = false;
-    afe->disable_wakenet(data);
     if (mww_) mww_->reset();
     mn->clean(mn_data);
     if (cb_.listening) cb_.listening(true);
   };
   auto stop = [&]() {
     listening = false;
-    afe->enable_wakenet(data);
     if (cb_.listening) cb_.listening(false);
   };
   // Heartbeat every 10 minutes: is audio flowing, does the front end hear speech?
@@ -234,8 +232,6 @@ void Listener::detect_loop() {
       }
       if (heard) {
         ESP_LOGI(kTag, "microWakeWord: \"%s\"", heard);
-        start("wake word (microWakeWord)");
-      } else if (res->wakeup_state == WAKENET_DETECTED) {
         start("wake word");
       }
       continue;
