@@ -50,6 +50,16 @@ struct Loaded {
   std::unique_ptr<tflite::MicroInterpreter> interpreter;
   int stride = 1;  // feature slices per inference
   int step = 0;
+
+  Loaded() = default;
+  Loaded(const Loaded&) = delete;
+  Loaded& operator=(const Loaded&) = delete;
+  /// Frees the arenas on every path, also a failed load().
+  ~Loaded() {
+    interpreter.reset();  // uses the arenas
+    heap_caps_free(arena);
+    heap_caps_free(var_arena);
+  }
 };
 
 }  // namespace
@@ -64,11 +74,7 @@ struct MicroWake::Impl {
   uint32_t infers = 0;
 
   ~Impl() {
-    for (auto& m : models) {
-      m->interpreter.reset();
-      heap_caps_free(m->arena);
-      heap_caps_free(m->var_arena);
-    }
+    models.clear();
     if (frontend_ok) FrontendFreeStateContents(&frontend);
   }
 
@@ -103,7 +109,6 @@ struct MicroWake::Impl {
     }
     if (!m->interpreter) {
       ESP_LOGE(kTag, "%s: tensors do not fit", spec.name.c_str());
-      heap_caps_free(m->var_arena);
       return false;
     }
     const TfLiteTensor* in = m->interpreter->input(0);
@@ -111,9 +116,6 @@ struct MicroWake::Impl {
     if (in->dims->size != 3 || in->dims->data[0] != 1 || in->dims->data[2] != kFeatures || in->type != kTfLiteInt8 ||
         out->dims->size != 2 || out->dims->data[1] != 1 || out->type != kTfLiteUInt8) {
       ESP_LOGE(kTag, "%s: not a microWakeWord streaming model", spec.name.c_str());
-      m->interpreter.reset();
-      heap_caps_free(m->arena);
-      heap_caps_free(m->var_arena);
       return false;
     }
     m->stride = in->dims->data[1];
