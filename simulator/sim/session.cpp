@@ -492,7 +492,7 @@ void Session::set(const std::string& key, const std::string& value) { secrets_[k
 admin::WifiStatus Session::status(const std::vector<admin::SavedNetwork>& saved) {
   admin::WifiStatus s;
   if (saved.empty()) {
-    s.ip = "192.168.4.1";
+    s.ip = "4.3.2.1";
   } else {
     s.connected_ssid = saved.front().ssid;
     s.ip = "192.168.1.50";

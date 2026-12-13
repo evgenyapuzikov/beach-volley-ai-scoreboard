@@ -6,6 +6,8 @@
 //   POST /api/v1/firmware                 firmware upload, streamed to flash (ota.cpp)
 //   /api/v1/..., /watch                   AdminCore::handle
 //   anything else                         redirect to the page (captive portal)
+#include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <memory>
@@ -123,13 +125,55 @@ esp_err_t serve_static(httpd_req_t* req, const StaticFile& f) {
 /// not ours goes to the admin page. iOS needs a body to show the portal.
 esp_err_t redirect_to_page(httpd_req_t* req) {
   const std::string host = header(req, "Host");
-  const bool ours = host.empty() || host == "192.168.4.1" ||
+  const bool ours = host.empty() || host == kSetupIpText ||
                     host.rfind(CONFIG_BEACHREF_HOSTNAME, 0) == 0 || std::isdigit(static_cast<unsigned char>(host[0]));
+  // Which connectivity probes phones send (Android generate_204, Apple
+  // hotspot-detect, Windows connecttest, ...): each host once per boot.
+  if (!ours) {
+    static std::mutex seen_mu;
+    static std::vector<std::string> seen;
+    std::lock_guard<std::mutex> lock(seen_mu);
+    if (seen.size() < 24 && std::find(seen.begin(), seen.end(), host) == seen.end()) {
+      seen.push_back(host);
+      ESP_LOGI(kTag, "captive probe: %s%s (%s) -> sign-in page", host.c_str(), req->uri,
+               g.link->ap_active() ? "setup hotspot on" : "setup hotspot off");
+    }
+  }
   httpd_resp_set_status(req, "302 Found");
-  httpd_resp_set_hdr(req, "Location", ours || !g.link->ap_active() ? "/" : "http://192.168.4.1/");
+  httpd_resp_set_hdr(req, "Location", ours || !g.link->ap_active() ? "/" : kSetupUrl);
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_type(req, "text/html");
   return httpd_resp_sendstr(req, "<a href=\"/\">BeachRef setup</a>");
+}
+
+/// Setup hotspot clients (4.3.2.x): connections and requests, the first
+/// 40 per boot, to see what a phone's captive-portal check does.
+std::atomic<int> g_hotspot_logs{0};
+bool on_hotspot(const sockaddr_storage& addr) {
+  char buf[INET6_ADDRSTRLEN] = {};
+  if (addr.ss_family == AF_INET)
+    inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(&addr)->sin_addr, buf, sizeof buf);
+  else if (addr.ss_family == AF_INET6)
+    inet_ntop(AF_INET6, &reinterpret_cast<const sockaddr_in6*>(&addr)->sin6_addr, buf, sizeof buf);
+  return std::strncmp(buf, kSetupNetText, std::strlen(kSetupNetText)) == 0;
+}
+
+esp_err_t on_open(httpd_handle_t /*hd*/, int fd) {
+  sockaddr_storage addr{};
+  socklen_t len = sizeof addr;
+  if (getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0 && on_hotspot(addr) && g_hotspot_logs++ < 40)
+    ESP_LOGI(kTag, "setup hotspot: connection %d", fd);
+  return ESP_OK;
+}
+
+void log_hotspot_request(httpd_req_t* req) {
+  const int fd = httpd_req_to_sockfd(req);
+  sockaddr_storage addr{};
+  socklen_t len = sizeof addr;
+  if (fd < 0 || getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0 || !on_hotspot(addr)) return;
+  if (g_hotspot_logs++ < 40)
+    ESP_LOGI(kTag, "setup hotspot: %s %s%s on %d", http_method_str(static_cast<http_method>(req->method)),
+             header(req, "Host").c_str(), req->uri, fd);
 }
 
 std::string peer_ip(httpd_req_t* req) {
@@ -284,6 +328,7 @@ esp_err_t handle(httpd_req_t* req) {
   mem::prefer_psram_for_this_task();
   const std::string target = req->uri;
   const std::string path = target.substr(0, target.find('?'));
+  log_hotspot_request(req);
 
   if (req->method == HTTP_GET) {
     if (const StaticFile* f = find_static(path)) return serve_static(req, *f);
@@ -333,6 +378,7 @@ bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* li
   config.uri_match_fn = httpd_uri_match_wildcard;
   config.max_open_sockets = 10;
   config.lru_purge_enable = true;  // phones open many connections
+  config.open_fn = on_open;
   config.core_id = 0;              // keep the display task (core 1) undisturbed
   httpd_handle_t server = nullptr;
   if (httpd_start(&server, &config) != ESP_OK) {
@@ -349,7 +395,7 @@ bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* li
   // Probes for captive-portal detection flood the log otherwise.
   esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
   esp_log_level_set("httpd_txrx", ESP_LOG_ERROR);
-  esp_log_level_set("httpd_parse", ESP_LOG_ERROR);
+  esp_log_level_set("httpd_parse", ESP_LOG_WARN);  // malformed requests (setup hotspot checks)
   // Stack in PSRAM: it reads the status under the admin lock and writes
   // sockets, never flash.
   if (xTaskCreatePinnedToCoreWithCaps(events_task, "sse", 4096, nullptr, 3, nullptr, tskNO_AFFINITY,

@@ -112,8 +112,8 @@ Keep USB-C power **unplugged** while connecting everything on the desk:
    - **From a laptop USB port**, keep the panel dim: set `BEACHREF_BRIGHTNESS` to about `40` in `idf.py menuconfig` → *BeachRef* (it is the level used for 100 % on the admin page).
    - **For full-brightness and audio tests**, power from a **5V / 3A+** powerbank. *(The board has two USB-C ports, labelled **USB** (data: flashing, log, debugging; see docs/firmware.md) and **Power**. Use **Power** for the powerbank; whether both may be plugged in at once is not confirmed yet: check the schematic in [pinout.md](pinout.md) first.)*
 5. **First boot and Wi-Fi:**
-   - With no network saved, the board opens the open Wi-Fi hotspot **`BeachRef-Setup`** and scrolls `192.168.4.1` on the panel.
-   - Join it with your phone; the admin page should open by itself (otherwise browse to `http://192.168.4.1`).
+   - With no network saved, the board opens the open Wi-Fi hotspot **`BeachRef-Setup`** and scrolls `4.3.2.1` on the panel.
+   - Join it with your phone; the admin page should open by itself (otherwise browse to `http://4.3.2.1`).
    - On the **Wi-Fi** tab, add your phone hotspot (or another network), then **set an admin PIN** under *Settings → Security*.
    - Once connected, the panel scrolls `beachref.local` and the board's IP once; `http://beachref.local` (or that IP) then opens the admin page.
 6. **Verify:**

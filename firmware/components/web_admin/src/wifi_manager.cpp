@@ -24,7 +24,15 @@ namespace beachref::web {
 
 namespace {
 
-constexpr const char* kApIpText = "192.168.4.1";  // esp_netif default for the soft-AP
+constexpr const char* kApIpText = kSetupIpText;
+
+/// Setup hotspot: which address a phone got (captive-portal checks).
+void on_ap_ip_assigned(void* /*arg*/, esp_event_base_t /*base*/, int32_t /*id*/, void* data) {
+  const auto* a = static_cast<const ip_event_assigned_ip_to_client_t*>(data);
+  char ip[16];
+  esp_ip4addr_ntoa(&a->ip, ip, sizeof ip);
+  ESP_LOGI(kTag, "setup hotspot: a phone got %s (DNS: this board)", ip);
+}
 
 void on_wifi_event(void* arg, esp_event_base_t base, int32_t id, void* data) {
   auto* self = static_cast<WifiManager*>(arg);
@@ -68,14 +76,22 @@ bool WifiManager::start(const std::vector<admin::SavedNetwork>& saved) {
   sta_netif_ = esp_netif_create_default_wifi_sta();
   ap_netif_ = esp_netif_create_default_wifi_ap();
   esp_netif_set_hostname(sta_netif_, CONFIG_BEACHREF_HOSTNAME);
+  // Setup hotspot at 4.3.2.1/24 (see kSetupIp); DHCP hands out 4.3.2.2.. and
+  // this board as router and DNS.
+  {
+    esp_netif_ip_info_t ip{};
+    esp_netif_set_ip4_addr(&ip.ip, kSetupIp[0], kSetupIp[1], kSetupIp[2], kSetupIp[3]);
+    esp_netif_set_ip4_addr(&ip.gw, kSetupIp[0], kSetupIp[1], kSetupIp[2], kSetupIp[3]);
+    esp_netif_set_ip4_addr(&ip.netmask, 255, 255, 255, 0);
+    esp_netif_dhcps_stop(ap_netif_);
+    if (esp_netif_set_ip_info(ap_netif_, &ip) != ESP_OK) ESP_LOGW(kTag, "setup hotspot: cannot set %s", kSetupIpText);
+    esp_netif_dhcps_start(ap_netif_);
+  }
 
-  // DHCP option 114 (RFC 8910): tells phones the captive portal's address
-  // directly; the catch-all DNS below covers phones that ignore it.
-  static char portal_uri[] = "http://192.168.4.1";
-  esp_netif_dhcps_stop(ap_netif_);
-  esp_netif_dhcps_option(ap_netif_, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI, portal_uri,
-                         std::strlen(portal_uri));
-  esp_netif_dhcps_start(ap_netif_);
+  // No DHCP option 114 (RFC 8910): it names a captive portal *API* (RFC 8908,
+  // HTTPS, JSON), which phones that honour it query instead of their usual
+  // probe; our plain http:// page kept the sign-in page from popping up. The
+  // catch-all DNS and the redirect in http_server.cpp answer the probes.
 
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
   err = esp_wifi_init(&cfg);
@@ -87,6 +103,7 @@ bool WifiManager::start(const std::vector<admin::SavedNetwork>& saved) {
   esp_wifi_set_storage(WIFI_STORAGE_RAM);
   esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, on_wifi_event, this, nullptr);
   esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi_event, this, nullptr);
+  esp_event_handler_instance_register(IP_EVENT, IP_EVENT_ASSIGNED_IP_TO_CLIENT, on_ap_ip_assigned, nullptr, nullptr);
   esp_wifi_set_mode(WIFI_MODE_STA);
   err = esp_wifi_start();
   if (err != ESP_OK) {

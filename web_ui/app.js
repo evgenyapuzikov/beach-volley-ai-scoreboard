@@ -713,6 +713,15 @@ function wire() {
     const r = await tryApi("GET", "/wifi/scan");
     if (!r) return;
     $("wifiScan").innerHTML = r.networks.map((n) => `<option value="${esc(n.ssid)}">${n.rssi} dBm${n.secure ? "" : " · open"}</option>`).join("");
+    // Also as buttons: phone browsers hardly show a datalist.
+    $("scanList").innerHTML = r.networks.map((n, i) => `<button type="button" data-i="${i}">${esc(n.ssid)} <small>${n.rssi} dBm${n.secure ? "" : " · open"}</small></button>`).join("");
+    $("scanList").querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        const f = $("scan").form;
+        f.ssid.value = r.networks[+b.dataset.i].ssid;
+        f.password.focus();
+      };
+    });
     toast(`${r.networks.length} networks found`);
   };
   $("watchForm").onsubmit = async (e) => {
