@@ -36,9 +36,13 @@ bool EngineHost::call_demo_tool(const std::string& name, const std::string& args
 voice::ToolResult EngineHost::run_tool_locked(const std::string& name, const std::string& args_json,
                                               uint64_t now_ms, bool real, bool* notify) {
   const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
-  // Taking over from the demo via watch "new_match" or UI "reset" must drop
-  // demo teams and re-enable history/player recording.
-  if (real && demo_match_ && name == "reset_match") {
+  // Taking over from the demo (a point, undo, new match or match change from a
+  // watch, the admin page or voice) starts a real match first: default teams,
+  // 0-0, announced and recorded. Questions (query_status, ...) leave the demo.
+  const bool takes_over = name == "reset_match" || name == "add_point" || name == "undo_last_point" ||
+                          name == "swap_sides" || name == "set_sides" || name == "change_settings" ||
+                          name == "start_timeout";
+  if (real && demo_match_ && takes_over) {
     engine_.start_match(MatchConfig{}, now_ms);
     banners_.clear();
     demo_match_ = false;

@@ -118,7 +118,7 @@ Keep USB-C power **unplugged** while connecting everything on the desk:
    - Once connected, the panel scrolls `beachref.local` and the board's IP once; `http://beachref.local` (or that IP) then opens the admin page.
 6. **Verify:**
    - Rows are clean and unscrambled (1/8-scan wiring). If not, see Troubleshooting.
-   - The demo match plays until you score from the admin page; scoring from the page updates the panel.
+   - The demo match plays until you score from the admin page or a watch; the first point starts a real match at 0-0, which the board announces.
    - Speaker audio and voice: after Phase 4C (wake word, [local voice commands](local_commands.md)).
 
 ---

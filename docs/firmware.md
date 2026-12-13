@@ -292,7 +292,7 @@ bootloader, not the merged flash image, not the ELF) and press *Install*.
 | `firmware/main/panel.hpp` | the panel the display task draws on: `hub75_panel.cpp` on the board, `qemu_panel.cpp` in the QEMU build |
 | `firmware/main/hub75_canvas.hpp` | `ICanvas` on the esp-hub75 DMA driver, double-buffered: the only hardware drawing code |
 | `firmware/main/engine_host.*` | the one owner of the match: `MatchEngine` + `ToolDispatcher` + `BannerDirector` + `PlayerRegistry` behind a mutex; every way of scoring calls `call_tool()` with the LLM tool contract; also admin_core's `MatchBackend` |
-| `firmware/main/main.cpp` | log capture, NVS init, network start, panel start (no panel: draws for the board view only), display task (core 1, 30 fps, through a `TeeCanvas` for the admin page's board view), demo match (stops once the admin page or a watch scores) |
+| `firmware/main/main.cpp` | log capture, NVS init, network start, panel start (no panel: draws for the board view only), display task (core 1, 30 fps, through a `TeeCanvas` for the admin page's board view), demo match (stops once the admin page, a watch or voice scores; that point starts a real match at 0-0) |
 | `firmware/main/Kconfig.projbuild` | `idf.py menuconfig` → *BeachRef*: scan wiring, shift driver, brightness, frame rate, demo match |
 | `firmware/partitions.csv` | nvs (24 KB), nvs_keys (for encrypted NVS at bring-up), otadata, two 8 MB app slots `ota_0` / `ota_1` (updates over Wi-Fi; 6 MB until Phase 4C step 5, the change needs one full USB flash and empties LittleFS), 4 MB ESP-SR models at 0x1020000 (4C), 4 MB LittleFS (history, players), 64 KB crash dump; ends at 24.2 MB of the 32 MB. `partitions_qemu.csv`: the same with 3 MB app slots for QEMU's 16 MB flash |
 
@@ -476,7 +476,10 @@ held up for those seconds.
    by the commentary level; never for the demo match), the whistle when a
    timeout or break runs out, and at start "Beach Ref is on" plus Wi-Fi
    connecting / connected / lost / setup hotspot. The admin volume setting
-   drives the speaker.
+   drives the speaker; "Beach Ref is on" waits until the settings are loaded,
+   so it plays at that volume too. The first point, undo, new match or match
+   change from a watch, the admin page or voice ends the demo match: a real
+   match starts at 0-0 (default teams) and is announced and recorded.
 8. **Climate:** add the SHTC3 task (Waveshare's example runs it at 40 kHz
    with long clock-stretch waits) feeding `EngineHost::set_climate()` every
    ~10 s; compare the box reading with a thermometer in the sun; re-tune
