@@ -16,6 +16,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "model_path.h"
+#include "sdkconfig.h"
 
 namespace beachref::voice {
 
@@ -31,6 +32,9 @@ model_iface_data_t* mn_dat(void* p) { return static_cast<model_iface_data_t*>(p)
 }  // namespace
 
 extern "C" const char _binary_commands_json_start[];
+#if CONFIG_BEACHREF_MICRO_WAKE_WORD
+extern "C" const uint8_t _binary_hey_beach_ref_tflite_start[];
+#endif
 
 std::string Listener::embedded_commands() { return _binary_commands_json_start; }
 
@@ -102,6 +106,24 @@ bool Listener::begin(AudioIo* audio, const CommandSet& commands, Callbacks callb
     gpio_config(&io);
   }
 
+#if CONFIG_BEACHREF_MICRO_WAKE_WORD
+  // "Hey Beach Ref" (ours, models/train/README.md). Cutoff 0.95 from the
+  // held-out real recordings: every wake word caught, no look-alike or talk
+  // woke it (0.87 let "hey bitch" / "hey teach" through); window 5.
+  // Interpreters and their bookkeeping in PSRAM; only the detect task uses them.
+  const mem::PreferPsramScope in_psram;
+  const std::size_t internal_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  mww_ = std::make_unique<MicroWake>();
+  WakeModelSettings beach_ref;
+  beach_ref.cutoff = 242;  // 0.95
+  if (!mww_->begin({{"Hey Beach Ref", _binary_hey_beach_ref_tflite_start, 28000, beach_ref}})) {
+    ESP_LOGW(kTag, "microWakeWord not available; Hi ESP only");
+    mww_.reset();
+  }
+  ESP_LOGI(kTag, "microWakeWord took %d bytes of internal RAM",
+           static_cast<int>(internal_before) - static_cast<int>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+#endif
+
   afe_ = afe;
   afe_data_ = afe_data;
   mn_ = mn;
@@ -166,6 +188,7 @@ void Listener::detect_loop() {
     chunks = speech_run = silence_chunks = 0;
     spoke = false;
     afe->disable_wakenet(data);
+    if (mww_) mww_->reset();
     mn->clean(mn_data);
     if (cb_.listening) cb_.listening(true);
   };
@@ -177,12 +200,14 @@ void Listener::detect_loop() {
   // Heartbeat every 10 minutes: is audio flowing, does the front end hear speech?
   int fetched = 0;
   int speech = 0;
+  int mww_chunks = 0;
   constexpr int64_t kBeatUs = 600 * 1000000LL;
   int64_t next_beat = esp_timer_get_time() + kBeatUs;
   for (;;) {
     afe_fetch_result_t* res = afe->fetch(data);
     if (esp_timer_get_time() >= next_beat) {
       ESP_LOGI(kTag, "last 10 min: %d chunks fed, %d fetched, %d with speech", fed_.exchange(0), fetched, speech);
+      if (mww_) ESP_LOGI(kTag, "microWakeWord: %u us per inference", static_cast<unsigned>(mww_->take_inference_us()));
       fetched = speech = 0;
       next_beat += kBeatUs;
     }
@@ -193,7 +218,26 @@ void Listener::detect_loop() {
     if (!listening && button_down && !button_was_down) start("button");
     button_was_down = button_down;
     if (!listening) {
-      if (res->wakeup_state == WAKENET_DETECTED) start("wake word");
+      const char* heard = nullptr;
+      if (mww_) {
+        heard = mww_->feed(res->data, static_cast<std::size_t>(res->data_size) / sizeof(int16_t));
+        // For tuning: what the models thought, about every 2 s when it was
+        // more than a little.
+        if (++mww_chunks >= 64) {
+          mww_chunks = 0;
+          uint8_t peak = 0;
+          const std::string peaks = mww_->take_peaks(&peak);
+          if (peak >= 77)  // 0.30
+            ESP_LOGI(kTag, "microWakeWord peaks: %s (%u us per inference)", peaks.c_str(),
+                     static_cast<unsigned>(mww_->take_inference_us()));
+        }
+      }
+      if (heard) {
+        ESP_LOGI(kTag, "microWakeWord: \"%s\"", heard);
+        start("wake word (microWakeWord)");
+      } else if (res->wakeup_state == WAKENET_DETECTED) {
+        start("wake word");
+      }
       continue;
     }
     // Collect the clip; speech (a run of kMinSpeechChunks: the chime's

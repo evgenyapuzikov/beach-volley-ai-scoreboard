@@ -11,3 +11,14 @@ dependencies:
     version: "^2.6.2"
     rules:
       - if: "$CONFIG{BEACHREF_TARGET_QEMU} != True"
+  # microWakeWord: TensorFlow Lite Micro runs the wake word model (a small
+  # streaming network, models/README.md); the micro speech frontend turns
+  # audio into the 40 spectrogram features per 10 ms the models expect.
+  espressif/esp-tflite-micro:
+    version: "^1.4.1"
+    rules:
+      - if: "$CONFIG{BEACHREF_TARGET_QEMU} != True"
+  esphome/esp-micro-speech-features:
+    version: "^1.2.3"
+    rules:
+      - if: "$CONFIG{BEACHREF_TARGET_QEMU} != True"

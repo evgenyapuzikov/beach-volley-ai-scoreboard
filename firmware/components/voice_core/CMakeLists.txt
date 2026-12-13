@@ -12,6 +12,7 @@ set(VOICE_CORE_SOURCES
     src/announcer.cpp
     src/clip_pack.cpp
     src/referee.cpp
+    src/wake_detector.cpp
 )
 
 if(ESP_PLATFORM)

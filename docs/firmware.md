@@ -411,8 +411,8 @@ held up for those seconds.
    the fallback.
 7. **Voice (4C):** done (step 3, 2026-12-13): `voice_agent::Listener` runs
    ESP-SR 2.6.2: audio front end "MR" (mic 1 + the speaker reference from
-   TDM slot 1: echo cancellation, VAD), wake word "Hi ESP" (WakeNet 9;
-   "Hey Ref" needs Espressif's customization service), or the BOOT button
+   TDM slot 1: echo cancellation, VAD), wake word "Hey Beach Ref"
+   (microWakeWord, see below) or "Hi ESP" (WakeNet 9), or the BOOT button
    (GPIO 0) as push-to-talk; then MultiNet 7 (English, 5 s) listens for one
    phrase of `prompts/commands.json` (embedded in the app) →
    `EngineHost::voice_command` → `voice::CommandRouter` → the same tools as
@@ -429,6 +429,17 @@ held up for those seconds.
    the 6 MB slot. While the listener runs, `GET /debug/mic` copies its
    stream (`AudioIo::stream_read`). Tested with the Windows voices from a
    laptop speaker: "point left / right", "score", "undo" all ran.
+   **Wake word "Hey Beach Ref" (2026-12-14):** our microWakeWord model
+   (`voice_agent::MicroWake`, `CONFIG_BEACHREF_MICRO_WAKE_WORD`, default on)
+   runs on the front end's cleaned audio next to WakeNet: micro speech
+   frontend (40 features per 10 ms, buffers in PSRAM via `USE_ESP32`) →
+   TensorFlow Lite Micro (`espressif/esp-tflite-micro`, model
+   `voice_agent/models/hey_beach_ref.tflite`, 62 KB, arena 26 KB in PSRAM)
+   → `voice::WakeDetector` (average of 5 inferences ≥ 0.95, ~1 s cool-off).
+   Measured: ~3.2 ms per inference every 30 ms on core 1, 1.5 KB internal
+   RAM. Trained on the laptop (`models/train/README.md`); on held-out real
+   recordings every wake word was caught and no look-alike or talk clip
+   woke it.
    **AI referee (step 4, 2026-12-13):** speech after the wake word that is no
    board phrase (ended by ~0.8 s of quiet, judged from ~1 s after the wake
    word; at most 6 s) goes to `voice_agent::CloudVoice` →

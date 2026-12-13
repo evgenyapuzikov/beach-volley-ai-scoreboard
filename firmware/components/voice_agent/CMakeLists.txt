@@ -6,13 +6,14 @@
 #   clip_player  pre-recorded clips (prompts/clips/, packed at build time)
 #   listener     ESP-SR: echo cancellation, wake word, on-board commands
 #                (espressif/esp-sr; models in the "model" partition)
+#   micro_wake   microWakeWord models (TensorFlow Lite Micro, models/)
 #   cloud_voice  the AI referee: voice::Referee turns over HTTPS (Gemini),
 #                speech by Gemini TTS
 
 # The QEMU build has no audio and 3 MB app slots: no clips, no ESP-SR there.
 set(srcs "src/audio_io.cpp")
 if(NOT CONFIG_BEACHREF_TARGET_QEMU)
-  list(APPEND srcs "src/clip_player.cpp" "src/listener.cpp" "src/cloud_voice.cpp")
+  list(APPEND srcs "src/clip_player.cpp" "src/listener.cpp" "src/cloud_voice.cpp" "src/micro_wake.cpp")
 endif()
 idf_component_register(
   SRCS ${srcs}
@@ -44,6 +45,14 @@ add_custom_command(
 add_custom_target(voice_agent_clips DEPENDS "${clip_pack}")
 add_dependencies(${COMPONENT_LIB} voice_agent_clips)
 target_add_binary_data(${COMPONENT_LIB} "${clip_pack}" BINARY RENAME_TO clips_bin DEPENDS voice_agent_clips)
+
+# The speech frontend puts its buffers in PSRAM only with USE_ESP32 (an
+# ESPHome define); without it ~11 KB of internal RAM go to them.
+idf_component_get_property(mww_frontend esphome__esp-micro-speech-features COMPONENT_LIB)
+target_compile_definitions(${mww_frontend} PRIVATE USE_ESP32)
+
+# microWakeWord model "Hey Beach Ref" (models/README.md).
+target_add_binary_data(${COMPONENT_LIB} "${COMPONENT_DIR}/models/hey_beach_ref.tflite" BINARY)
 
 # The on-board command phrases (single source: prompts/commands.json).
 target_add_binary_data(${COMPONENT_LIB} "${repo_root}/prompts/commands.json" TEXT RENAME_TO commands_json)

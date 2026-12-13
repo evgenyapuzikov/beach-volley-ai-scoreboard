@@ -90,9 +90,8 @@ questions, banter) goes to the LLM when online.
 - 60 commands, 112 phrases (MultiNet on the ESP32-S3 allows 200).
 - Phrases are upper-case letters and single spaces in `commands.json` (MultiNet accepts
   no digits or symbols); they are shown lower-case here.
-- **Board (Phase 4C):** ESP-SR wake word + MultiNet. The wake word "Hey Ref" needs
-  Espressif's customization service or a MultiNet-based wake phrase; built-in "Hi ESP"
-  or a button work meanwhile.
+- **Board (Phase 4C):** wake word "Hey Beach Ref" (our microWakeWord model), ESP-SR's
+  "Hi ESP" or the BOOT button, then ESP-SR MultiNet for the phrase.
 - **Desktop harness:** `python simulator/voice/harness.py --local` (Vosk restricted to
   these phrases; laptop mic) or `--hybrid` (local first, Gemini for the rest).
 

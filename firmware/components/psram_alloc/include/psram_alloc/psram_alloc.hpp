@@ -10,4 +10,17 @@ namespace beachref::mem {
 
 void prefer_psram_for_this_task();
 
+/// The same for one scope only: objects created while it lives (e.g. a
+/// model's interpreter, set up once by the main task) go to PSRAM.
+class PreferPsramScope {
+ public:
+  PreferPsramScope();
+  ~PreferPsramScope();
+  PreferPsramScope(const PreferPsramScope&) = delete;
+  PreferPsramScope& operator=(const PreferPsramScope&) = delete;
+
+ private:
+  void* previous_;
+};
+
 }  // namespace beachref::mem
