@@ -137,6 +137,39 @@ class AdminService {
     report_tournament();
     return r;
   }
+  // Bluetooth watch link (component ble_watch, through web::ble_*).
+  void ble_connected(int conn) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    core_.ble_connected(conn);
+  }
+  void ble_disconnected(int conn) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    core_.ble_disconnected(conn);
+  }
+  admin::AdminCore::BleFrame ble_write(int conn, const uint8_t* data, std::size_t len) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    const admin::AdminCore::BleFrame f = core_.ble_write(conn, data, len);
+    report_pairing();  // a PAIR may close the window
+    report_tournament();
+    return f;
+  }
+  admin::AdminCore::BleFrame ble_state(int conn) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    report_pairing();  // the window runs out by itself: the panel learns it here too
+    return core_.ble_state(conn);
+  }
+  admin::AdminCore::BleFrame ble_info(int conn) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return core_.ble_info(conn);
+  }
+  void set_board_code(uint16_t code) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    core_.set_board_code(code);
+  }
+  bool pairing_open() {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return core_.pairing_seconds_left() > 0;
+  }
   admin::AdminCore::VoiceConfig voice_config() {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     return core_.voice_config();

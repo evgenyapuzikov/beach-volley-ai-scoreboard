@@ -18,7 +18,7 @@ idf_component_register(
   SRCS ${srcs}
   INCLUDE_DIRS "include"
   REQUIRES voice_core esp_driver_i2c
-  PRIV_REQUIRES esp_driver_i2s esp_driver_gpio esp_timer esp_http_client mbedtls freertos log
+  PRIV_REQUIRES esp_driver_i2s esp_driver_gpio esp_timer esp_http_client mbedtls freertos log psram_alloc
   # espressif/esp_codec_dev comes from idf_component.yml.
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)

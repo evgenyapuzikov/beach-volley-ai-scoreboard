@@ -1,12 +1,15 @@
 # Watch over Bluetooth LE
 
-Status: **in progress.** Done (host-tested, simulator): the frame codec and
-the link logic (pairing, seq, REST) in `admin_core`; the panel's pairing
-screen and address QR code; the `pair_watch` tool and "pair watch" voice
-command; the admin page section; the watch side (`watch/garmin`: `BleFrames.mc`
-with unit tests against the board's bytes, `BleLink.mc`, Mode / Find board),
-checked in the Connect IQ simulator without a radio. Waiting for the board:
-the NimBLE peripheral, and a first test of the whole link. This is the product's
+Status: **board side done, watch test pending.** Done (host-tested, simulator):
+the frame codec and the link logic (pairing, seq, REST) in `admin_core`; the
+panel's pairing screen and address QR code; the `pair_watch` tool and "pair
+watch" voice command; the admin page section; the watch side (`watch/garmin`:
+`BleFrames.mc` with unit tests against the board's bytes, `BleLink.mc`, Mode /
+Find board), checked in the Connect IQ simulator without a radio. On the board
+(phase 4C step 5): the NimBLE peripheral (`firmware/components/ble_watch`),
+checked with a laptop BLE client that plays the watch (scan, Info, PAIR,
+HELLO, point, retry answered `dup`, undo; 30–60 ms per intent). Still to do:
+the first test with a real Garmin watch. This is the product's
 watch link: the watch talks to the board directly, with no phone, no Garmin
 Connect app, no internet and no server in between. HTTPS `POST /watch`
 ([watch_protocol.md](watch_protocol.md)) stays for the cloud demo.
@@ -159,8 +162,8 @@ end and during a tournament, so names and tournament fields stay current.
 So that a watch scores only on its own board (two BeachRef boards on
 neighbouring courts) and a stranger's watch cannot:
 
-1. **Board:** open pairing for 2 minutes: voice "pair watch", a button on
-   the admin page, or a long press of the board's button. The panel shows
+1. **Board:** open pairing for 2 minutes: voice "pair watch" or a button on
+   the admin page (a long press of the board's button is planned). The panel shows
    `PAIR BR-4821` with a countdown.
 2. **Watch:** menu → Mode → **Scoreboard (Bluetooth)** → **Find board**: an
    8 s scan lists the boards found (`BR-4821`; "pairing open" on
@@ -204,7 +207,7 @@ the PAIR reply and an HMAC on every intent.
 | Frame codec: intent → the `/watch` request, `s` → state frame, Info | **done**: `admin_core` `watch_ble.hpp` (`tests/admin_core/test_watch_ble.cpp`) | yes: unit tests |
 | Pairing list, connection → watch id, pairing window, seq widening | **done**: `AdminCore::ble_*`, store keys `watches`, `board_code` | yes |
 | REST `/api/v1/watches` | **done** ([rest_api.md](rest_api.md)) | yes |
-| NimBLE peripheral, advertising, notifications | new ESP-IDF component `ble_watch` | compile only (CI); real test on the board |
+| NimBLE peripheral, advertising, notifications | **done**: ESP-IDF component `ble_watch` (not in the QEMU build), wired to `AdminCore::ble_*` by `web_admin`; tested on the board with a laptop BLE client | compile only (CI) |
 | `PAIR BR-4821` screen, `WATCH PAIRED` message, address QR code | **done**: `display_ui` (`render_pairing`, `qr.hpp`), owners (simulator, `EngineHost`) | yes: simulator |
 | Voice "pair watch" / tool `pair_watch` | **done** | yes |
 | Admin page: board code, pair, paired watches, forget | **done**: `web_ui` (Settings → Bluetooth watches) | yes: simulator |
@@ -213,5 +216,7 @@ the PAIR reply and an HMAC on every intent.
 
 Open points to check on hardware: Connect IQ BLE on each watch model;
 whether a profile with three characteristics registers everywhere; time to
-reconnect after the watch leaves range; Wi-Fi + BLE together with audio
-running on the board.
+reconnect after the watch leaves range. Checked on the board: Wi-Fi, BLE,
+the panel and voice (wake word, an AI referee turn) run together; internal
+RAM is tight (about 16–20 KB free idle, under 4 KB at the lowest during a
+cloud turn), see [firmware.md](firmware.md), "Memory".

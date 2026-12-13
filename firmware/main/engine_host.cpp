@@ -74,8 +74,9 @@ voice::ToolResult EngineHost::run_tool_locked(const std::string& name, const std
     boot_until_ms_ = now_ms + kAddressScreenMs;
   }
   banners_.update(display::make_display_model(engine_, device_), now_ms);
-  // Settings tools always reach the admin settings (they set the panel brightness).
-  const bool setting = name == "change_brightness" || name == "set_commentary";
+  // Settings tools always reach the admin settings (they set the panel
+  // brightness), and so does pairing: a new board pairs during its demo match.
+  const bool setting = name == "change_brightness" || name == "set_commentary" || name == "pair_watch";
   *notify = r.ok && listener_ && (track_real || setting);
   return r;
 }

@@ -27,7 +27,10 @@ bool ClipPlayer::begin(AudioIo* audio) {
              static_cast<unsigned>(AudioIo::kSampleRate));
     return false;
   }
-  if (xTaskCreate(task_entry, "clips", 4096, this, 4, &task_) != pdPASS) {
+  // Stack in PSRAM: the task reads the clip pack through the cache, never
+  // writes flash.
+  if (xTaskCreatePinnedToCoreWithCaps(task_entry, "clips", 4096, this, 4, &task_, tskNO_AFFINITY,
+                                      MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(kTag, "cannot start the clip task");
     return false;
   }

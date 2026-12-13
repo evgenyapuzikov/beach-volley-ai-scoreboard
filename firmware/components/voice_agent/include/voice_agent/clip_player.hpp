@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "voice_agent/audio_io.hpp"
 #include "voice_core/clip_pack.hpp"
