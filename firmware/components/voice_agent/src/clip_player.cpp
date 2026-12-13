@@ -41,6 +41,18 @@ void ClipPlayer::say(const std::vector<std::string>& clips) {
   {
     std::lock_guard<std::mutex> lock(mu_);
     next_ = clips;
+    next_pcm_.clear();
+    has_next_ = true;
+  }
+  xTaskNotifyGive(task_);
+}
+
+void ClipPlayer::say_pcm(std::vector<int16_t> pcm, const std::vector<std::string>& then) {
+  if (!task_ || (pcm.empty() && then.empty())) return;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    next_ = then;
+    next_pcm_ = std::move(pcm);
     has_next_ = true;
   }
   xTaskNotifyGive(task_);
@@ -53,12 +65,15 @@ void ClipPlayer::run() {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     for (;;) {
       std::vector<std::string> clips;
+      std::vector<int16_t> pcm;
       {
         std::lock_guard<std::mutex> lock(mu_);
         if (!has_next_) break;
         clips.swap(next_);
+        pcm.swap(next_pcm_);
         has_next_ = false;
       }
+      if (!pcm.empty()) audio_->play(pcm);
       for (const std::string& id : clips) play_clip(id);
     }
   }

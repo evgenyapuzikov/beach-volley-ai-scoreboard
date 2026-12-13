@@ -7,7 +7,9 @@
 //                heard), noise suppression, voice activity, wake word.
 //   detect task: wake word ("Hi ESP", WakeNet) or the BOOT button -> MultiNet
 //                listens up to kListenMs for one phrase of prompts/commands.json
-//                -> on_command(id, confidence). Then back to the wake word.
+//                -> command(id, confidence); other speech (ended by ~0.8 s of
+//                quiet) -> request(clip) for the AI referee. Then back to the
+//                wake word.
 //
 // Models live in the "model" partition (srmodels.bin, flashed with the app).
 #pragma once
@@ -25,7 +27,13 @@ namespace beachref::voice {
 
 class Listener {
  public:
-  static constexpr int kListenMs = 5000;
+  static constexpr int kListenMs = 6000;
+  // Front-end chunks are 32 ms.
+  // ~1 s after the wake word is not judged: the wake word's tail and the
+  // chime's echo read as speech. Short phrases are board commands anyway.
+  static constexpr int kSkipChunks = 30;
+  static constexpr int kEndSilenceChunks = 25;  // ~0.8 s of quiet after speech ends the request
+  static constexpr int kMinSpeechChunks = 6;    // ~0.2 s of unbroken speech: the request has started
 
   /// prompts/commands.json as embedded in the app.
   static std::string embedded_commands();
@@ -33,6 +41,9 @@ class Listener {
   struct Callbacks {
     std::function<void(bool listening)> listening;                          // wake -> true; done -> false
     std::function<void(const std::string& command_id, double confidence)> command;  // a phrase was heard
+    /// Speech that is not a board phrase (16 kHz mono, at most kListenMs):
+    /// for the AI referee. Unset: ignored.
+    std::function<void(const std::vector<int16_t>& clip)> request;
   };
 
   /// Loads the models, registers every phrase of `commands` and starts the

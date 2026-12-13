@@ -410,6 +410,9 @@ TEST_F(AdminCoreTest, LlmKeyIsWriteOnlyAndSecret) {
   std::string provider, model, key;
   core.llm_config(&provider, &model, &key);
   EXPECT_EQ(provider + "/" + model + "/" + key, "anthropic/claude-opus-5-5/sk-secret");  // for the voice service
+  const AdminCore::VoiceConfig vc = core.voice_config();
+  EXPECT_EQ(vc.provider + "/" + vc.model + "/" + vc.api_key + "/" + vc.persona + "/" + vc.language,
+            "anthropic/claude-opus-5-5/sk-secret/classic/en");
   EXPECT_EQ(err(req("PUT", "/api/v1/llm", R"({"key":"x"})")), "unknown field \"key\"");
 
   EXPECT_FALSE(parse(req("PUT", "/api/v1/llm", R"({"api_key":""})")).get("api_key_set")->boolean);

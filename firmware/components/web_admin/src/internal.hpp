@@ -137,6 +137,10 @@ class AdminService {
     report_tournament();
     return r;
   }
+  admin::AdminCore::VoiceConfig voice_config() {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return core_.voice_config();
+  }
   void on_tool_result(const std::string& json) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     core_.on_tool_result(json);

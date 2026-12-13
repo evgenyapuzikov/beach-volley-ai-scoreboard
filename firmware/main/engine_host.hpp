@@ -32,6 +32,7 @@
 #include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
 #include "voice_core/local_commands.hpp"
+#include "voice_core/referee.hpp"
 #include "voice_core/tool_dispatcher.hpp"
 
 namespace beachref::fw {
@@ -81,6 +82,13 @@ class EngineHost : public admin::MatchBackend {
   /// confidence 0..1): runs it through voice::CommandRouter and says the
   /// router's reply. Marks external control (the demo stops).
   voice::CommandRouter::Result voice_command(const std::string& id, double confidence, uint64_t now_ms);
+  /// A tool call of the AI referee (CloudVoice): like call_tool, but what the
+  /// board would say for it goes to `clips` instead of the speaker (the
+  /// referee speaks its own reply).
+  std::string llm_tool(const std::string& name, const std::string& args_json, uint64_t now_ms,
+                       std::vector<std::string>* clips);
+  /// Score, sets and status for an AI referee turn.
+  voice::BoardSnapshot board_snapshot();
   /// Set once at startup: the admin volume setting (0..100) changed.
   void set_volume_listener(std::function<void(int)> listener) { volume_ = std::move(listener); }
 

@@ -411,7 +411,27 @@ audio AEC and wake word. The log prints free memory after the network start.
    internal free after start is ~48 KB (was ~150 KB). The app is 5.4 MB of
    the 6 MB slot. While the listener runs, `GET /debug/mic` copies its
    stream (`AudioIo::stream_read`). Tested with the Windows voices from a
-   laptop speaker: "point left / right", "score", "undo" all ran. Step 2
+   laptop speaker: "point left / right", "score", "undo" all ran.
+   **AI referee (step 4, 2026-12-13):** speech after the wake word that is no
+   board phrase (ended by ~0.8 s of quiet, judged from ~1 s after the wake
+   word; at most 6 s) goes to `voice_agent::CloudVoice` →
+   `voice::Referee::turn` (host-tested: Gemini REST `generateContent`, the
+   clip as inline WAV, tools from `prompts/tools.json` as
+   `parametersJsonSchema`, ≤ 4 tool rounds, score guard, a scrubbed memory
+   of the last two replies) → `Referee::speak` (Gemini TTS, voice "Puck",
+   24 → 16 kHz) → ClipPlayer. Settings from the admin page (provider must be
+   Gemini: it hears the clip; key, model, persona, language). Fallbacks: TTS
+   fails or is out of quota → the score clips of the tools that ran and the
+   reply as running text; Gemini unreachable → the `no_internet` clip; no
+   key → "Say again?". Measured on home Wi-Fi: ~5-7 s for the turn (one TLS
+   connection reused for every request of a turn) + ~2-4 s for the speech.
+   Memory: TLS (PSA) failed with "insufficient memory" at 0.2 KB internal
+   free; mbedTLS now allocates in PSRAM with dynamic buffers, and Wi-Fi gives
+   up speed for RAM (dynamic TX buffers, 8 static RX buffers, no Wi-Fi IRAM
+   optimisation): ~60 KB internal free while idle, ~10 KB lowest during a
+   turn. **App size: 5.7 MB of the 6 MB slot (5 % free)**: the BLE watch
+   link (step 5) needs bigger app slots or the clip pack moved to its own
+   partition. Step 2
    (2026-12-12): the reply clips
    (`prompts/clips/*.wav`, Gemini TTS voice "Puck", made by
    `simulator/voice/make_clips.py`) are packed at build time

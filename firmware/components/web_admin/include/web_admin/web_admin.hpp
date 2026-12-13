@@ -63,4 +63,8 @@ std::mutex& firmware_flash_lock();
 /// finished matches go to history.
 void on_tool_result(const std::string& result_json);
 
+/// The AI referee settings (provider, model, key, persona, language) for the
+/// voice service; false before start().
+bool voice_config(admin::AdminCore::VoiceConfig* out);
+
 }  // namespace beachref::web

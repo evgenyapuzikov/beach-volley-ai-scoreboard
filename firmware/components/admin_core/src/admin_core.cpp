@@ -1342,6 +1342,14 @@ void AdminCore::llm_config(std::string* provider, std::string* model, std::strin
   if (!p_.secrets->get("llm_api_key", api_key)) api_key->clear();
 }
 
+AdminCore::VoiceConfig AdminCore::voice_config() {
+  VoiceConfig c;
+  llm_config(&c.provider, &c.model, &c.api_key);
+  c.persona = settings_.persona;
+  c.language = settings_.language;
+  return c;
+}
+
 void AdminCore::set_board_code(uint16_t code) {
   board_code_ = static_cast<uint16_t>(code % 10000);
   p_.store->set("board_code", std::to_string(board_code_));
