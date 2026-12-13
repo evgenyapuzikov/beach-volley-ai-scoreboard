@@ -461,6 +461,9 @@ TEST(ToolDispatcher, BreakTimeLeftUntilPointOrStop) {
   ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 500000).ok);
   ASSERT_TRUE(d.call("start_match", "", 501000).ok);  // a new match ends the break
   EXPECT_EQ(d.break_seconds_left(502000), 0u);
+  ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 600000).ok);
+  ASSERT_TRUE(d.call("reset_match", "", 601000).ok);  // so does a reset (watch / page "new match")
+  EXPECT_EQ(d.break_seconds_left(602000), 0u);
 }
 
 TEST(ToolDispatcher, ShowAddressAndCommentary) {

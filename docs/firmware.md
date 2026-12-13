@@ -359,9 +359,11 @@ audio AEC and wake word. The log prints free memory after the network start.
 With voice and Bluetooth running, internal RAM is the board's tightest
 resource; see the step 5 notes in the bring-up checklist. The store
 (`device_store.cpp`) runs flash access from a task whose stack is in PSRAM
-(the voice listener: "brighter", a point that wins a match) on a short-lived
-helper task with an internal stack, because ESP-IDF asserts on flash access
-from a PSRAM stack. A Wi-Fi scan or a microphone recording from the admin
+(the voice listener: "brighter", a point that wins a match) on one worker
+task with an internal stack (`flash_io`, 4 KB, made at mount and kept),
+because ESP-IDF asserts on flash access from a PSRAM stack. A task per call
+failed when internal RAM ran low during a cloud turn, which dropped the
+write. A Wi-Fi scan or a microphone recording from the admin
 page runs with the admin lock released, so watches and voice commands are not
 held up for those seconds.
 
@@ -453,9 +455,11 @@ held up for those seconds.
    undo, 30-60 ms per intent. App: 5.9 MB of the 8 MB slot (27 % free).
    Memory: the BLE controller takes ~35 KB of internal RAM. Started before
    the panel, it left the HUB75 driver no room for its DMA descriptors, so it
-   starts after the panel. To win back internal RAM: the display, demo, clip
-   and BLE task stacks are in PSRAM (`xTaskCreatePinnedToCoreWithCaps`; not
-   for tasks that touch flash, such as NVS reads), and
+   starts after the panel. To win back internal RAM: the display, demo, clip,
+   BLE, cloud (AI referee), live-update (`sse`) and captive DNS task stacks
+   are in PSRAM (`xTaskCreatePinnedToCoreWithCaps`; a task with a PSRAM stack
+   reaches flash only through the store's `flash_io` worker, never directly:
+   NVS, LittleFS, OTA and Wi-Fi config writes from such a stack assert), and
    `firmware/components/psram_alloc` lets a task send its C++ `new` to PSRAM
    (`mem::prefer_psram_for_this_task()`, used by `app_main` (the engine and
    the admin core with the match history are built there), the HTTP handler,

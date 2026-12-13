@@ -183,7 +183,12 @@ Pairing Tournament::pairing() const {
 
 std::string Tournament::start_match_args() const {
   const Pairing p = pairing();
-  auto name = [this](int player) { return settings_.names[static_cast<std::size_t>(player - 1)]; };
+  if (p.game == 0) return "{}";  // no game waiting or playing (owners check the phase first)
+  auto name = [this](int player) {
+    return player >= 1 && static_cast<std::size_t>(player) <= settings_.names.size()
+               ? settings_.names[static_cast<std::size_t>(player - 1)]
+               : std::string("Player ") + std::to_string(player);
+  };
   JsonWriter w;
   w.begin_object();
   w.kv("win_points", settings_.win_points).kv("best_of_sets", 1).kv("win_by_two", false);

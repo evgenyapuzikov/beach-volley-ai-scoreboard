@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -349,7 +350,10 @@ bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* li
   esp_log_level_set("httpd_uri", ESP_LOG_ERROR);
   esp_log_level_set("httpd_txrx", ESP_LOG_ERROR);
   esp_log_level_set("httpd_parse", ESP_LOG_ERROR);
-  if (xTaskCreate(events_task, "sse", 4096, nullptr, 3, nullptr) != pdPASS) {
+  // Stack in PSRAM: it reads the status under the admin lock and writes
+  // sockets, never flash.
+  if (xTaskCreatePinnedToCoreWithCaps(events_task, "sse", 4096, nullptr, 3, nullptr, tskNO_AFFINITY,
+                                      MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(kTag, "cannot start the event stream task");
     return false;
   }

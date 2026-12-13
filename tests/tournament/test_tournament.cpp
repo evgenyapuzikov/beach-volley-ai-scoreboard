@@ -276,3 +276,8 @@ TEST(Tournament, RejectsBadSettings) {
   EXPECT_TRUE(t.start(s, &why)) << why;
   EXPECT_EQ(t.phase(), Phase::Waiting);
 }
+
+TEST(Tournament, StartMatchArgsWithoutAGameIsEmpty) {
+  Tournament t;  // nothing started: no game, no players
+  EXPECT_EQ(t.start_match_args(), "{}");
+}

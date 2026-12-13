@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include "admin_core/crypto.hpp"
@@ -13,6 +14,7 @@
 #include "freertos/task.h"
 #include "internal.hpp"
 #include "nvs.h"
+#include "psram_alloc/psram_alloc.hpp"
 
 namespace beachref::web {
 
@@ -77,42 +79,61 @@ struct FileCloser {
 
 /// Flash access (NVS, LittleFS) turns the flash cache off, and ESP-IDF
 /// asserts if the calling task's stack is in PSRAM then. Tasks with PSRAM
-/// stacks (the voice listener, for example) reach the store through the admin
-/// core, so their calls run on a short-lived helper task with an internal
-/// stack while the caller waits.
+/// stacks (the voice listener, the demo) reach the store through the admin
+/// core, so their calls run on one worker task with an internal stack while
+/// the caller waits. The worker is made once (at mount, while internal RAM
+/// is plentiful) and kept: a task per call failed when internal RAM ran low
+/// (during a cloud turn), dropping the write, and its freed stack waited for
+/// the idle task, so a few writes in a row held several stacks at once.
+std::mutex g_io_mu;  // one call at a time
+const std::function<void()>* g_io_fn = nullptr;
+SemaphoreHandle_t g_io_done = nullptr;
+TaskHandle_t g_io_task = nullptr;
+
+void io_task(void* /*arg*/) {
+  mem::prefer_psram_for_this_task();  // values read from flash: C++ heap in PSRAM
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    (*g_io_fn)();
+    xSemaphoreGive(g_io_done);
+  }
+}
+
+/// Call with g_io_mu held.
+bool start_io_worker_locked() {
+  if (g_io_task) return true;
+  if (!g_io_done) g_io_done = xSemaphoreCreateBinary();
+  if (!g_io_done) return false;
+  // Priority 5: as the voice listener's detect task, its busiest caller.
+  return xTaskCreatePinnedToCore(io_task, "flash_io", 4096, nullptr, 5, &g_io_task, tskNO_AFFINITY) == pdPASS;
+}
+
+void start_io_worker() {
+  std::lock_guard<std::mutex> lock(g_io_mu);
+  if (!start_io_worker_locked()) ESP_LOGE(kTag, "flash worker: no internal memory for its task");
+}
+
 void with_internal_stack(const std::function<void()>& fn) {
   int probe = 0;
   if (!esp_ptr_external_ram(&probe)) {
     fn();
     return;
   }
-  struct Job {
-    const std::function<void()>* fn;
-    SemaphoreHandle_t done;
-  };
-  Job job{&fn, xSemaphoreCreateBinary()};
-  if (!job.done) {
-    ESP_LOGE(kTag, "flash access skipped: no memory");
+  std::lock_guard<std::mutex> lock(g_io_mu);
+  if (!start_io_worker_locked()) {
+    ESP_LOGE(kTag, "flash access skipped: no internal memory for its task");
     return;
   }
-  auto run = [](void* arg) {
-    auto* j = static_cast<Job*>(arg);
-    (*j->fn)();
-    xSemaphoreGive(j->done);
-    vTaskDelete(nullptr);
-  };
-  if (xTaskCreatePinnedToCore(run, "flash_io", 4096, &job, uxTaskPriorityGet(nullptr), nullptr, tskNO_AFFINITY) ==
-      pdPASS) {
-    xSemaphoreTake(job.done, portMAX_DELAY);
-  } else {
-    ESP_LOGE(kTag, "flash access skipped: no internal memory for its task");
-  }
-  vSemaphoreDelete(job.done);
+  g_io_fn = &fn;
+  xTaskNotifyGive(g_io_task);
+  xSemaphoreTake(g_io_done, portMAX_DELAY);
+  g_io_fn = nullptr;
 }
 
 }  // namespace
 
 bool mount_storage() {
+  start_io_worker();
   esp_vfs_littlefs_conf_t conf{};
   conf.base_path = kStorageBase;
   conf.partition_label = "storage";

@@ -205,24 +205,32 @@ std::atomic<bool> g_startup_said{false};
 /// "Beach Ref is on", once, at the saved volume: after the admin core has
 /// loaded the settings (the speaker starts at 100 %). That is the first
 /// network state (the Wi-Fi task) or the end of web::start, whichever is first.
-void say_startup() {
-  if (g_clips_ready && !g_startup_said.exchange(true)) g_clips.say({"startup"});
+/// ClipPlayer::say replaces what has not started yet, so the first network
+/// line is said together with it, in one call.
+void say_startup(const char* then = nullptr) {
+  if (!g_clips_ready) return;
+  const bool first = !g_startup_said.exchange(true);
+  if (first && then) g_clips.say({"startup", then});
+  else if (first) g_clips.say({"startup"});
+  else if (then) g_clips.say({then});
 }
 
 /// What the board says when the network changes: connecting (first try
 /// only), connected, lost, setup hotspot. Repeats of a state stay quiet.
 void say_link_state(web::LinkState state) {
-  say_startup();
   static bool known = false;
   static web::LinkState last = web::LinkState::Connecting;
-  if (known && state == last) return;
+  if (known && state == last) {
+    say_startup();
+    return;
+  }
   const bool was_connected = known && last == web::LinkState::Connected;
   known = true;
   last = state;
   switch (state) {
-    case web::LinkState::Connecting: g_clips.say({was_connected ? "wifi_lost" : "wifi_connecting"}); break;
-    case web::LinkState::Connected: g_clips.say({"wifi_connected"}); break;
-    case web::LinkState::Setup: g_clips.say({"setup_hotspot"}); break;
+    case web::LinkState::Connecting: say_startup(was_connected ? "wifi_lost" : "wifi_connecting"); break;
+    case web::LinkState::Connected: say_startup("wifi_connected"); break;
+    case web::LinkState::Setup: say_startup("setup_hotspot"); break;
   }
 }
 

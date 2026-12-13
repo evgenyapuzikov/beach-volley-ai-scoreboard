@@ -323,6 +323,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     if (reject_unknown({})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");
     engine_.reset_match(now_ms);
     if (policy_) policy_->reset();
+    break_until_ms_ = 0;  // a new match ends a running break, as start_match
     changed = true;
   } else if (name == "start_match") {
     if (reject_unknown({"win_points", "best_of_sets", "deciding_set_points", "point_cap", "deciding_set_point_cap",

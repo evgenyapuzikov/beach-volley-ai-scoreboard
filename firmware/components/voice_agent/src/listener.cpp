@@ -127,6 +127,7 @@ void Listener::feed_entry(void* arg) { static_cast<Listener*>(arg)->feed_loop();
 void Listener::detect_entry(void* arg) { static_cast<Listener*>(arg)->detect_loop(); }
 
 void Listener::feed_loop() {
+  mem::prefer_psram_for_this_task();  // the mic buffers (~6 KB), copied out of the I2S driver
   const int frames = afe_if(afe_)->get_feed_chunksize(afe_dat(afe_data_));
   std::unique_ptr<int16_t[]> tdm(new int16_t[static_cast<std::size_t>(frames) * AudioIo::kInChannels]);
   std::unique_ptr<int16_t[]> mr(new int16_t[static_cast<std::size_t>(frames) * 2]);

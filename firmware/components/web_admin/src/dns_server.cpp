@@ -10,17 +10,20 @@
 #include <vector>
 
 #include "admin_core/dns_reply.hpp"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "internal.hpp"
 #include "lwip/sockets.h"
+#include "psram_alloc/psram_alloc.hpp"
 
 namespace beachref::web {
 
 namespace {
 
 void dns_task(void* arg) {
+  mem::prefer_psram_for_this_task();  // the reply buffer
   auto* wifi = static_cast<WifiManager*>(arg);
   const int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   sockaddr_in addr{};
@@ -30,8 +33,7 @@ void dns_task(void* arg) {
   if (sock < 0 || bind(sock, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0) {
     ESP_LOGE(kTag, "captive DNS: cannot bind UDP 53");
     if (sock >= 0) close(sock);
-    vTaskDelete(nullptr);
-    return;
+    for (;;) vTaskSuspend(nullptr);  // made with caps: not vTaskDelete
   }
   uint8_t buf[512];
   std::vector<uint8_t> reply;
@@ -50,7 +52,9 @@ void dns_task(void* arg) {
 }  // namespace
 
 bool start_dns_server(WifiManager* wifi) {
-  if (xTaskCreate(dns_task, "captive_dns", 3072, wifi, 3, nullptr) != pdPASS) {
+  // Stack in PSRAM: sockets only, never flash.
+  if (xTaskCreatePinnedToCoreWithCaps(dns_task, "captive_dns", 3072, wifi, 3, nullptr, tskNO_AFFINITY,
+                                      MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(kTag, "cannot start the captive DNS task");
     return false;
   }
