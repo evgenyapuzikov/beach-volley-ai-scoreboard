@@ -2,10 +2,12 @@
 #include "voice_agent/audio_io.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <new>
 
 #include "driver/i2s_std.h"
+#include "driver/i2s_tdm.h"
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
@@ -19,6 +21,9 @@ namespace {
 constexpr const char* kTag = "audio";
 constexpr int kDefaultVolume = 100;
 constexpr float kDefaultMicGainDb = 30.0f;
+// The echo reference (ES7210 input 3, TDM slot 1) is a line-level copy of the
+// speaker signal: at mic gain it clips (measured: full scale at volume 70).
+constexpr float kReferenceGainDb = 0.0f;
 
 esp_codec_dev_handle_t dev(void* p) { return static_cast<esp_codec_dev_handle_t>(p); }
 
@@ -40,8 +45,9 @@ void async_play_task(void* arg) {
 
 bool AudioIo::begin(i2c_master_bus_handle_t bus, const AudioPins& pins) {
   if (ready()) return true;
-  // I2S0 master, one clock for both directions (the codecs are slaves). The
-  // TX channel sends silence when nothing is written (auto_clear).
+  // I2S0 master, one clock for both directions (the codecs are slaves). TX
+  // standard I2S to the ES8311, RX TDM with 4 slots from the ES7210. The TX
+  // channel sends silence when nothing is written (auto_clear).
   i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   chan_cfg.auto_clear = true;
   i2s_chan_handle_t tx = nullptr;
@@ -58,14 +64,25 @@ bool AudioIo::begin(i2c_master_bus_handle_t bus, const AudioPins& pins) {
   std_cfg.gpio_cfg.bclk = static_cast<gpio_num_t>(pins.bclk);
   std_cfg.gpio_cfg.ws = static_cast<gpio_num_t>(pins.ws);
   std_cfg.gpio_cfg.dout = static_cast<gpio_num_t>(pins.dout);
-  std_cfg.gpio_cfg.din = static_cast<gpio_num_t>(pins.din);
-  for (i2s_chan_handle_t ch : {tx, rx}) {
-    err = i2s_channel_init_std_mode(ch, &std_cfg);
-    if (err == ESP_OK) err = i2s_channel_enable(ch);
-    if (err != ESP_OK) {
-      ESP_LOGE(kTag, "I2S %s: %s", ch == tx ? "TX" : "RX", esp_err_to_name(err));
-      return false;
-    }
+  std_cfg.gpio_cfg.din = I2S_GPIO_UNUSED;
+  i2s_tdm_config_t tdm_cfg = {};
+  tdm_cfg.clk_cfg = I2S_TDM_CLK_DEFAULT_CONFIG(kSampleRate);
+  tdm_cfg.clk_cfg.bclk_div = 8;
+  tdm_cfg.slot_cfg = I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(
+      I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO,
+      static_cast<i2s_tdm_slot_mask_t>(I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3));
+  tdm_cfg.gpio_cfg.mclk = static_cast<gpio_num_t>(pins.mclk);
+  tdm_cfg.gpio_cfg.bclk = static_cast<gpio_num_t>(pins.bclk);
+  tdm_cfg.gpio_cfg.ws = static_cast<gpio_num_t>(pins.ws);
+  tdm_cfg.gpio_cfg.dout = I2S_GPIO_UNUSED;
+  tdm_cfg.gpio_cfg.din = static_cast<gpio_num_t>(pins.din);
+  err = i2s_channel_init_std_mode(tx, &std_cfg);
+  if (err == ESP_OK) err = i2s_channel_init_tdm_mode(rx, &tdm_cfg);
+  if (err == ESP_OK) err = i2s_channel_enable(tx);
+  if (err == ESP_OK) err = i2s_channel_enable(rx);
+  if (err != ESP_OK) {
+    ESP_LOGE(kTag, "I2S setup: %s", esp_err_to_name(err));
+    return false;
   }
 
   audio_codec_i2s_cfg_t i2s_cfg = {};
@@ -109,6 +126,7 @@ bool AudioIo::begin(i2c_master_bus_handle_t bus, const AudioPins& pins) {
   const audio_codec_ctrl_if_t* ctrl_in = audio_codec_new_i2c_ctrl(&i2c_in);
   es7210_codec_cfg_t es7210 = {};
   es7210.ctrl_if = ctrl_in;
+  es7210.mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3 | ES7210_SEL_MIC4;
   const audio_codec_if_t* in_if = ctrl_in ? es7210_codec_new(&es7210) : nullptr;
   if (!in_if) {
     ESP_LOGE(kTag, "ES7210 mic ADC not found at I2C 0x%02x", ES7210_CODEC_DEFAULT_ADDR >> 1);
@@ -130,16 +148,22 @@ bool AudioIo::begin(i2c_master_bus_handle_t bus, const AudioPins& pins) {
     return false;
   }
 
-  esp_codec_dev_sample_info_t fs = {};
-  fs.sample_rate = kSampleRate;
-  fs.channel = kChannels;
-  fs.bits_per_sample = 16;
-  int rc = esp_codec_dev_open(spk, &fs);
+  esp_codec_dev_sample_info_t out_fs = {};
+  out_fs.sample_rate = kSampleRate;
+  out_fs.channel = 1;
+  out_fs.bits_per_sample = 16;
+  int rc = esp_codec_dev_open(spk, &out_fs);
   if (rc != ESP_CODEC_DEV_OK) {
     ESP_LOGE(kTag, "speaker open failed (%d)", rc);
     return false;
   }
-  rc = esp_codec_dev_open(mic, &fs);
+  esp_codec_dev_sample_info_t in_fs = {};
+  in_fs.sample_rate = kSampleRate;
+  in_fs.channel = kInChannels;
+  in_fs.channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1) |
+                       ESP_CODEC_DEV_MAKE_CHANNEL_MASK(2) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(3);
+  in_fs.bits_per_sample = 16;
+  rc = esp_codec_dev_open(mic, &in_fs);
   if (rc != ESP_CODEC_DEV_OK) {
     ESP_LOGE(kTag, "mic open failed (%d)", rc);
     esp_codec_dev_close(spk);
@@ -149,20 +173,20 @@ bool AudioIo::begin(i2c_master_bus_handle_t bus, const AudioPins& pins) {
   mics_ = mic;
   set_volume(kDefaultVolume);
   set_mic_gain(kDefaultMicGainDb);
-  ESP_LOGI(kTag, "ready: ES8311 speaker + ES7210 mics, %u Hz, %u ch, 16 bit", static_cast<unsigned>(kSampleRate),
-           static_cast<unsigned>(kChannels));
+  ESP_LOGI(kTag, "ready: ES8311 speaker (mono) + ES7210 (TDM, %u slots), %u Hz, 16 bit",
+           static_cast<unsigned>(kInChannels), static_cast<unsigned>(kSampleRate));
   return true;
 }
 
 bool AudioIo::play(const int16_t* mono, std::size_t samples) {
   if (!ready()) return false;
   std::lock_guard<std::mutex> lock(out_mu_);
-  constexpr std::size_t kFrames = 256;
-  int16_t buf[kFrames * 2];
-  for (std::size_t at = 0; at < samples; at += kFrames) {
-    const std::size_t n = std::min(kFrames, samples - at);
-    for (std::size_t i = 0; i < n; ++i) buf[2 * i] = buf[2 * i + 1] = mono[at + i];
-    if (esp_codec_dev_write(dev(speaker_), buf, static_cast<int>(n * 2 * sizeof(int16_t))) != ESP_CODEC_DEV_OK) {
+  constexpr std::size_t kChunk = 512;
+  for (std::size_t at = 0; at < samples; at += kChunk) {
+    const std::size_t n = std::min(kChunk, samples - at);
+    // esp_codec_dev takes a non-const buffer but only reads it.
+    if (esp_codec_dev_write(dev(speaker_), const_cast<int16_t*>(mono + at), static_cast<int>(n * sizeof(int16_t))) !=
+        ESP_CODEC_DEV_OK) {
       ESP_LOGW(kTag, "speaker write failed");
       return false;
     }
@@ -183,11 +207,38 @@ bool AudioIo::play_async(std::vector<int16_t> mono, uint32_t delay_ms) {
 
 bool AudioIo::record(int16_t* out, std::size_t frames) {
   if (!ready()) return false;
+  if (!streaming_.load()) return read_i2s(out, frames);
+  std::unique_lock<std::mutex> lock(cap_mu_);
+  if (cap_out_) return false;  // one recording at a time
+  cap_out_ = out;
+  cap_frames_ = frames;
+  cap_done_ = 0;
+  const auto wait = std::chrono::milliseconds(1000 * frames / kSampleRate + 2000);
+  const bool full = cap_cv_.wait_for(lock, wait, [&] { return cap_done_ >= cap_frames_; });
+  cap_out_ = nullptr;
+  return full;
+}
+
+bool AudioIo::stream_read(int16_t* out, std::size_t frames) {
+  if (!ready()) return false;
+  streaming_.store(true);
+  if (!read_i2s(out, frames)) return false;
+  std::lock_guard<std::mutex> lock(cap_mu_);
+  if (cap_out_ && cap_done_ < cap_frames_) {
+    const std::size_t n = std::min(frames, cap_frames_ - cap_done_);
+    std::copy(out, out + n * kInChannels, cap_out_ + cap_done_ * kInChannels);
+    cap_done_ += n;
+    if (cap_done_ >= cap_frames_) cap_cv_.notify_all();
+  }
+  return true;
+}
+
+bool AudioIo::read_i2s(int16_t* out, std::size_t frames) {
   std::lock_guard<std::mutex> lock(in_mu_);
   constexpr std::size_t kChunkFrames = 512;
   for (std::size_t at = 0; at < frames; at += kChunkFrames) {
     const std::size_t n = std::min(kChunkFrames, frames - at);
-    if (esp_codec_dev_read(dev(mics_), out + at * kChannels, static_cast<int>(n * kChannels * sizeof(int16_t))) !=
+    if (esp_codec_dev_read(dev(mics_), out + at * kInChannels, static_cast<int>(n * kInChannels * sizeof(int16_t))) !=
         ESP_CODEC_DEV_OK) {
       ESP_LOGW(kTag, "mic read failed");
       return false;
@@ -208,6 +259,8 @@ void AudioIo::set_mic_gain(float db) {
   if (!mics_) return;
   std::lock_guard<std::mutex> lock(in_mu_);
   esp_codec_dev_set_in_gain(dev(mics_), db);
+  // Gain masks use the ES7210's input numbers (bit 2 = input 3), not TDM slots.
+  esp_codec_dev_set_in_channel_gain(dev(mics_), ESP_CODEC_DEV_MAKE_CHANNEL_MASK(2), kReferenceGainDb);
 }
 
 }  // namespace beachref::voice

@@ -48,9 +48,17 @@ pin 16 (GND) with a multimeter before trying it on this panel.
 
 ES8311 (speaker) at I2C **0x18**, ES7210 (mics) at **0x40**: the drivers'
 defaults, confirmed by the boot-time I2C scan. The ES7210 is only the mic
-ADC: echo cancellation is ESP-SR software (Phase 4C step 3) fed with a copy
-of the speaker signal. With the bus in 2-channel I2S mode both channels carry
-the mics (a whistle records at the same level on both).
+ADC: echo cancellation is ESP-SR software fed with a copy of the speaker
+signal. The ES7210 sends 4 TDM slots (measured 2026-12-12 with a whistle):
+slot 0 = mic 1, slot 1 = the speaker reference (ES7210 input 3, gain 0 dB:
+it clipped at 30 dB), slot 2 = mic 2, slot 3 unused. The mics run at 30 dB.
+In the ES7210 gain masks bit N is physical input N+1.
+
+## Buttons (WS-BSP)
+
+| Button | GPIO |
+|---|---|
+| BOOT | 0 (active low; at run time: push-to-talk for the on-board commands) |
 
 ## I2C (WS-BSP, XZ, WS-ARD)
 

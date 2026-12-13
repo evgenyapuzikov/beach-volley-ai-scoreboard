@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+#include "voice_agent/listener.hpp"
+
+#include <memory>
+
+#include "driver/gpio.h"
+#include "esp_afe_sr_models.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_log.h"
+#include "esp_mn_iface.h"
+#include "esp_mn_models.h"
+#include "esp_mn_speech_commands.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
+#include "model_path.h"
+
+namespace beachref::voice {
+
+namespace {
+
+constexpr const char* kTag = "listen";
+
+const esp_afe_sr_iface_t* afe_if(const void* p) { return static_cast<const esp_afe_sr_iface_t*>(p); }
+esp_afe_sr_data_t* afe_dat(void* p) { return static_cast<esp_afe_sr_data_t*>(p); }
+const esp_mn_iface_t* mn_if(const void* p) { return static_cast<const esp_mn_iface_t*>(p); }
+model_iface_data_t* mn_dat(void* p) { return static_cast<model_iface_data_t*>(p); }
+
+}  // namespace
+
+extern "C" const char _binary_commands_json_start[];
+
+std::string Listener::embedded_commands() { return _binary_commands_json_start; }
+
+bool Listener::begin(AudioIo* audio, const CommandSet& commands, Callbacks callbacks, int boot_button_gpio) {
+  audio_ = audio;
+  cb_ = std::move(callbacks);
+  button_ = boot_button_gpio;
+
+  srmodel_list_t* models = esp_srmodel_init("model");
+  if (!models || models->num == 0) {
+    ESP_LOGE(kTag, "no speech models in the \"model\" partition (flash srmodels.bin)");
+    return false;
+  }
+  // "MR": one mic + the speaker reference (echo cancellation), as xiaozhi on
+  // this board. Speech-recognition front end, models in PSRAM.
+  afe_config_t* cfg = afe_config_init("MR", models, AFE_TYPE_SR, AFE_MODE_LOW_COST);
+  if (!cfg) {
+    ESP_LOGE(kTag, "audio front end config failed");
+    return false;
+  }
+  cfg->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
+  cfg->afe_perferred_core = 1;
+  cfg->afe_perferred_priority = 5;
+  const esp_afe_sr_iface_t* afe = esp_afe_handle_from_config(cfg);
+  esp_afe_sr_data_t* afe_data = afe ? afe->create_from_config(cfg) : nullptr;
+  afe_config_free(cfg);
+  if (!afe_data) {
+    ESP_LOGE(kTag, "audio front end failed to start");
+    return false;
+  }
+
+  char* mn_name = esp_srmodel_filter(models, ESP_MN_PREFIX, ESP_MN_ENGLISH);
+  const esp_mn_iface_t* mn = mn_name ? esp_mn_handle_from_name(mn_name) : nullptr;
+  model_iface_data_t* mn_data = mn ? mn->create(mn_name, kListenMs) : nullptr;
+  if (!mn_data) {
+    ESP_LOGE(kTag, "no English command model (MultiNet)");
+    return false;
+  }
+  if (mn->get_samp_chunksize(mn_data) != afe->get_fetch_chunksize(afe_data)) {
+    ESP_LOGE(kTag, "chunk sizes differ: MultiNet %d, front end %d", mn->get_samp_chunksize(mn_data),
+             afe->get_fetch_chunksize(afe_data));
+    return false;
+  }
+
+  // Every phrase of prompts/commands.json; MultiNet ids index ids_.
+  esp_mn_commands_alloc(mn, mn_data);
+  esp_mn_commands_clear();
+  for (const LocalCommand& c : commands.commands()) {
+    const int id = static_cast<int>(ids_.size());
+    ids_.push_back(c.id);
+    for (const std::string& p : c.phrases) esp_mn_commands_add(id, p.c_str());
+  }
+  esp_mn_error_t* errors = esp_mn_commands_update();
+  if (errors && errors->num > 0) {
+    for (int i = 0; i < errors->num; ++i)
+      ESP_LOGW(kTag, "phrase not accepted: \"%s\"", errors->phrases[i]->string);
+  }
+
+  if (button_ >= 0) {
+    gpio_config_t io = {};
+    io.pin_bit_mask = 1ULL << button_;
+    io.mode = GPIO_MODE_INPUT;
+    io.pull_up_en = GPIO_PULLUP_ENABLE;
+    gpio_config(&io);
+  }
+
+  afe_ = afe;
+  afe_data_ = afe_data;
+  mn_ = mn;
+  mn_data_ = mn_data;
+  // Feed on core 0 next to Wi-Fi (light), detect on core 1 (MultiNet is the
+  // heavy part; the display task there is short).
+  // Stacks in PSRAM: internal RAM is kept for Wi-Fi, TLS and DMA. Neither
+  // task touches flash.
+  if (xTaskCreatePinnedToCoreWithCaps(feed_entry, "sr_feed", 4096, this, 6, nullptr, 0, MALLOC_CAP_SPIRAM) != pdPASS ||
+      xTaskCreatePinnedToCoreWithCaps(detect_entry, "sr_detect", 8192, this, 5, nullptr, 1, MALLOC_CAP_SPIRAM) !=
+          pdPASS) {
+    ESP_LOGE(kTag, "cannot start the listener tasks");
+    return false;
+  }
+  ESP_LOGI(kTag, "listening for the wake word; %u commands; models: %s; free internal %u KB, PSRAM %u KB",
+           static_cast<unsigned>(ids_.size()), mn_name,
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  return true;
+}
+
+void Listener::feed_entry(void* arg) { static_cast<Listener*>(arg)->feed_loop(); }
+void Listener::detect_entry(void* arg) { static_cast<Listener*>(arg)->detect_loop(); }
+
+void Listener::feed_loop() {
+  const int frames = afe_if(afe_)->get_feed_chunksize(afe_dat(afe_data_));
+  std::unique_ptr<int16_t[]> tdm(new int16_t[static_cast<std::size_t>(frames) * AudioIo::kInChannels]);
+  std::unique_ptr<int16_t[]> mr(new int16_t[static_cast<std::size_t>(frames) * 2]);
+  for (;;) {
+    if (!audio_->stream_read(tdm.get(), static_cast<std::size_t>(frames))) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    for (int i = 0; i < frames; ++i) {
+      mr[2 * i] = tdm[i * AudioIo::kInChannels + AudioIo::kSlotMic1];
+      mr[2 * i + 1] = tdm[i * AudioIo::kInChannels + AudioIo::kSlotReference];
+    }
+    afe_if(afe_)->feed(afe_dat(afe_data_), mr.get());
+    fed_.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+void Listener::detect_loop() {
+  const esp_afe_sr_iface_t* afe = afe_if(afe_);
+  esp_afe_sr_data_t* data = afe_dat(afe_data_);
+  const esp_mn_iface_t* mn = mn_if(mn_);
+  model_iface_data_t* mn_data = mn_dat(mn_data_);
+  bool listening = false;
+  bool button_was_down = false;
+  auto start = [&](const char* why) {
+    ESP_LOGI(kTag, "%s: listening", why);
+    listening = true;
+    afe->disable_wakenet(data);
+    mn->clean(mn_data);
+    if (cb_.listening) cb_.listening(true);
+  };
+  auto stop = [&]() {
+    listening = false;
+    afe->enable_wakenet(data);
+    if (cb_.listening) cb_.listening(false);
+  };
+  // Heartbeat every 10 minutes: is audio flowing, does the front end hear speech?
+  int fetched = 0;
+  int speech = 0;
+  constexpr int64_t kBeatUs = 600 * 1000000LL;
+  int64_t next_beat = esp_timer_get_time() + kBeatUs;
+  for (;;) {
+    afe_fetch_result_t* res = afe->fetch(data);
+    if (esp_timer_get_time() >= next_beat) {
+      ESP_LOGI(kTag, "last 10 min: %d chunks fed, %d fetched, %d with speech", fed_.exchange(0), fetched, speech);
+      fetched = speech = 0;
+      next_beat += kBeatUs;
+    }
+    if (!res || res->ret_value == ESP_FAIL) continue;
+    ++fetched;
+    if (res->vad_state == VAD_SPEECH) ++speech;
+    const bool button_down = button_ >= 0 && gpio_get_level(static_cast<gpio_num_t>(button_)) == 0;
+    if (!listening && button_down && !button_was_down) start("button");
+    button_was_down = button_down;
+    if (!listening) {
+      if (res->wakeup_state == WAKENET_DETECTED) start("wake word");
+      continue;
+    }
+    const esp_mn_state_t st = mn->detect(mn_data, res->data);
+    if (st == ESP_MN_STATE_DETECTED) {
+      esp_mn_results_t* r = mn->get_results(mn_data);
+      const int id = r->num > 0 ? r->command_id[0] : -1;
+      const double prob = r->num > 0 ? static_cast<double>(r->prob[0]) : 0.0;
+      stop();
+      if (id >= 0 && static_cast<std::size_t>(id) < ids_.size()) {
+        ESP_LOGI(kTag, "heard \"%s\" (%s, %.2f)", r->string, ids_[static_cast<std::size_t>(id)].c_str(), prob);
+        if (cb_.command) cb_.command(ids_[static_cast<std::size_t>(id)], prob);
+      }
+    } else if (st == ESP_MN_STATE_TIMEOUT) {
+      ESP_LOGI(kTag, "no command heard");
+      stop();
+    }
+  }
+}
+
+}  // namespace beachref::voice

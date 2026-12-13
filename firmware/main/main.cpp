@@ -38,6 +38,7 @@
 #include "driver/i2c_master.h"
 #include "voice_agent/audio_io.hpp"
 #include "voice_agent/clip_player.hpp"
+#include "voice_agent/listener.hpp"
 #include "voice_core/pcm.hpp"
 #endif
 
@@ -108,26 +109,26 @@ void demo_task(void* arg) {
                             R"({"team_a_name":"Sharks","team_a_players":["Kirill","Max"],)"
                             R"("team_b_name":"Gulls","team_b_players":["Olga","Ira"],"best_of_sets":3})",
                             now_ms())) {
-    ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+    ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
     vTaskDelete(nullptr);
   }
   uint32_t rng = 0x2468ACEu;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2500));
     if (host->external_control()) {
-      ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+      ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
       vTaskDelete(nullptr);
     }
     if (host->match_over()) {
       for (int i = 0; i < 20; ++i) {  // let the match-over screen show (~10 s)
         vTaskDelay(pdMS_TO_TICKS(500));
         if (host->external_control()) {
-          ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+          ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
           vTaskDelete(nullptr);
         }
       }
       if (!host->call_demo_tool("reset_match", "{}", now_ms())) {
-        ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+        ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
         vTaskDelete(nullptr);
       }
       continue;
@@ -138,7 +139,7 @@ void demo_task(void* arg) {
     char args[64];
     std::snprintf(args, sizeof args, R"({"team":"%s","reason":"%s"})", team_a ? "A" : "B", reason);
     if (!host->call_demo_tool("add_point", args, now_ms())) {
-      ESP_LOGI(kTag, "demo match stopped: the board is controlled from the admin page");
+      ESP_LOGI(kTag, "demo match stopped: the board is controlled by voice, a watch or the admin page");
       vTaskDelete(nullptr);
     }
   }
@@ -150,6 +151,7 @@ void demo_task(void* arg) {
 
 voice::AudioIo g_audio;
 voice::ClipPlayer g_clips;
+voice::Listener g_listener;
 std::string g_i2c_devices = "[]";  // JSON array of the addresses that answered
 
 i2c_master_bus_handle_t start_i2c() {
@@ -203,6 +205,33 @@ void say_link_state(web::LinkState state) {
   }
 }
 
+/// Wake word ("Hi ESP") or BOOT button -> one phrase of prompts/commands.json
+/// -> the command router (same tools as the LLM, no network needed).
+void start_listener(fw::EngineHost& host) {
+  std::string error;
+  if (!host.set_commands(voice::Listener::embedded_commands(), &error)) {
+    ESP_LOGE(kTag, "prompts/commands.json: %s", error.c_str());
+    return;
+  }
+  voice::Listener::Callbacks cb;
+  cb.listening = [&host](bool on) {
+    host.set_listening(on);
+    if (on) g_clips.say({"chime"});
+  };
+  cb.command = [&host](const std::string& id, double confidence) {
+    // MultiNet reports a phrase only above its own detection threshold; its
+    // scores (0.2..0.5 for clear speech) are not on the scale of
+    // commands.json's min_confidence (tuned for Vosk), so a detection counts
+    // as sure. The raw score is logged.
+    const auto r = host.voice_command(id, 1.0, now_ms());
+    ESP_LOGI(kTag, "heard \"%s\" (%.2f) -> %s (result %d)", id.c_str(), confidence,
+             r.tool.empty() ? "-" : r.tool.c_str(), static_cast<int>(r.kind));
+  };
+  if (!g_listener.begin(&g_audio, host.commands(), std::move(cb), board::kBootButton)) {
+    ESP_LOGE(kTag, "voice commands off (see above)");
+  }
+}
+
 void start_audio(fw::EngineHost& host, web::Deps& deps) {
   i2c_master_bus_handle_t bus = start_i2c();
   const voice::AudioPins pins{board::kI2sMclk, board::kI2sBclk, board::kI2sWs,
@@ -215,6 +244,7 @@ void start_audio(fw::EngineHost& host, web::Deps& deps) {
     // the whistle when a timeout or break runs out; the admin volume.
     host.set_speech_listener([](const std::vector<std::string>& clips) { g_clips.say(clips); });
     host.set_volume_listener([](int percent) { g_audio.set_volume(percent); });
+    start_listener(host);
     auto panel_link_state = deps.link_state;
     deps.link_state = [panel_link_state](web::LinkState state) {
       if (panel_link_state) panel_link_state(state);
@@ -225,7 +255,7 @@ void start_audio(fw::EngineHost& host, web::Deps& deps) {
   deps.play_test_sound = [](const std::string& name) { return g_audio.play(test_sound(name)); };
   deps.record_wav = [](int seconds, const std::string& sound, std::string* wav) {
     const std::size_t frames = voice::AudioIo::kSampleRate * static_cast<std::size_t>(seconds);
-    const std::size_t count = frames * voice::AudioIo::kChannels;
+    const std::size_t count = frames * voice::AudioIo::kInChannels;
     std::unique_ptr<int16_t, void (*)(void*)> buf(
         static_cast<int16_t*>(heap_caps_malloc(count * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
         heap_caps_free);
@@ -233,10 +263,11 @@ void start_audio(fw::EngineHost& host, web::Deps& deps) {
     // The sound starts a moment in, so the recording has quiet first.
     if (!sound.empty()) g_audio.play_async(test_sound(sound), 500);
     if (!g_audio.record(buf.get(), frames)) return false;
-    const auto lv = voice::channel_levels(buf.get(), count, voice::AudioIo::kChannels);
-    ESP_LOGI(kTag, "mic %d s%s: left peak %d rms %.0f, right peak %d rms %.0f", seconds,
-             sound.empty() ? "" : (" with " + sound).c_str(), lv[0].peak, lv[0].rms, lv[1].peak, lv[1].rms);
-    *wav = voice::wav_file(buf.get(), count, voice::AudioIo::kSampleRate, voice::AudioIo::kChannels);
+    const auto lv = voice::channel_levels(buf.get(), count, voice::AudioIo::kInChannels);
+    ESP_LOGI(kTag, "mic %d s%s, peak / rms per TDM slot: 0 %d/%.0f, 1 %d/%.0f, 2 %d/%.0f, 3 %d/%.0f", seconds,
+             sound.empty() ? "" : (" with " + sound).c_str(), lv[0].peak, lv[0].rms, lv[1].peak, lv[1].rms,
+             lv[2].peak, lv[2].rms, lv[3].peak, lv[3].rms);
+    *wav = voice::wav_file(buf.get(), count, voice::AudioIo::kSampleRate, voice::AudioIo::kInChannels);
     return true;
   };
   deps.hardware_json = [] {

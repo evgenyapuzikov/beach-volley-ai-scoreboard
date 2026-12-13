@@ -87,6 +87,8 @@
   },
   "tones": {
     "whistle": {"description": "Referee whistle at the end of a timeout or break timer: synthesized, not spoken.",
-                "frequency_hz": 2900, "warble_hz": 35, "warble_depth_hz": 180, "ms": 700}
+                "frequency_hz": 2900, "warble_hz": 35, "warble_depth_hz": 180, "ms": 700},
+    "chime": {"description": "Short beep when the board starts listening (wake word or BOOT button).",
+              "frequency_hz": 1320, "ms": 160}
   }
 }

@@ -102,7 +102,9 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
   - `POST /debug/sound` `{sound}` (`whistle` default, or `tone`): plays it to
     the end → `{ok}`; **400** for another name.
   - `GET /debug/mic?seconds=3&sound=whistle` → a WAV file (`audio/wav`, 16 kHz,
-    16 bit, 2 channels: the two mics). `seconds` 1..5 (default 3); optional
+    16 bit, 4 channels: the ES7210's TDM slots, 0 = mic 1, 1 = the speaker
+    reference (what the speaker is playing, for echo cancellation), 2 = mic 2,
+    3 = unused). `seconds` 1..5 (default 3); optional
     `sound` plays meanwhile, starting 0.5 s in (the speaker's echo, for the
     echo canceller). The board logs the peak / RMS level per channel.
 

@@ -4,20 +4,21 @@
 #
 #   audio_io     I2S + ES8311 speaker codec + ES7210 mic ADC (esp_codec_dev)
 #   clip_player  pre-recorded clips (prompts/clips/, packed at build time)
+#   listener     ESP-SR: echo cancellation, wake word, on-board commands
+#                (espressif/esp-sr; models in the "model" partition)
 #
-# Wake word (ESP-SR) and the cloud transport follow in the later Phase 4C
-# steps (README.md).
+# The cloud transport follows in Phase 4C step 4 (README.md).
 
-# The QEMU build has no audio and 3 MB app slots: no clips there.
+# The QEMU build has no audio and 3 MB app slots: no clips, no ESP-SR there.
 set(srcs "src/audio_io.cpp")
 if(NOT CONFIG_BEACHREF_TARGET_QEMU)
-  list(APPEND srcs "src/clip_player.cpp")
+  list(APPEND srcs "src/clip_player.cpp" "src/listener.cpp")
 endif()
 idf_component_register(
   SRCS ${srcs}
   INCLUDE_DIRS "include"
   REQUIRES voice_core esp_driver_i2c
-  PRIV_REQUIRES esp_driver_i2s esp_driver_gpio freertos log
+  PRIV_REQUIRES esp_driver_i2s esp_driver_gpio esp_timer freertos log
   # espressif/esp_codec_dev comes from idf_component.yml.
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)
@@ -43,3 +44,6 @@ add_custom_command(
 add_custom_target(voice_agent_clips DEPENDS "${clip_pack}")
 add_dependencies(${COMPONENT_LIB} voice_agent_clips)
 target_add_binary_data(${COMPONENT_LIB} "${clip_pack}" BINARY RENAME_TO clips_bin DEPENDS voice_agent_clips)
+
+# The on-board command phrases (single source: prompts/commands.json).
+target_add_binary_data(${COMPONENT_LIB} "${repo_root}/prompts/commands.json" TEXT RENAME_TO commands_json)

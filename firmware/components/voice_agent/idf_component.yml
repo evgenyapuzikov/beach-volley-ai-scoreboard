@@ -5,3 +5,9 @@ dependencies:
   # Waveshare's audio example for the ESP32-S3-RGB-Matrix.
   espressif/esp_codec_dev:
     version: "^1.6.2"
+  # Echo cancellation, noise suppression, wake word (WakeNet) and on-board
+  # command recognition (MultiNet). Models go to the "model" partition.
+  espressif/esp-sr:
+    version: "^2.6.2"
+    rules:
+      - if: "$CONFIG{BEACHREF_TARGET_QEMU} != True"

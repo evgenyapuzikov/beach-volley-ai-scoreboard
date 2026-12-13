@@ -7,8 +7,8 @@
 //   [XZ]     https://github.com/78/xiaozhi-esp32/blob/main/main/boards/waveshare/esp32-s3-rgb-matrix/config.h
 //   [WS-ARD] https://docs.waveshare.com/ESP32-S3-RGB-Matrix/Arduino (example 08)
 // The HUB75 map agrees between WS-TUT and XZ. Audio pins agree between XZ and
-// Waveshare's own BSP (bsp/config.h) and work on the board (2026-12-12). Button and TF-card GPIOs
-// are not published in these sources: not defined here on purpose.
+// Waveshare's own BSP (bsp/config.h) and work on the board (2026-12-12). The BOOT
+// button is from the same BSP config.h (BSP_BUTTON_MAIN_IO).
 // Details and sources per pin: docs/pinout.md.
 #pragma once
 
@@ -42,5 +42,8 @@ inline constexpr int kAudioSampleRateHz = 16000;  // XZ: input and output
 // ---- I2C (codec control) (XZ + WS-ARD) ---------------------------------------------
 inline constexpr int kI2cSda = 47;
 inline constexpr int kI2cScl = 48;
+
+// ---- Buttons (WS-BSP) --------------------------------------------------------------
+inline constexpr int kBootButton = 0;  // BOOT: push-to-talk at run time (active low)
 
 }  // namespace beachref::board
