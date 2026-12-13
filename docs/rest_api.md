@@ -85,9 +85,11 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 - `GET /debug` (PIN) → `{info, log}` (admin page: Settings → *Debug*). `info`
   on the board: `{version, idf, built, uptime_s, reset_reason, heap:
   {internal_free, internal_min_free, internal_largest, psram_free}, crash,
-  hardware}`; `hardware` is `null` or `{i2c: ["0x18", ...], audio}` (the
-  addresses that answered the boot-time I2C scan, and whether the speaker and
-  mics started);
+  hardware}`; `hardware` is `null` or `{i2c: ["0x18", ...], audio,
+  climate_sensor, clock_chip}` (the addresses that answered the boot-time I2C
+  scan; whether the speaker and mics started; whether the SHTC3 gives
+  readings; the PCF85063 clock: `kept` (it set the time at boot), `lost` (no
+  time: no coin cell), `set from the internet` or `missing`);
   `reset_reason` is `power_on`, `software`, `crash`, `brownout`,
   `task_watchdog`, `interrupt_watchdog`, `watchdog`, `power_glitch`,
   `cpu_lockup`, ... ; `crash` is `null` or `{task, pc, backtrace: [hex...],

@@ -99,6 +99,7 @@ add_executable(admin_core_tests
   admin_core/test_wifi_policy.cpp
   admin_core/test_dns_reply.cpp
   admin_core/test_watch_ble.cpp
+  admin_core/test_board_chips.cpp
 )
 target_link_libraries(admin_core_tests PRIVATE beachref::admin_core GTest::gtest_main)
 target_include_directories(admin_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

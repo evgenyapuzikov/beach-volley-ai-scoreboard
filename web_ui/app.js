@@ -465,6 +465,8 @@ async function loadDebug() {
   const hw = i.hardware || {};
   if (hw.i2c) rows.push(["I2C devices", hw.i2c.length ? hw.i2c.join(" ") : "none"]);
   if (hw.audio != null) rows.push(["Audio", hw.audio ? "ready" : "not working (see the log)"]);
+  if (hw.climate_sensor != null) rows.push(["Climate sensor", hw.climate_sensor ? "reading" : "no reading"]);
+  if (hw.clock_chip) rows.push(["Clock chip", hw.clock_chip]);
   $("dbgAudio").hidden = !hw.audio;
   $("dbgInfo").innerHTML = rows.filter((x) => x[1] != null).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   const c = i.crash;
