@@ -110,5 +110,11 @@ CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n
 CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=8
 CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=12
 CONFIG_BT_NIMBLE_TRANSPORT_EVT_DISCARD_COUNT=4
+# Answer a connection's requests at once. With this on, NimBLE holds them
+# until the CONNECT event and drops them if CONNECT carries an error, and a
+# Garmin watch always causes one (0x1A, "unsupported remote feature", on the
+# feature exchange) although the link is fine: its service discovery was
+# lost and it gave up after the 30 s ATT timeout (docs/watch_ble.md).
+CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=n
 # psram_alloc (C++ new from PSRAM in chosen tasks) keeps its flag in slot 2.
 CONFIG_FREERTOS_THREAD_LOCAL_STORAGE_POINTERS=3
