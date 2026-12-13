@@ -64,4 +64,11 @@ void on_tool_result(const std::string& result_json) {
   if (AdminService* a = g_admin.load()) a->on_tool_result(result_json);
 }
 
+bool voice_config(admin::AdminCore::VoiceConfig* out) {
+  AdminService* a = g_admin.load();
+  if (!a) return false;
+  *out = a->voice_config();
+  return true;
+}
+
 }  // namespace beachref::web

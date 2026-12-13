@@ -35,4 +35,12 @@ struct ChannelLevel {
 /// Peak and RMS per channel of interleaved samples (count = frames x channels).
 std::vector<ChannelLevel> channel_levels(const int16_t* samples, std::size_t count, uint16_t channels);
 
+/// 16-bit samples and the sample rate from a PCM WAV file (the first channel
+/// when it has more). False if it is not a 16-bit PCM WAV.
+bool parse_wav(const std::string& wav, std::vector<int16_t>* mono, uint32_t* sample_rate);
+
+/// Changes the sample rate (linear interpolation after a light low-pass when
+/// going down, e.g. 24 kHz TTS speech to the board's 16 kHz).
+std::vector<int16_t> resample(const int16_t* in, std::size_t count, uint32_t from_rate, uint32_t to_rate);
+
 }  // namespace beachref::voice

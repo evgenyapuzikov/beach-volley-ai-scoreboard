@@ -23,6 +23,7 @@
     "say_confirm": "Say confirm to start a new match.",
     "cancelled": "Cancelled.",
     "say_again": "Say again?",
+    "no_internet": "No internet. Try a board command.",
     "not_possible": "Not possible now.",
     "inside_box": "Inside the box,",
     "degrees": "degrees,",

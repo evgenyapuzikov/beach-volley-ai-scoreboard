@@ -14,6 +14,7 @@
 //   * I2C bus (codecs, later the SHTC3 sensor and the RTC), scanned at boot;
 //     audio (voice_agent::AudioIo): speaker and mics, checked from the admin
 //     page's Debug section. Wake word and voice follow in the next 4C steps.
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -23,6 +24,7 @@
 #include "display_ui/frame_tap.hpp"
 #include "display_ui/renderer.hpp"
 #include "engine_host.hpp"
+#include "match_engine/json_writer.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -38,6 +40,7 @@
 #include "driver/i2c_master.h"
 #include "voice_agent/audio_io.hpp"
 #include "voice_agent/clip_player.hpp"
+#include "voice_agent/cloud_voice.hpp"
 #include "voice_agent/listener.hpp"
 #include "voice_core/pcm.hpp"
 #endif
@@ -48,6 +51,8 @@ using namespace beachref;
 constexpr const char* kTag = "beachref";
 
 uint64_t now_ms() { return static_cast<uint64_t>(esp_timer_get_time() / 1000); }
+
+std::atomic<bool> g_online{false};  // Wi-Fi connected (the AI referee needs it)
 
 struct DisplayTaskArgs {
   fw::EngineHost* host;
@@ -152,6 +157,7 @@ void demo_task(void* arg) {
 voice::AudioIo g_audio;
 voice::ClipPlayer g_clips;
 voice::Listener g_listener;
+voice::CloudVoice g_cloud;
 std::string g_i2c_devices = "[]";  // JSON array of the addresses that answered
 
 i2c_master_bus_handle_t start_i2c() {
@@ -207,6 +213,51 @@ void say_link_state(web::LinkState state) {
 
 /// Wake word ("Hi ESP") or BOOT button -> one phrase of prompts/commands.json
 /// -> the command router (same tools as the LLM, no network needed).
+/// The AI referee: speech that is no board phrase goes to Gemini (key and
+/// persona from the admin settings), its tools run here, the reply is spoken.
+void start_cloud(fw::EngineHost& host) {
+  voice::CloudVoice::Hooks h;
+  h.config = [](voice::RefereeConfig* c, std::string* why) {
+    admin::AdminCore::VoiceConfig v;
+    if (!web::voice_config(&v)) {
+      *why = "admin service not started";
+      return false;
+    }
+    if (v.provider != "gemini") {
+      *why = "provider \"" + v.provider + "\": on the board the AI referee needs Gemini (it hears the clip)";
+      return false;
+    }
+    if (v.api_key.empty()) {
+      *why = "no API key (admin page, AI referee)";
+      return false;
+    }
+    c->api_key = v.api_key;
+    c->models = v.model;
+    c->language = v.language == "en" ? "English" : v.language;
+    c->persona_style = voice::CloudVoice::persona_style(v.persona);
+    c->system_prompt = voice::CloudVoice::embedded_system_prompt();
+    c->tools_json = voice::CloudVoice::embedded_tools();
+    return true;
+  };
+  h.online = [] { return g_online.load(); };
+  h.snapshot = [&host] { return host.board_snapshot(); };
+  h.exec = [&host](const std::string& name, const std::string& args, std::vector<std::string>* clips) {
+    return host.llm_tool(name, args, now_ms(), clips);
+  };
+  h.say = [](const std::vector<std::string>& clips) { g_clips.say(clips); };
+  h.say_pcm = [](std::vector<int16_t> pcm, const std::vector<std::string>& then) {
+    g_clips.say_pcm(std::move(pcm), then);
+  };
+  h.show_text = [&host](const std::string& text) {
+    json::JsonWriter w;
+    w.begin_object().kv("text", text).kv("seconds", 8).end_object();
+    std::vector<std::string> unused;
+    host.llm_tool("show_text", std::move(w).str(), now_ms(), &unused);
+  };
+  h.busy = [&host](bool on) { host.set_listening(on); };
+  g_cloud.begin(std::move(h));
+}
+
 void start_listener(fw::EngineHost& host) {
   std::string error;
   if (!host.set_commands(voice::Listener::embedded_commands(), &error)) {
@@ -227,6 +278,10 @@ void start_listener(fw::EngineHost& host) {
     ESP_LOGI(kTag, "heard \"%s\" (%.2f) -> %s (result %d)", id.c_str(), confidence,
              r.tool.empty() ? "-" : r.tool.c_str(), static_cast<int>(r.kind));
   };
+  cb.request = [](const std::vector<int16_t>& clip) {
+    if (!g_cloud.submit(clip)) ESP_LOGW(kTag, "the AI referee is still busy with the last request");
+  };
+  start_cloud(host);
   if (!g_listener.begin(&g_audio, host.commands(), std::move(cb), board::kBootButton)) {
     ESP_LOGE(kTag, "voice commands off (see above)");
   }
@@ -327,6 +382,7 @@ extern "C" void app_main(void) {
   };
   deps.tournament = [](const tournament::Tournament& t, bool on_board) { host.set_tournament(t, on_board); };
   deps.link_state = [](web::LinkState state) {
+    g_online.store(state == web::LinkState::Connected);
     host.set_wifi_state(state == web::LinkState::Connected    ? display::WifiState::Connected
                         : state == web::LinkState::Connecting ? display::WifiState::Connecting
                                                               : display::WifiState::Disconnected);

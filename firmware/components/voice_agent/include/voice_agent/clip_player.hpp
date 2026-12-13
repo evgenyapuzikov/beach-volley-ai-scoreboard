@@ -26,6 +26,9 @@ class ClipPlayer {
   bool begin(AudioIo* audio);
   /// Queues an utterance (returns at once; any task).
   void say(const std::vector<std::string>& clips);
+  /// Queues speech made elsewhere (the AI referee's reply, 16 kHz mono) the
+  /// same way; `then` (clip ids) follows it.
+  void say_pcm(std::vector<int16_t> pcm, const std::vector<std::string>& then = {});
   const ClipPack& pack() const { return pack_; }
 
  private:
@@ -38,6 +41,7 @@ class ClipPlayer {
   TaskHandle_t task_ = nullptr;
   std::mutex mu_;
   std::vector<std::string> next_;
+  std::vector<int16_t> next_pcm_;
   bool has_next_ = false;
 };
 

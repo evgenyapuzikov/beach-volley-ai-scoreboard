@@ -51,6 +51,11 @@ bool Listener::begin(AudioIo* audio, const CommandSet& commands, Callbacks callb
     return false;
   }
   cfg->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
+  // Speech detection ends a request after ~0.8 s of quiet. The default mode
+  // heard room noise as speech (requests always ran to the time limit);
+  // the board's own sound (the chime) is not speech.
+  cfg->vad_mode = VAD_MODE_3;
+  cfg->vad_mute_playback = true;
   cfg->afe_perferred_core = 1;
   cfg->afe_perferred_priority = 5;
   const esp_afe_sr_iface_t* afe = esp_afe_handle_from_config(cfg);
@@ -145,9 +150,18 @@ void Listener::detect_loop() {
   model_iface_data_t* mn_data = mn_dat(mn_data_);
   bool listening = false;
   bool button_was_down = false;
+  // What the player says after the wake word (cleaned by the front end), for
+  // the AI referee when no on-board phrase matches.
+  std::vector<int16_t> clip;
+  clip.reserve(static_cast<std::size_t>(AudioIo::kSampleRate) * kListenMs / 1000);
+  int chunks = 0, speech_run = 0, silence_chunks = 0;
+  bool spoke = false;  // a run of kMinSpeechChunks speech chunks was heard
   auto start = [&](const char* why) {
     ESP_LOGI(kTag, "%s: listening", why);
     listening = true;
+    clip.clear();
+    chunks = speech_run = silence_chunks = 0;
+    spoke = false;
     afe->disable_wakenet(data);
     mn->clean(mn_data);
     if (cb_.listening) cb_.listening(true);
@@ -179,6 +193,29 @@ void Listener::detect_loop() {
       if (res->wakeup_state == WAKENET_DETECTED) start("wake word");
       continue;
     }
+    // Collect the clip; speech (a run of kMinSpeechChunks: the chime's
+    // echo or a click is shorter) then kEndSilenceChunks of quiet ends it.
+    const std::size_t n = static_cast<std::size_t>(res->data_size) / sizeof(int16_t);
+    if (clip.size() + n <= clip.capacity()) clip.insert(clip.end(), res->data, res->data + n);
+    if (++chunks > kSkipChunks) {
+      if (res->vad_state == VAD_SPEECH) {
+        if (++speech_run >= kMinSpeechChunks) spoke = true;
+        silence_chunks = 0;
+      } else {
+        speech_run = 0;
+        if (spoke) ++silence_chunks;
+      }
+    }
+    auto to_cloud = [&](const char* why) {
+      stop();
+      if (spoke && cb_.request) {
+        ESP_LOGI(kTag, "no board command (%s): %.1f s to the AI referee", why,
+                 static_cast<double>(clip.size()) / AudioIo::kSampleRate);
+        cb_.request(clip);
+      } else {
+        ESP_LOGI(kTag, "no command heard");
+      }
+    };
     const esp_mn_state_t st = mn->detect(mn_data, res->data);
     if (st == ESP_MN_STATE_DETECTED) {
       esp_mn_results_t* r = mn->get_results(mn_data);
@@ -190,8 +227,9 @@ void Listener::detect_loop() {
         if (cb_.command) cb_.command(ids_[static_cast<std::size_t>(id)], prob);
       }
     } else if (st == ESP_MN_STATE_TIMEOUT) {
-      ESP_LOGI(kTag, "no command heard");
-      stop();
+      to_cloud("time up");
+    } else if (silence_chunks >= kEndSilenceChunks) {
+      to_cloud("end of speech");
     }
   }
 }

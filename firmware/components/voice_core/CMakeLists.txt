@@ -11,6 +11,7 @@ set(VOICE_CORE_SOURCES
     src/pcm.cpp
     src/announcer.cpp
     src/clip_pack.cpp
+    src/referee.cpp
 )
 
 if(ESP_PLATFORM)

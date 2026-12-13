@@ -312,6 +312,12 @@ class AdminCore {
   /// The AI referee settings for the owner's voice service (never sent to the
   /// page: the key is write-only there). `model` "" = the provider's default.
   void llm_config(std::string* provider, std::string* model, std::string* api_key);
+  /// Everything the board's voice service reads before a cloud turn.
+  struct VoiceConfig {
+    std::string provider, model, api_key;  // llm_config()
+    std::string persona, language;         // settings ("classic", "en")
+  };
+  VoiceConfig voice_config();
 
   // ---- Bluetooth LE watch link (docs/watch_ble.md) ---------------------------------
   // The NimBLE peripheral (component ble_watch) calls these with the bytes of

@@ -108,6 +108,25 @@ bool EngineHost::set_commands(const std::string& commands_json, std::string* err
   return true;
 }
 
+std::string EngineHost::llm_tool(const std::string& name, const std::string& args_json, uint64_t now_ms,
+                                 std::vector<std::string>* clips) {
+  external_control_.store(true);  // the AI referee takes over from the demo
+  bool notify = false;
+  voice::ToolResult r;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    r = run_tool_locked(name, args_json, now_ms, true, &notify);
+    if (r.ok && !demo_match_) *clips = voice::announce(name, engine_, policy_.level());
+  }
+  if (notify) listener_(r.json);
+  return r.json;
+}
+
+voice::BoardSnapshot EngineHost::board_snapshot() {
+  std::lock_guard<std::mutex> lock(mu_);
+  return voice::BoardSnapshot::of(engine_);
+}
+
 voice::CommandRouter::Result EngineHost::voice_command(const std::string& id, double confidence,
                                                        uint64_t now_ms) {
   external_control_.store(true);  // a spoken command takes over from the demo
