@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
 
@@ -97,14 +98,16 @@ bool is_digits(const std::string& s) {
 }
 
 /// Integer JSON literal (no fraction / exponent), like Python's isinstance(v, int).
-bool json_int(const JsonValue& v, long* out) {
+bool json_int(const JsonValue& v, int64_t* out) {
   if (!v.is(JsonValue::Type::Number)) return false;
   const std::string& t = v.text;
   std::size_t i = (!t.empty() && t[0] == '-') ? 1 : 0;
   if (i >= t.size() || t.size() > 12) return false;
   for (std::size_t j = i; j < t.size(); ++j)
     if (t[j] < '0' || t[j] > '9') return false;
-  *out = std::strtol(t.c_str(), nullptr, 10);
+  // 64-bit on every platform: `long` is 32-bit on the ESP32-S3 (and MSVC),
+  // where strtol clamped a 12-digit value to 2147483647.
+  *out = static_cast<int64_t>(std::strtoll(t.c_str(), nullptr, 10));
   return true;
 }
 
@@ -181,7 +184,7 @@ AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(
   std::string text;
   JsonValue v;
   std::string why;
-  long code = -1;
+  int64_t code = -1;
   if (p_.store->get("board_code", &text) && json::parse_json(text, &v, &why)) json_int(v, &code);
   if (code < 0 || code > 9999) {
     uint8_t r[2] = {0, 0};
@@ -195,7 +198,7 @@ AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(
   if (p_.store->get("watches", &text) && json::parse_json(text, &v, &why) && v.is(JsonValue::Type::Array)) {
     for (const JsonValue& w : v.items) {
       const JsonValue* id = w.get("id");
-      long seen = 0;
+      int64_t seen = 0;
       if (const JsonValue* s = w.get("seen")) json_int(*s, &seen);
       if (id && id->is(JsonValue::Type::String) && paired_.size() < kMaxPairedWatches)
         paired_.push_back({id->text, seen});
@@ -224,7 +227,7 @@ void AdminCore::load() {
       if (const JsonValue* x = v.get(k); x && x->is(JsonValue::Type::String)) *out = x->text;
     };
     auto num = [&v](const char* k, int* out) {
-      long n = 0;
+      int64_t n = 0;
       if (const JsonValue* x = v.get(k); x && json_int(*x, &n)) *out = static_cast<int>(n);
     };
     str("persona", &settings_.persona);
@@ -249,7 +252,7 @@ void AdminCore::load() {
     networks_.clear();
     for (const JsonValue& n : v.items) {
       const JsonValue* ssid = n.get("ssid");
-      long prio = 0;
+      int64_t prio = 0;
       const JsonValue* pr = n.get("priority");
       if (ssid && ssid->is(JsonValue::Type::String) && pr && json_int(*pr, &prio))
         networks_.push_back({ssid->text, static_cast<int>(prio)});
@@ -352,7 +355,7 @@ void AdminCore::on_tool_result(const std::string& result_json) {
   const JsonValue* tool = r.get("tool");
   // Settings changed by voice are the same settings as on the admin page.
   if (ok && ok->boolean && tool && tool->is(JsonValue::Type::String)) {
-    long n = 0;
+    int64_t n = 0;
     // Bluetooth pairing window (pair_watch); a point means play started: close it.
     if (tool->text == "pair_watch") {
       const JsonValue* pairing = r.get("pairing");
@@ -655,6 +658,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
       w.end_object();
       return json_response(200, std::move(w).str());
     }
+    if (parts.size() > 2) return error(404, "not found");
     if (m == "POST" && sub == "login") {
       std::string pin;
       str_field("pin", &pin);
@@ -879,7 +883,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
 
   // Paired Bluetooth watches and the pairing window (docs/watch_ble.md).
   if (head == "watches") {
-    long seconds = kPairingSeconds;
+    int64_t seconds = kPairingSeconds;
     if (const JsonValue* s = data.get("seconds"); s && (!json_int(*s, &seconds) || seconds < 10 || seconds > 600))
       return error(400, "\"seconds\" must be 10..600");
     return watches_api(req, parts, std::to_string(seconds));
@@ -915,10 +919,10 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
       *out = v->text;
       return "";
     };
-    auto int_in = [&data](const char* k, long lo, long hi, int* out) -> std::string {
+    auto int_in = [&data](const char* k, int64_t lo, int64_t hi, int* out) -> std::string {
       const JsonValue* v = data.get(k);
       if (!v) return "";
-      long n = 0;
+      int64_t n = 0;
       if (!json_int(*v, &n) || n < lo || n > hi)
         return std::string("\"") + k + "\" must be an integer " + std::to_string(lo) + ".." + std::to_string(hi);
       *out = static_cast<int>(n);
@@ -1021,7 +1025,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
           return error(400, "\"password\" must be empty (open network) or 8..63 characters");
         pw = v->text;
       }
-      long prio = 0;
+      int64_t prio = 0;
       if (const JsonValue* v = data.get("priority"); v && (!json_int(*v, &prio) || prio < 0 || prio > 9))
         return error(400, "\"priority\" must be an integer 0..9");
       std::vector<SavedNetwork> next;
@@ -1190,7 +1194,7 @@ void AdminCore::sync_tournament(const JsonValue& result) {
   const JsonValue* phase = st->get("phase");
   const JsonValue* score = st->get("score");
   if (!phase || !score) return;
-  long a = 0, b = 0;
+  int64_t a = 0, b = 0;
   if (const JsonValue* x = score->get("A")) json_int(*x, &a);
   if (const JsonValue* x = score->get("B")) json_int(*x, &b);
   if (tour_.update(phase->text == "match_over", static_cast<int>(a), static_cast<int>(b))) save("tournament");
@@ -1273,7 +1277,7 @@ HttpResponse AdminCore::tournament_api(const HttpRequest& req, const std::vector
     const IntField int_fields[] = {{"win_points", &s.win_points}, {"switch_at", &s.switch_at}, {"rounds", &s.rounds}};
     for (const IntField& field : int_fields) {
       if (const JsonValue* v = data.get(field.key)) {
-        long n = 0;
+        int64_t n = 0;
         if (!json_int(*v, &n)) return error(400, std::string("\"") + field.key + "\" must be an integer");
         *field.out = static_cast<int>(n);
       }
@@ -1305,7 +1309,7 @@ HttpResponse AdminCore::tournament_api(const HttpRequest& req, const std::vector
     return json_response(200, tournament_response(tour_));
   }
   if (parts.size() == 2 && parts[1] == "order" && m == "POST") {  // play a given game next
-    long n = 0;
+    int64_t n = 0;
     const JsonValue* g = data.get("game");
     if (!g || !json_int(*g, &n)) return error(400, "\"game\" must be a game number");
     if (!tour_.play_next(static_cast<int>(n), &why)) return error(409, why);
@@ -1319,7 +1323,7 @@ HttpResponse AdminCore::tournament_api(const HttpRequest& req, const std::vector
     if (!end || *end) return error(404, "no such game");
     const JsonValue* unplayed = data.get("unplayed");
     const bool reset = unplayed && unplayed->is(JsonValue::Type::Bool) && unplayed->boolean;
-    long s0 = 0, s1 = 0;
+    int64_t s0 = 0, s1 = 0;
     if (!reset) {
       const JsonValue* sc = data.get("score");
       if (!sc || !sc->is(JsonValue::Type::Array) || sc->items.size() != 2 || !json_int(sc->items[0], &s0) ||
@@ -1558,7 +1562,7 @@ HttpResponse AdminCore::watches_api(const HttpRequest& req, const std::vector<st
 
 namespace {
 int int_at(const JsonValue* v, int fallback) {
-  long n = 0;
+  int64_t n = 0;
   return v && json_int(*v, &n) && n >= -1000000 && n <= 1000000 ? static_cast<int>(n) : fallback;
 }
 // "A", "B" or null from a ["A"] / ["B"] / ["A","B"] / [] list (both: "AB").
@@ -1679,7 +1683,7 @@ HttpResponse AdminCore::watch_body(const std::string& body, std::vector<WatchSeq
       return error(400, "\"team\" must be \"A\" or \"B\"");
     team = t->text;
   }
-  long seq = 0;
+  int64_t seq = 0;
   const bool needs_seq = action != "sync";
   if (needs_seq && (!data.get("seq") || !json_int(*data.get("seq"), &seq) || seq < 1))
     return error(400, "\"seq\" must be a positive integer");
@@ -1697,7 +1701,7 @@ HttpResponse AdminCore::watch_body(const std::string& body, std::vector<WatchSeq
   } else if (action == "end_timeout") {
     tool = "end_timeout";
   } else if (action == "timer") {  // break timer, e.g. between sets
-    long seconds = 0;
+    int64_t seconds = 0;
     const JsonValue* s = data.get("seconds");
     if (!s || !json_int(*s, &seconds) || seconds < 10 || seconds > 600)
       return error(400, "\"timer\" needs \"seconds\" 10..600");
@@ -1714,8 +1718,8 @@ HttpResponse AdminCore::watch_body(const std::string& body, std::vector<WatchSeq
     a.begin_object();
     for (const char* k : {"win_points", "best_of_sets", "side_switch_interval", "side_switch_at", "players_per_team"}) {
       if (const JsonValue* v = data.get(k)) {
-        long n = 0;
-        const long lo = std::string(k) == "side_switch_interval" ? -1 : 0;
+        int64_t n = 0;
+        const int64_t lo = std::string(k) == "side_switch_interval" ? -1 : 0;
         if (!json_int(*v, &n) || n < lo || n > 255)
           return error(400, std::string("\"") + k + "\" must be " + std::to_string(lo) + "..255");
         a.kv(k, static_cast<int>(n));

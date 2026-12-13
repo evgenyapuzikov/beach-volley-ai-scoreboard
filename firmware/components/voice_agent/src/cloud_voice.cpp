@@ -128,8 +128,9 @@ void https_close() { drop_connection(); }
 
 bool CloudVoice::begin(Hooks hooks) {
   hooks_ = std::move(hooks);
-  // Internal-RAM stack: the turn reads the key from NVS (flash).
-  if (xTaskCreatePinnedToCore(task_entry, "cloud", 8192, this, 3, nullptr, 0) != pdPASS) {
+  // Stack in PSRAM: what the turn reads or writes in flash (the key, saved
+  // settings, the match history) goes through the store's flash worker.
+  if (xTaskCreatePinnedToCoreWithCaps(task_entry, "cloud", 8192, this, 3, nullptr, 0, MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(kTag, "cannot start the cloud task");
     return false;
   }

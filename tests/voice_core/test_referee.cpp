@@ -155,6 +155,7 @@ TEST(Referee, ConfiguresFromTheRealToolsJson) {
   bad.tools_json = "{\"tools\":[]}";
   EXPECT_FALSE(r.configure(bad, &err));
   EXPECT_FALSE(r.configured());
+  EXPECT_FALSE(r.configure(bad, nullptr));  // no error wanted: no crash
 }
 
 TEST(Referee, ToolCallThenReply) {
@@ -314,4 +315,5 @@ TEST(Referee, SpeakFailsWhenNoModelAnswers) {
   EXPECT_FALSE(f.referee.speak("Hi.", g.post(), &pcm, &err));
   EXPECT_TRUE(pcm.empty());
   EXPECT_TRUE(contains(err, "no answer"));
+  EXPECT_FALSE(f.referee.speak("Hi.", g.post(), &pcm, nullptr));  // no error wanted: no crash
 }

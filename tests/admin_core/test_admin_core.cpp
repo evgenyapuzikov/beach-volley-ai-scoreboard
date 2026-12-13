@@ -244,6 +244,7 @@ TEST_F(AdminCoreTest, PinLoginLogoutAndProtection) {
   EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"9999"})").status, 401);
   EXPECT_EQ(req("POST", "/api/v1/auth/login", R"({"pin":"1234"})").status, 200);
   EXPECT_EQ(req("GET", "/api/v1/llm").status, 200);
+  EXPECT_EQ(req("POST", "/api/v1/auth/login/extra", R"({"pin":"1234"})").status, 404);
 }
 
 TEST_F(AdminCoreTest, PinIsHashedWithIterationsAndPersists) {
@@ -567,6 +568,16 @@ TEST_F(AdminCoreTest, VoiceBrightnessAndCommentaryAreStoredSettings) {
 }
 
 // ---- Watch protocol (docs/watch_protocol.md) ---------------------------------------------------
+
+TEST_F(AdminCoreTest, WatchSeqAbove32BitsIsNotClamped) {
+  // `long` is 32-bit on the ESP32-S3 and MSVC: both seqs were read as
+  // 2147483647, so the second point counted as a retry.
+  auto watch = [this](const std::string& body) { return parse(req("POST", "/watch", body)); };
+  EXPECT_FALSE(watch(R"({"v":1,"id":"w1","seq":3000000000,"do":"point","team":"A"})").get("dup")->boolean);
+  EXPECT_FALSE(watch(R"({"v":1,"id":"w1","seq":3000000001,"do":"point","team":"A"})").get("dup")->boolean);
+  EXPECT_TRUE(watch(R"({"v":1,"id":"w1","seq":3000000001,"do":"point","team":"A"})").get("dup")->boolean);
+  EXPECT_EQ(match.a, 2);
+}
 
 TEST_F(AdminCoreTest, WatchPointsAreAppliedOncePerSeq) {
   auto watch = [this](const std::string& body) { return parse(req("POST", "/watch", body)); };

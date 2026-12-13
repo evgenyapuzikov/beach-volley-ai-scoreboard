@@ -364,6 +364,8 @@ std::string Referee::scrub_scores(const std::string& text, const BoardSnapshot& 
 // ---- Configuration ---------------------------------------------------------------------
 
 bool Referee::configure(const RefereeConfig& config, std::string* error) {
+  std::string ignored;
+  if (!error) error = &ignored;
   cfg_ = config;
   models_ = split_list(config.models.empty() ? kDefaultModels : config.models);
   tts_models_ = split_list(config.tts_models.empty() ? kDefaultTtsModels : config.tts_models);
@@ -550,6 +552,8 @@ TurnResult Referee::turn(const std::vector<int16_t>& pcm16k, const std::string& 
 // ---- Speech -----------------------------------------------------------------------------
 
 bool Referee::speak(const std::string& text, const HttpPost& http, std::vector<int16_t>* pcm16k, std::string* error) {
+  std::string ignored;
+  if (!error) error = &ignored;
   pcm16k->clear();
   std::string body = "{\"contents\":[{\"parts\":[{\"text\":";
   append_escaped(&body, text);
