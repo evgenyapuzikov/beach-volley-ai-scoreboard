@@ -6,7 +6,9 @@
 
 #if !CONFIG_BEACHREF_TARGET_QEMU
 
+#include <algorithm>
 #include <array>
+#include <string>
 #include <vector>
 
 #include "admin_core/dns_reply.hpp"
@@ -21,6 +23,21 @@
 namespace beachref::web {
 
 namespace {
+
+/// "connectivitycheck.gstatic.com" from a query (labels after the 12-byte
+/// header); empty when malformed.
+std::string query_name(const uint8_t* q, int len) {
+  std::string name;
+  for (int pos = 12; pos < len;) {
+    const int l = q[pos];
+    if (l == 0) return name;
+    if (l > 63 || pos + 1 + l > len) return {};
+    if (!name.empty()) name += '.';
+    name.append(reinterpret_cast<const char*>(q + pos + 1), static_cast<std::size_t>(l));
+    pos += 1 + l;
+  }
+  return {};
+}
 
 void dns_task(void* arg) {
   mem::prefer_psram_for_this_task();  // the reply buffer
@@ -37,6 +54,7 @@ void dns_task(void* arg) {
   }
   uint8_t buf[512];
   std::vector<uint8_t> reply;
+  std::vector<std::string> seen;
   for (;;) {
     sockaddr_in from{};
     socklen_t from_len = sizeof from;
@@ -44,8 +62,15 @@ void dns_task(void* arg) {
     if (n <= 0 || !wifi->ap_active()) continue;  // only the hotspot gets answers
     std::array<uint8_t, 4> ip{};
     wifi->ap_address(ip.data());
-    if (admin::captive_dns_reply(buf, static_cast<size_t>(n), ip, &reply))
+    if (admin::captive_dns_reply(buf, static_cast<size_t>(n), ip, &reply)) {
       sendto(sock, reply.data(), reply.size(), 0, reinterpret_cast<sockaddr*>(&from), from_len);
+      // Which names phones look up (each once per boot): captive-portal checks.
+      const std::string name = query_name(buf, n);
+      if (!name.empty() && seen.size() < 32 && std::find(seen.begin(), seen.end(), name) == seen.end()) {
+        seen.push_back(name);
+        ESP_LOGI(kTag, "captive DNS: %s -> this board", name.c_str());
+      }
+    }
   }
 }
 

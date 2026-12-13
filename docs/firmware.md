@@ -323,9 +323,14 @@ The decisions in it are pure, host-tested code in `admin_core`
    turns green, SNTP sets the clock (history timestamps).
 3. Nothing connects, or nothing is saved: the **open** hotspot
    `BeachRef-Setup` starts (no password, by decision; the admin PIN protects
-   the settings). The panel scrolls the hotspot name and `192.168.4.1`. A
+   the settings). The panel scrolls the hotspot name and `4.3.2.1`. A
    phone joining it gets the admin page as its "sign in to network" page
-   (catch-all DNS + DHCP option 114 + redirects).
+   (catch-all DNS + redirects; no DHCP option 114, which names an HTTPS
+   portal API and kept phones from probing). The hotspot is `4.3.2.1/24`, not
+   the esp_netif default `192.168.4.1`: Android takes a connectivity check
+   that resolves to a private address as "no internet" and shows no sign-in
+   page. Each probe host is logged once
+   (`captive probe: ...`).
 4. A network added from that page is tried at once. Once connected, the
    hotspot stays 10 s longer so the phone gets the answer, then closes.
 5. Link lost mid-match: the score is unaffected; the board retries for 15 s,

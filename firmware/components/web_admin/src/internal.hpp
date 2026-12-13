@@ -25,6 +25,14 @@ namespace beachref::web {
 
 inline constexpr const char* kTag = "web_admin";
 inline constexpr const char* kStorageBase = "/storage";
+/// Setup hotspot address. Not 192.168.4.1 (the esp_netif default): Android
+/// treats a connectivity check that resolves to a private address as "no
+/// internet" and never shows the sign-in page; 4.3.2.1 (as WLED uses) is
+/// public-looking, so the check reaches our redirect.
+inline constexpr uint8_t kSetupIp[4] = {4, 3, 2, 1};
+inline constexpr const char* kSetupIpText = "4.3.2.1";
+inline constexpr const char* kSetupUrl = "http://4.3.2.1/";
+inline constexpr const char* kSetupNetText = "4.3.2.";  // clients' prefix (/24)
 
 uint64_t now_ms();
 
