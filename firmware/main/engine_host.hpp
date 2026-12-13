@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -30,6 +31,7 @@
 #include "match_engine/match_engine.hpp"
 #include "match_engine/player_registry.hpp"
 #include "voice_core/commentary.hpp"
+#include "voice_core/local_commands.hpp"
 #include "voice_core/tool_dispatcher.hpp"
 
 namespace beachref::fw {
@@ -72,6 +74,13 @@ class EngineHost : public admin::MatchBackend {
   /// after real tool calls, never for the demo match; the whistle when a
   /// timeout or break runs out).
   void set_speech_listener(SpeechListener listener) { speech_ = std::move(listener); }
+  /// The on-board command list (prompts/commands.json, voice::CommandSet).
+  bool set_commands(const std::string& commands_json, std::string* error);
+  const voice::CommandSet& commands() const { return commands_; }
+  /// A phrase the on-board recognizer heard (command id from commands.json,
+  /// confidence 0..1): runs it through voice::CommandRouter and says the
+  /// router's reply. Marks external control (the demo stops).
+  voice::CommandRouter::Result voice_command(const std::string& id, double confidence, uint64_t now_ms);
   /// Set once at startup: the admin volume setting (0..100) changed.
   void set_volume_listener(std::function<void(int)> listener) { volume_ = std::move(listener); }
 
@@ -88,6 +97,8 @@ class EngineHost : public admin::MatchBackend {
   void set_tournament(const tournament::Tournament& t, bool on_board);
   void set_device_status(const display::DeviceStatus& status);
   void set_wifi_state(display::WifiState state);
+  /// Microphone open after the wake word / button (cyan status pixel pulse).
+  void set_listening(bool listening);
   /// New SHTC3 reading (sensor task, bring-up). Drives show_climate and the
   /// overheat dimming; `valid` false = sensor failed (the last dimming stays:
   /// safer than full brightness in a box that may still be hot).
@@ -147,6 +158,12 @@ class EngineHost : public admin::MatchBackend {
   display::DisplayModel panel_model(uint64_t now_ms);
   uint64_t boot_start_ms_ = 0;
   uint64_t boot_until_ms_ = 0;
+  /// call_tool's body, mu_ held. `notify`: pass r.json to the listener
+  /// (after unlocking).
+  voice::ToolResult run_tool_locked(const std::string& name, const std::string& args_json, uint64_t now_ms,
+                                    bool real, bool* notify);
+  voice::CommandSet commands_;
+  std::unique_ptr<voice::CommandRouter> router_;
   ToolListener listener_;
   SpeechListener speech_;
   std::function<void(int)> volume_;

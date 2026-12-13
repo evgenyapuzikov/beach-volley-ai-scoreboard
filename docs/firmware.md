@@ -273,8 +273,9 @@ bootloader, not the merged flash image, not the ELF) and press *Install*.
 - **`brownout` as the restart reason means power,** not code: weak powerbank,
   thin cable, or the missing 1000 µF capacitor (docs/assembly.md).
 - **`task_watchdog`** means a task blocked the CPU for 5 s; the log names it.
-- **Watch the lowest internal SRAM** (Debug section, `internal_min_free`): TLS,
-  audio AEC and wake word (4C) need it; anything big goes to PSRAM.
+- **Watch the lowest internal SRAM** (Debug section, `internal_min_free`): TLS
+  and ESP-SR need it; anything big goes to PSRAM. The listener logs a
+  heartbeat every 10 minutes (chunks fed / fetched / with speech).
 - **Stack overflows** show as `***ERROR*** A stack overflow in task X`; raise
   that task's stack in `xTaskCreate`.
 
@@ -391,11 +392,27 @@ audio AEC and wake word. The log prints free memory after the network start.
    enough for a room, maybe not for a beach: compare with the powerbank and
    the speaker in the enclosure; the external speaker upgrade (CLAUDE.md) is
    the fallback.
-7. **Voice (4C):** ESP-SR audio front end + wake word ("Hi ESP" first; "Hey
-   Ref" needs Espressif's customization service or a MultiNet wake phrase) +
-   MultiNet loaded from `prompts/commands.json` (`esp_mn_commands_add`),
-   feeding `voice::CommandRouter`. Check the MultiNet model size against the
-   4 MB `model` partition. Done (step 2, 2026-12-12): the reply clips
+7. **Voice (4C):** done (step 3, 2026-12-13): `voice_agent::Listener` runs
+   ESP-SR 2.6.2: audio front end "MR" (mic 1 + the speaker reference from
+   TDM slot 1: echo cancellation, VAD), wake word "Hi ESP" (WakeNet 9;
+   "Hey Ref" needs Espressif's customization service), or the BOOT button
+   (GPIO 0) as push-to-talk; then MultiNet 7 (English, 5 s) listens for one
+   phrase of `prompts/commands.json` (embedded in the app) →
+   `EngineHost::voice_command` → `voice::CommandRouter` → the same tools as
+   the LLM, and the reply clips. A short chime and the cyan status pixel
+   show that the board listens. MultiNet reports a phrase only above its own
+   threshold, and its scores (0.15..0.96 heard) are not on the scale of
+   `min_confidence` (Vosk), so a detection counts as sure. Models:
+   `srmodels.bin` (3 MB: wn9_hiesp, mn7_en) in the 4 MB `model` partition at
+   0xC20000; `idf.py flash` writes it, or by hand: `esptool write-flash
+   0xc20000 build/srmodels/srmodels.bin`. Memory: ESP-SR adds ~43 KB static
+   and ~85 KB at start in internal RAM even with
+   `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096` and its task stacks in PSRAM:
+   internal free after start is ~48 KB (was ~150 KB). The app is 5.4 MB of
+   the 6 MB slot. While the listener runs, `GET /debug/mic` copies its
+   stream (`AudioIo::stream_read`). Tested with the Windows voices from a
+   laptop speaker: "point left / right", "score", "undo" all ran. Step 2
+   (2026-12-12): the reply clips
    (`prompts/clips/*.wav`, Gemini TTS voice "Puck", made by
    `simulator/voice/make_clips.py`) are packed at build time
    (`voice_agent/tools/pack_clips.py`, same peak loudness, 5 ms fades) and

@@ -33,67 +33,105 @@ bool EngineHost::call_demo_tool(const std::string& name, const std::string& args
   return true;
 }
 
+voice::ToolResult EngineHost::run_tool_locked(const std::string& name, const std::string& args_json,
+                                              uint64_t now_ms, bool real, bool* notify) {
+  const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
+  // Taking over from the demo via watch "new_match" or UI "reset" must drop
+  // demo teams and re-enable history/player recording.
+  if (real && demo_match_ && name == "reset_match") {
+    engine_.start_match(MatchConfig{}, now_ms);
+    banners_.clear();
+    demo_match_ = false;
+  }
+  voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
+  if (r.ok && name == "start_match") {
+    banners_.clear();
+    if (real) demo_match_ = false;
+  }
+  // Remember who played once a match is decided (stats + name suggestions);
+  // an undo of the winning point takes it back, so a re-won match counts once.
+  if (r.ok && (name == "start_match" || name == "reset_match")) match_counted_ = false;
+  const bool track_real = real && !demo_match_;
+  if (track_real && r.ok && name == "undo_last_point" && match_counted_ && !engine_.is_match_over()) {
+    players_.unrecord_match(engine_, winner);
+    match_counted_ = false;
+    r.json = admin::mark_match_reopened(r.json);  // the admin history drops the match too
+  }
+  if (track_real && r.ok && name == "add_point" && engine_.milestones().match_won) {
+    players_.record_match(engine_, now_ms);
+    match_counted_ = true;
+  }
+  if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms);
+  if (r.show_climate)
+    banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms);
+  // Team timeout or break countdown; the whistle when it runs out follows
+  // BannerDirector::timeouts_over() (snapshot()).
+  if (r.timeout.start && r.timeout.is_break) banners_.start_break(r.timeout.seconds, now_ms);
+  else if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms);
+  if (r.timeout.end) banners_.end_timeout();
+  if (r.show_address) {  // the boot / connection text: IP and beachref.local once online
+    boot_start_ms_ = now_ms;
+    boot_until_ms_ = now_ms + kAddressScreenMs;
+  }
+  banners_.update(display::make_display_model(engine_, device_), now_ms);
+  // Settings tools always reach the admin settings (they set the panel brightness).
+  const bool setting = name == "change_brightness" || name == "set_commentary";
+  *notify = r.ok && listener_ && (track_real || setting);
+  return r;
+}
+
 std::string EngineHost::call_tool(const std::string& name, const std::string& args_json,
                                   uint64_t now_ms) {
-  std::string json;
-  bool ok = false;
   bool notify = false;
   std::vector<std::string> clips;
   // Demo matches (before anyone controls the board) stay out of the player
   // list and the match history.
   const bool real = external_control_.load();
+  voice::ToolResult r;
   {
     std::lock_guard<std::mutex> lock(mu_);
-    const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
-    // Taking over from the demo via watch "new_match" or UI "reset" must drop
-    // demo teams and re-enable history/player recording.
-    if (real && demo_match_ && name == "reset_match") {
-      engine_.start_match(MatchConfig{}, now_ms);
-      banners_.clear();
-      demo_match_ = false;
-    }
-    voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
-    if (r.ok && name == "start_match") {
-      banners_.clear();
-      if (real) demo_match_ = false;
-    }
-    // Remember who played once a match is decided (stats + name suggestions);
-    // an undo of the winning point takes it back, so a re-won match counts once.
-    if (r.ok && (name == "start_match" || name == "reset_match")) match_counted_ = false;
-    const bool track_real = real && !demo_match_;
-    if (track_real && r.ok && name == "undo_last_point" && match_counted_ && !engine_.is_match_over()) {
-      players_.unrecord_match(engine_, winner);
-      match_counted_ = false;
-      r.json = admin::mark_match_reopened(r.json);  // the admin history drops the match too
-    }
-    if (track_real && r.ok && name == "add_point" && engine_.milestones().match_won) {
-      players_.record_match(engine_, now_ms);
-      match_counted_ = true;
-    }
-    if (r.has_message) banners_.show_message(r.message.text, r.message.seconds, now_ms);
-    if (r.show_climate)
-      banners_.show_climate(climate_.valid, climate_.temperature_c, climate_.humidity_pct, 8, now_ms);
-    // Team timeout or break countdown; the whistle when it runs out follows
-    // BannerDirector::timeouts_over() (audio: phase 4C).
-    if (r.timeout.start && r.timeout.is_break) banners_.start_break(r.timeout.seconds, now_ms);
-    else if (r.timeout.start) banners_.start_timeout(r.timeout.has_team, r.timeout.team, r.timeout.seconds, now_ms);
-    if (r.timeout.end) banners_.end_timeout();
-    if (r.show_address) {  // the boot / connection text: IP and beachref.local once online
-      boot_start_ms_ = now_ms;
-      boot_until_ms_ = now_ms + kAddressScreenMs;
-    }
-    banners_.update(display::make_display_model(engine_, device_), now_ms);
-    json = r.json;
-    ok = r.ok;
-    if (ok && track_real && speech_) clips = voice::announce(name, engine_, policy_.level());
-    const bool setting = name == "change_brightness" || name == "set_commentary";
-    notify = ok && listener_ && (track_real || setting);
+    r = run_tool_locked(name, args_json, now_ms, real, &notify);
+    if (r.ok && real && !demo_match_ && speech_) clips = voice::announce(name, engine_, policy_.level());
   }
-  // Outside the lock: the listener may call back into this object. Settings
-  // tools always reach the admin settings (they set the panel brightness).
-  if (notify) listener_(json);
+  // Outside the lock: the listener may call back into this object.
+  if (notify) listener_(r.json);
   if (!clips.empty()) speech_(clips);
-  return json;
+  return r.json;
+}
+
+bool EngineHost::set_commands(const std::string& commands_json, std::string* error) {
+  std::lock_guard<std::mutex> lock(mu_);
+  voice::CommandSet set;
+  if (!voice::CommandSet::parse(commands_json, &set, error)) return false;
+  commands_ = std::move(set);
+  router_ = std::make_unique<voice::CommandRouter>(commands_, engine_, dispatcher_);
+  return true;
+}
+
+voice::CommandRouter::Result EngineHost::voice_command(const std::string& id, double confidence,
+                                                       uint64_t now_ms) {
+  external_control_.store(true);  // a spoken command takes over from the demo
+  std::vector<std::string> results;  // tool results for the listener
+  voice::CommandRouter::Result out;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!router_) {
+      out.clips = {"say_again"};
+      return out;
+    }
+    // Tools run through the same path as call_tool. The router's own reply
+    // (clips) replaces voice::announce. Tournament tools are the admin
+    // core's (not reachable from here yet): they fail as "not possible".
+    out = router_->handle(id, confidence, now_ms, [&](const std::string& tool, const std::string& args) {
+      bool notify = false;
+      voice::ToolResult r = run_tool_locked(tool, args, now_ms, true, &notify);
+      if (notify) results.push_back(r.json);
+      return r;
+    });
+  }
+  for (const std::string& json : results) listener_(json);
+  if (speech_ && !out.clips.empty()) speech_(out.clips);
+  return out;
 }
 
 display::DisplayModel EngineHost::panel_model(uint64_t now_ms) {
@@ -229,6 +267,11 @@ bool EngineHost::panel_frame(admin::PanelFrame* out) {
 void EngineHost::set_wifi_state(display::WifiState state) {
   std::lock_guard<std::mutex> lock(mu_);
   device_.wifi = state;
+}
+
+void EngineHost::set_listening(bool listening) {
+  std::lock_guard<std::mutex> lock(mu_);
+  device_.listening = listening;
 }
 
 bool EngineHost::match_over() {
