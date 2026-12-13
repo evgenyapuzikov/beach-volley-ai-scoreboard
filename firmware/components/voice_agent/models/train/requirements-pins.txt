@@ -1,0 +1,12 @@
+# Pins on top of microWakeWord's own requirements (README.md, "Set up"):
+# datasets 4 decodes audio with torchcodec (needs FFmpeg libraries);
+# 3.6 uses soundfile/librosa.
+datasets==3.6.0
+# webrtcvad still imports pkg_resources, removed in setuptools 81.
+setuptools<81
+# microWakeWord uses AddColorNoise (newer than 0.33). Install after the
+# samples step: piper-sample-generator pins 0.33 for its own augmentation.
+audiomentations==0.43.1
+# TensorFlow logs training summaries through TensorBoard (not pulled in by
+# tensorflow itself).
+tensorboard

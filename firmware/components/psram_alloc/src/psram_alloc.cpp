@@ -39,6 +39,12 @@ namespace beachref::mem {
 
 void prefer_psram_for_this_task() { vTaskSetThreadLocalStoragePointer(nullptr, kSlot, &g_marker); }
 
+PreferPsramScope::PreferPsramScope() : previous_(pvTaskGetThreadLocalStoragePointer(nullptr, kSlot)) {
+  prefer_psram_for_this_task();
+}
+
+PreferPsramScope::~PreferPsramScope() { vTaskSetThreadLocalStoragePointer(nullptr, kSlot, previous_); }
+
 }  // namespace beachref::mem
 
 void* operator new(std::size_t n) { return allocate(n); }

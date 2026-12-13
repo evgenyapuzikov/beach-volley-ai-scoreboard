@@ -15,6 +15,16 @@ dependencies:
     - esp32c6
     - esp32p4
     version: 0.4.0
+  esphome/esp-micro-speech-features:
+    component_hash: 2b720b4ed49fa9df14b24f35fd3ec8a012eddde1c8dd4709448e36a581eebd3e
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.2.3
   espressif/cjson:
     component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
     dependencies:
@@ -63,6 +73,16 @@ dependencies:
     - esp32s3
     - esp32s31
     version: 3.3.13
+  espressif/esp-nn:
+    component_hash: 8fbf80c68542745b9fe5b83f50f10c724b319fbb1e06becb78be7810ef54952a
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.6.0
   espressif/esp-sr:
     component_hash: 31c301aa50346158c85271b149a6c7473dfdf3edaa0958968f9cdfe06d4dcd45
     dependencies:
@@ -91,6 +111,20 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 2.6.2
+  espressif/esp-tflite-micro:
+    component_hash: 32d270adbc2b824c37c913e0ffc08f2ff965871cd403ab2be001e809e2069f41
+    dependencies:
+    - name: espressif/esp-nn
+      registry_url: https://components.espressif.com
+      require: private
+      version: ^1.5.0
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.4.4
   espressif/esp_codec_dev:
     component_hash: 4779f31a3ba3f9b38aee1afe6ccb9ba8f6108dc3a6e77d39d7d714e9a215371b
     dependencies:
@@ -146,11 +180,13 @@ dependencies:
     version: 1.23.3
 direct_dependencies:
 - esphome/esp-hub75
+- esphome/esp-micro-speech-features
 - espressif/esp-sr
+- espressif/esp-tflite-micro
 - espressif/esp_codec_dev
 - espressif/mdns
 - idf
 - joltwallet/littlefs
-manifest_hash: 69e17eb060b008da9933dfea16ebb7b09d7fc6da27e418596eb71e81134f10c8
+manifest_hash: fee05f1fb5ab32854a57a5f9aa02fa04bb8e5184895f2000b4e7fb2c1e2c044d
 target: esp32s3
 version: 3.0.0

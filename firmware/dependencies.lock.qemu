@@ -66,6 +66,6 @@ direct_dependencies:
 - espressif/mdns
 - idf
 - joltwallet/littlefs
-manifest_hash: 69e17eb060b008da9933dfea16ebb7b09d7fc6da27e418596eb71e81134f10c8
+manifest_hash: fee05f1fb5ab32854a57a5f9aa02fa04bb8e5184895f2000b4e7fb2c1e2c044d
 target: esp32s3
 version: 3.0.0
