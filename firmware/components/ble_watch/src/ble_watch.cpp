@@ -39,6 +39,7 @@ struct Conn {
   bool subscribed;
   bool sent;  // `last` was notified
   Frame last;
+  bool asked = false;  // a shorter connection interval was requested
 };
 std::mutex g_mu;  // g_conns: the NimBLE host task and the notify task
 std::vector<Conn> g_conns;
@@ -65,6 +66,19 @@ ble_gatt_svc_def g_svcs[2] = {};
 
 int gap_event(ble_gap_event* event, void* arg);
 
+/// Starts tracking a connection once (CONNECT, or a request that comes
+/// first: requests are not held back until CONNECT, see sdkconfig.defaults).
+void track(uint16_t h) {
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    for (const Conn& c : g_conns)
+      if (c.handle == h) return;
+    g_conns.push_back(Conn{h, false, false, Frame{}, false});
+  }
+  g_port.connected(h);
+  ESP_LOGI(kTag, "watch connected (%d)", h);
+}
+
 void notify(uint16_t conn, const Frame& f) {
   os_mbuf* om = ble_hs_mbuf_from_flat(f.data(), static_cast<uint16_t>(f.size()));
   if (!om) return;
@@ -79,6 +93,9 @@ void notify(uint16_t conn, const Frame& f) {
 
 int access(uint16_t conn, uint16_t /*attr*/, ble_gatt_access_ctxt* ctxt, void* arg) {
   const auto which = static_cast<Chr>(reinterpret_cast<intptr_t>(arg));
+  ESP_LOGD(kTag, "conn %d: %s %s", conn, ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR ? "read" : "write",
+           which == kIntent ? "Intent" : which == kState ? "State" : "Info");
+  track(conn);
   if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
     const Frame f = which == kState ? g_port.state(conn) : g_port.info(conn);
     return os_mbuf_append(ctxt->om, f.data(), f.size()) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
@@ -136,20 +153,59 @@ void advertise() {
   if (rc != 0 && rc != BLE_HS_EALREADY) ESP_LOGE(kTag, "advertising: %d", rc);
 }
 
+// Connection interval, latency and supervision timeout the central chose.
+// Returns the interval in 1.25 ms units (0: no such connection).
+uint16_t log_params(uint16_t h, const char* what) {
+  ble_gap_conn_desc d;
+  if (ble_gap_conn_find(h, &d) != 0) return 0;
+  ESP_LOGI(kTag, "conn %d %s: interval %d.%02d ms, latency %d, timeout %d ms", h, what, d.conn_itvl * 5 / 4,
+           (d.conn_itvl * 125) % 100, d.conn_latency, d.supervision_timeout * 10);
+  return d.conn_itvl;
+}
+
+// Garmin watches settle on a 1 s connection interval, so every GATT step
+// (discovery, subscribe, Info read, each intent and its State ack) waits up
+// to a second: ~17 s to connect, 2-4 s per tap. Ask once per connection for
+// 100-200 ms; the watch decides.
+constexpr uint16_t kItvlMin = 80;   // 100 ms in 1.25 ms units
+constexpr uint16_t kItvlMax = 160;  // 200 ms
+void ask_faster(uint16_t h, uint16_t itvl) {
+  if (itvl <= kItvlMax) return;
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    bool first = false;
+    for (Conn& c : g_conns)
+      if (c.handle == h && !c.asked) first = c.asked = true;
+    if (!first) return;
+  }
+  ble_gap_upd_params p{};
+  p.itvl_min = kItvlMin;
+  p.itvl_max = kItvlMax;
+  p.latency = 0;
+  p.supervision_timeout = 400;  // 4 s in 10 ms units
+  const int rc = ble_gap_update_params(h, &p);
+  ESP_LOGI(kTag, "conn %d: asked for a 100-200 ms interval (rc %d)", h, rc);
+}
+
 int gap_event(ble_gap_event* event, void* /*arg*/) {
   switch (event->type) {
-    case BLE_GAP_EVENT_CONNECT:
-      if (event->connect.status == 0) {
-        const uint16_t h = event->connect.conn_handle;
-        {
-          std::lock_guard<std::mutex> lock(g_mu);
-          g_conns.push_back(Conn{h, false, false, Frame{}});
-        }
-        g_port.connected(h);
-        ESP_LOGI(kTag, "watch connected (%d)", h);
+    case BLE_GAP_EVENT_CONNECT: {
+      // As a peripheral NimBLE reports CONNECT after reading the central's
+      // features; Garmin watches answer that with "unsupported remote
+      // feature" (0x1A), which arrives here as the status although the link
+      // is up. So the link itself decides, not the status.
+      ble_gap_conn_desc desc;
+      const bool up = event->connect.status == 0 || ble_gap_conn_find(event->connect.conn_handle, &desc) == 0;
+      if (event->connect.status != 0)
+        ESP_LOGI(kTag, "connect event %d: status %d, link %s", event->connect.conn_handle, event->connect.status,
+                 up ? "up" : "down");
+      if (up) {
+        track(event->connect.conn_handle);
+        log_params(event->connect.conn_handle, "up");
       }
       advertise();  // for the next watch (or again after a failed attempt)
       return 0;
+    }
     case BLE_GAP_EVENT_DISCONNECT: {
       const uint16_t h = event->disconnect.conn.conn_handle;
       {
@@ -166,9 +222,12 @@ int gap_event(ble_gap_event* event, void* /*arg*/) {
       return 0;
     }
     case BLE_GAP_EVENT_SUBSCRIBE:
+      ESP_LOGI(kTag, "conn %d: subscribe attr %d notify %d (State is %d)", event->subscribe.conn_handle,
+               event->subscribe.attr_handle, event->subscribe.cur_notify, g_state_handle);
       if (event->subscribe.attr_handle == g_state_handle) {
         const uint16_t h = event->subscribe.conn_handle;
         bool on = event->subscribe.cur_notify != 0;
+        track(h);
         {
           std::lock_guard<std::mutex> lock(g_mu);
           for (Conn& c : g_conns)
@@ -180,12 +239,25 @@ int gap_event(ble_gap_event* event, void* /*arg*/) {
       }
       return 0;
     case BLE_GAP_EVENT_ADV_COMPLETE:
+      ESP_LOGI(kTag, "advertising ended (reason %d)", event->adv_complete.reason);
       advertise();
       return 0;
     case BLE_GAP_EVENT_MTU:
       ESP_LOGI(kTag, "MTU %d on %d", event->mtu.value, event->mtu.conn_handle);
       return 0;
+    case BLE_GAP_EVENT_CONN_UPDATE:
+      if (event->conn_update.status == 0)
+        ask_faster(event->conn_update.conn_handle, log_params(event->conn_update.conn_handle, "updated"));
+      else
+        ESP_LOGI(kTag, "conn %d: parameter update failed (%d)", event->conn_update.conn_handle,
+                 event->conn_update.status);
+      return 0;
+    case BLE_GAP_EVENT_ENC_CHANGE:
+      ESP_LOGI(kTag, "conn %d: encryption change (status %d)", event->enc_change.conn_handle,
+               event->enc_change.status);
+      return 0;
     default:
+      ESP_LOGD(kTag, "GAP event %d", event->type);  // 13 = NOTIFY_TX, every state push
       return 0;
   }
 }

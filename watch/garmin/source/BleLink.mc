@@ -37,7 +37,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     const FIND_MS = 8000;
     const SCAN_MS = 8000;    // looking for the board: scan this long ...
     const PAUSE_MS = 12000;  // ... then rest this long
-    const CONNECT_MS = 10000;  // found but not connected by then: search again
+    const CONNECT_MS = 30000;  // found but not connected by then: search again (an Instinct 2 takes 7+ s to discover the services)
 
     var linkState as Number = IDLE;
     var lastError as String? = null;  // "not paired", "pairing closed", ...
@@ -56,6 +56,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     private var _pending as Dictionary? = null;  // message waiting for its State frame
     private var _hello as Boolean = false;       // HELLO / PAIR waiting for its State frame
     private var _lastCounter as Number = -1;
+    private var _loggedAck as Number = -1;  // debug log: last ack written
     private var _timer as Timer.Timer = new Timer.Timer();
     private var _timerFor as Symbol? = null;  // :reply, :rescan, :scanPause, :connect, :find
     private var _found as Dictionary = {};     // Find board: name -> pairing open
@@ -170,6 +171,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                 scan(false);
                 stopTimer();  // the scan / pause cycle
                 linkState = CONNECTING;
+                Diag.log("ble: found, connecting");
                 try {
                     _device = BluetoothLowEnergy.pairDevice(result);
                     startTimer(:connect, CONNECT_MS);  // the board may leave range right now
@@ -184,7 +186,17 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     function onConnectedStateChanged(device as BluetoothLowEnergy.Device,
                                      state as BluetoothLowEnergy.ConnectionState) as Void {
+        Diag.log("ble: link " + (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED ? "up" : "down") +
+                 " in state " + linkState);
         if (state == BluetoothLowEnergy.CONNECTION_STATE_CONNECTED) {
+            if (linkState == SCANNING) {
+                // The board came back in range: the watch OS reconnects a paired
+                // device by itself (lost() keeps the pairing). Take that link
+                // instead of dropping it and pairing again.
+                scan(false);
+                _device = device;
+                linkState = CONNECTING;
+            }
             if (linkState != CONNECTING) {
                 try {
                     BluetoothLowEnergy.unpairDevice(device);
@@ -232,6 +244,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     function onDescriptorWrite(descriptor as BluetoothLowEnergy.Descriptor, status as BluetoothLowEnergy.Status) as Void {
         _busy = false;
+        Diag.log("ble: subscribe status " + status);
         if (linkState != SETUP) {
             return;
         }
@@ -246,6 +259,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     function onCharacteristicRead(characteristic as BluetoothLowEnergy.Characteristic,
                                   status as BluetoothLowEnergy.Status, value as ByteArray) as Void {
         _busy = false;
+        Diag.log("ble: info status " + status + " " + value.size() + " B");
         if (linkState != SETUP && linkState != READY) {
             return;
         }
@@ -299,6 +313,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     function onCharacteristicWrite(characteristic as BluetoothLowEnergy.Characteristic,
                                    status as BluetoothLowEnergy.Status) as Void {
         _busy = false;
+        Diag.log("ble: write status " + status);
         if (linkState != SETUP && linkState != READY) {
             return;
         }
@@ -318,6 +333,13 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     //! made elsewhere (voice, another watch). A write or Info read they lead
     //! to waits for the link (next()).
     function onCharacteristicChanged(characteristic as BluetoothLowEnergy.Characteristic, value as ByteArray) as Void {
+        if (Diag.enabled && value.size() >= 17) {  // the board pushes State every second: log only new acks
+            var ack = value[14] | (value[15] << 8);
+            if (ack != _loggedAck) {
+                _loggedAck = ack;
+                Diag.log("ble: state ack " + ack + " result " + value[16]);
+            }
+        }
         onState(value);
         next();
     }

@@ -1,6 +1,6 @@
 # Watch over Bluetooth LE
 
-Status: **board side done, watch test pending.** Done (host-tested, simulator):
+Status: **works with a real watch (Instinct 2).** Done (host-tested, simulator):
 the frame codec and the link logic (pairing, seq, REST) in `admin_core`; the
 panel's pairing screen and address QR code; the `pair_watch` tool and "pair
 watch" voice command; the admin page section; the watch side (`watch/garmin`:
@@ -8,8 +8,10 @@ watch" voice command; the admin page section; the watch side (`watch/garmin`:
 Find board), checked in the Connect IQ simulator without a radio. On the board
 (phase 4C step 5): the NimBLE peripheral (`firmware/components/ble_watch`),
 checked with a laptop BLE client that plays the watch (scan, Info, PAIR,
-HELLO, point, retry answered `dup`, undo; 30–60 ms per intent). Still to do:
-the first test with a real Garmin watch. This is the product's
+HELLO, point, retry answered `dup`, undo; 30–60 ms per intent), then with an
+Instinct 2: pairing, points and undo confirmed in under a second, intents
+queued out of range and delivered after the reconnect (see "Garmin watches on
+the board" below). Other watch models are not tested yet. This is the product's
 watch link: the watch talks to the board directly, with no phone, no Garmin
 Connect app, no internet and no server in between. HTTPS `POST /watch`
 ([watch_protocol.md](watch_protocol.md)) stays for the cloud demo.
@@ -200,6 +202,31 @@ the PAIR reply and an HMAC on every intent.
 - Mode menu: **Scoreboard (Bluetooth)**, **Scoreboard (web)** (the current
   HTTPS mode, for the demo), **Watch only**.
 
+## Garmin watches on the board
+
+Found with an Instinct 2; the board handles all three:
+
+- **Connect status 0x1A.** As a peripheral NimBLE reports CONNECT only after
+  reading the central's LE features; the watch answers that with
+  "unsupported remote feature" (0x1A), which NimBLE passes on as the status
+  of CONNECT although the link is up. `ble_watch` takes the link from
+  `ble_gap_conn_find`, not from the status.
+- **Deferred ATT requests.** With `CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT`
+  (on by default) NimBLE holds the watch's first ATT requests until CONNECT
+  and drops them when its status is non-zero: the watch's service discovery
+  then never finishes (ATT timeout after 30 s, disconnect 0x213). The board
+  turns it off (`sdkconfig.defaults`).
+- **1 s connection interval.** The watch starts at 7.5 ms and moves to
+  1000 ms after about a second, so every GATT step waited up to a second
+  (~17 s to connect, 2–4 s per tap). The board asks once per connection for
+  100–200 ms; the Instinct 2 accepts 200 ms (taps confirmed in under a second,
+  ~13 s from found to ready, most of it before the change applies).
+
+On the watch side: the watch OS reconnects a paired board by itself when it
+comes back in range; `BleLink` takes that link instead of dropping it and
+pairing again. Service discovery on an Instinct 2 takes about 7 s, so the
+connect timeout is 30 s.
+
 ## Implementation plan
 
 | Part | Where | Testable without the board |
@@ -212,11 +239,12 @@ the PAIR reply and an HMAC on every intent.
 | Voice "pair watch" / tool `pair_watch` | **done** | yes |
 | Admin page: board code, pair, paired watches, forget | **done**: `web_ui` (Settings → Bluetooth watches) | yes: simulator |
 | Simulator `ble` command (frames without a radio) | **done** | yes |
-| Watch: BLE transport, Find board, pairing, reconnect | **done**: `watch/garmin` (`BleFrames.mc`, `BleLink.mc`); untested against a board | partly: frames unit-tested; the Connect IQ simulator talks BLE only through a Nordic nRF52 USB dongle |
+| Watch: BLE transport, Find board, pairing, reconnect | **done**: `watch/garmin` (`BleFrames.mc`, `BleLink.mc`); tested with an Instinct 2 and the board | partly: frames unit-tested; the Connect IQ simulator talks BLE only through a Nordic nRF52 USB dongle |
 
-Open points to check on hardware: Connect IQ BLE on each watch model;
-whether a profile with three characteristics registers everywhere; time to
-reconnect after the watch leaves range. Checked on the board: Wi-Fi, BLE,
+Open points to check on hardware: Connect IQ BLE on other watch models;
+whether a profile with three characteristics registers everywhere. Checked:
+reconnect after the Instinct 2 leaves range (on its own, about 7 s after it
+is back, queued intents delivered). Checked on the board: Wi-Fi, BLE,
 the panel and voice (wake word, an AI referee turn) run together; internal
-RAM is tight (about 16–20 KB free idle, under 4 KB at the lowest during a
-cloud turn), see [firmware.md](firmware.md), "Memory".
+RAM is tight (about 25 KB free idle, 14 KB at the lowest during a cloud
+turn), see [firmware.md](firmware.md), "Memory".
