@@ -24,6 +24,7 @@
 #include "display_ui/frame_tap.hpp"
 #include "display_ui/renderer.hpp"
 #include "engine_host.hpp"
+#include "sensors.hpp"
 #include "match_engine/json_writer.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -326,6 +327,9 @@ void start_listener(fw::EngineHost& host) {
 
 void start_audio(fw::EngineHost& host, web::Deps& deps) {
   i2c_master_bus_handle_t bus = start_i2c();
+  // The clock chip first: the admin core reads the wall clock when it starts.
+  fw::rtc_restore(bus);
+  fw::start_sensors(bus, host);
   const voice::AudioPins pins{board::kI2sMclk, board::kI2sBclk, board::kI2sWs,
                               board::kI2sDout, board::kI2sDin,  board::kAudioPaEnable};
   if (!bus || !g_audio.begin(bus, pins)) {
@@ -363,7 +367,9 @@ void start_audio(fw::EngineHost& host, web::Deps& deps) {
     return true;
   };
   deps.hardware_json = [] {
-    return std::string(R"({"i2c":)") + g_i2c_devices + R"(,"audio":)" + (g_audio.ready() ? "true" : "false") + "}";
+    return std::string(R"({"i2c":)") + g_i2c_devices + R"(,"audio":)" + (g_audio.ready() ? "true" : "false") +
+           R"(,"climate_sensor":)" + (fw::climate_sensor_ok() ? "true" : "false") + R"(,"clock_chip":")" +
+           fw::rtc_state() + "\"}";
   };
 }
 #endif

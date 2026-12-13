@@ -484,12 +484,21 @@ held up for those seconds.
    so it plays at that volume too. The first point, undo, new match or match
    change from a watch, the admin page or voice ends the demo match: a real
    match starts at 0-0 (default teams) and is announced and recorded.
-8. **Climate:** add the SHTC3 task (Waveshare's example runs it at 40 kHz
-   with long clock-stretch waits) feeding `EngineHost::set_climate()` every
-   ~10 s; compare the box reading with a thermometer in the sun; re-tune
-   `BEACHREF_THERMAL_DIM_START_C` / `_LIMIT_C` (55 / 65 °C) from what the
-   panel actually reaches at full brightness. Add the PCF85063 clock (coin
-   cell on the SH1.0 connector) for history timestamps without internet.
+8. **Climate and clock:** done 2026-12-13 (`firmware/main/sensors.cpp`; byte
+   formats in `admin_core/board_chips.hpp`, host-tested). The SHTC3 (0x70) is
+   read every 10 s at 100 kHz with the no-clock-stretch command (Waveshare's
+   example needs 40 kHz and long stretch waits for the other one) into
+   `EngineHost::set_climate()`: `show_climate`, "temperature", the overheat
+   dimming and `/status`; three failed readings in a row clear it (no
+   dimming for heat then). First reading on a desk: 29.6 °C, 39.6 % RH. The
+   PCF85063 clock (0x51) sets the system time at boot when it kept the time,
+   and is written after every SNTP sync, so history timestamps work offline
+   after the board has been online once; it keeps time across resets, and
+   across power cuts only with a coin cell on the SH1.0 connector (the
+   board's first boot found it without time). The Debug section shows both.
+   Still to do: compare the box reading with a thermometer in the sun and
+   re-tune `BEACHREF_THERMAL_DIM_START_C` / `_LIMIT_C` (55 / 65 °C) from what
+   the panel actually reaches at full brightness.
 9. **Network:** first boot with nothing saved must open `BeachRef-Setup`;
    check that the sign-in page pops up on both an iPhone and an Android
    phone, that a network added there connects and the hotspot closes, that

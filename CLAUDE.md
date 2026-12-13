@@ -82,7 +82,7 @@ beach-volley-ai-scoreboard/
 │   │   ├── tournament/       # Pure C++17 — Tunis (5 players) / 4-player rounds: schedule, results, standings
 │   │   ├── voice_agent/      # Wake-word (ESP-SR), audio pipeline, LLM transport (uses voice_core)
 │   │   ├── ble_watch/        # ESP-IDF only: NimBLE peripheral of the watch link (protocol in admin_core)
-│   │   ├── admin_core/       # Pure C++17 — admin REST API logic (PIN, settings, Wi-Fi list, players, history, Garmin)
+│   │   ├── admin_core/       # Pure C++17 — admin REST API logic (PIN, settings, Wi-Fi list, players, history, Garmin), sensor chip byte formats
 │   │   └── web_admin/        # ESP-IDF only: Wi-Fi manager + setup hotspot, captive DNS, mDNS, HTTP server for admin_core, NVS/LittleFS stores
 │   └── main/                 # Waveshare ESP32-S3-RGB-Matrix hardware glue & HUB75 1/8-scan setup
 ├── web_ui/                   # Lightweight (<50KB gzipped) mobile SPA Admin UI, embedded gzipped in the firmware

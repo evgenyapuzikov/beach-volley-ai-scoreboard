@@ -1,6 +1,7 @@
 # admin_core — pure C++17 admin REST API logic (docs/rest_api.md): PIN and
 # sessions, settings, LLM config, Wi-Fi list, players, history, watch protocol
-# (HTTPS and the Bluetooth LE frame codec / pairing, docs/watch_ble.md).
+# (HTTPS and the Bluetooth LE frame codec / pairing, docs/watch_ble.md), and
+# the byte formats of the board's sensor chips (SHTC3, PCF85063 clock).
 # Platform access goes through the ports in admin_core.hpp; the simulator and
 # the firmware (esp_http_server, Phase 4B-2) provide the adapters.
 
@@ -12,6 +13,7 @@ set(ADMIN_CORE_SOURCES
     src/dns_reply.cpp
     src/wifi_policy.cpp
     src/watch_ble.cpp
+    src/board_chips.cpp
 )
 
 if(ESP_PLATFORM)

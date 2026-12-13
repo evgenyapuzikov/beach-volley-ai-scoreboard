@@ -72,7 +72,8 @@ Devices on this bus (WS-SCH, WS-BSP examples): **SHTC3** temperature/humidity,
 The boot-time I2C scan on the board (2026-12-12) finds **0x18** ES8311,
 **0x40** ES7210, **0x51** PCF85063, **0x6b** QMI8658, **0x70** SHTC3 (the
 admin page's Debug section lists them). Waveshare's SHTC3 example uses
-40 kHz and a 10 ms clock-stretch wait.
+40 kHz and a 10 ms clock-stretch wait; the firmware reads it at 100 kHz with
+the no-clock-stretch command (`firmware/main/sensors.cpp`).
 
 ## Buttons and TF card (WS-BSP; not used by the firmware yet)
 
