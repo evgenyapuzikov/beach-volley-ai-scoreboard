@@ -4,6 +4,7 @@
 // the server pieces. Not part of the component's public API.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -17,6 +18,7 @@
 #include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/task.h"
 #include "web_admin/web_admin.hpp"
 
 namespace beachref::web {
@@ -65,6 +67,12 @@ class EspRandom : public admin::Random {
   void fill(uint8_t* buf, std::size_t len) override;
 };
 
+/// Runs `fn` (seconds of blocking hardware I/O: a recording, a Wi-Fi scan)
+/// with the admin lock released when the calling task holds it for an API
+/// request, so the watches and voice commands are not held up meanwhile. The
+/// request's code only uses its own data around these calls.
+void run_without_admin_lock(const std::function<void()>& fn);
+
 // ---- diagnostics (diagnostics.cpp) ----
 
 /// GET /api/v1/debug: version, uptime, last restart, memory, crash summary,
@@ -77,10 +85,14 @@ class EspDiagnostics : public admin::Diagnostics {
   bool clear_crash() override;
   bool has_audio() override { return deps_.has_audio && deps_.has_audio(); }
   bool play_test_sound(const std::string& name) override {
-    return deps_.play_test_sound && deps_.play_test_sound(name);
+    bool ok = false;
+    if (deps_.play_test_sound) run_without_admin_lock([&] { ok = deps_.play_test_sound(name); });
+    return ok;
   }
   bool record_wav(int seconds, const std::string& sound, std::string* wav) override {
-    return deps_.record_wav && deps_.record_wav(seconds, sound, wav);
+    bool ok = false;
+    if (deps_.record_wav) run_without_admin_lock([&] { ok = deps_.record_wav(seconds, sound, wav); });
+    return ok;
   }
 
  private:
@@ -132,7 +144,9 @@ class AdminService {
   }
   admin::HttpResponse handle(const admin::HttpRequest& req) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
+    request_task_ = xTaskGetCurrentTaskHandle();
     admin::HttpResponse r = core_.handle(req);
+    request_task_ = nullptr;
     report_pairing();
     report_tournament();
     return r;
@@ -174,6 +188,12 @@ class AdminService {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     return core_.voice_config();
   }
+  std::string tournament_tool(const std::string& name) {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    std::string r = core_.tournament_tool(name);
+    report_tournament();
+    return r;
+  }
   void on_tool_result(const std::string& json) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     core_.on_tool_result(json);
@@ -193,6 +213,20 @@ class AdminService {
   std::vector<admin::SavedNetwork> saved_networks() {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     return core_.saved_networks();
+  }
+
+  /// See run_without_admin_lock(): only the request's own task, which holds
+  /// the lock once (handle()), lets it go.
+  void run_unlocked(const std::function<void()>& fn) {
+    if (request_task_ != xTaskGetCurrentTaskHandle()) {
+      fn();
+      return;
+    }
+    request_task_ = nullptr;
+    mu_.unlock();
+    fn();
+    mu_.lock();
+    request_task_ = xTaskGetCurrentTaskHandle();
   }
 
  private:
@@ -223,6 +257,7 @@ class AdminService {
 
   // Recursive: a tool run by the API re-enters through on_tool_result.
   std::recursive_mutex mu_;
+  std::atomic<TaskHandle_t> request_task_{nullptr};  // the task inside handle() (holds mu_ once)
   admin::AdminCore core_;
   PairingListener pairing_listener_;
   bool pairing_reported_ = false;

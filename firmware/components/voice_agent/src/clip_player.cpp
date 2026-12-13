@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "esp_log.h"
+#include "psram_alloc/psram_alloc.hpp"
 
 // Embedded by CMakeLists.txt (pack_clips.py over prompts/clips).
 extern const uint8_t clip_pack_start[] asm("_binary_clips_bin_start");
@@ -64,6 +65,7 @@ void ClipPlayer::say_pcm(std::vector<int16_t> pcm, const std::vector<std::string
 void ClipPlayer::task_entry(void* arg) { static_cast<ClipPlayer*>(arg)->run(); }
 
 void ClipPlayer::run() {
+  mem::prefer_psram_for_this_task();
   for (;;) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     for (;;) {

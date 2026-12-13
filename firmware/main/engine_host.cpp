@@ -109,9 +109,20 @@ bool EngineHost::set_commands(const std::string& commands_json, std::string* err
   return true;
 }
 
+voice::ToolResult EngineHost::run_tournament_tool(const std::string& name) {
+  voice::ToolResult r;
+  r.json = tournament_tool_ ? tournament_tool_(name)
+                            : R"({"ok":false,"tool":")" + name + R"(","error":"no tournament support"})";
+  r.ok = r.json.rfind(R"({"ok":true)", 0) == 0;
+  return r;
+}
+
 std::string EngineHost::llm_tool(const std::string& name, const std::string& args_json, uint64_t now_ms,
                                  std::vector<std::string>* clips) {
   external_control_.store(true);  // the AI referee takes over from the demo
+  // The tournament's own tools (tools.json "handled_by": "tournament"); the
+  // next game's start_match comes back through call_tool.
+  if (admin::AdminCore::is_tournament_tool(name)) return run_tournament_tool(name).json;
   bool notify = false;
   voice::ToolResult r;
   {
@@ -134,15 +145,22 @@ voice::CommandRouter::Result EngineHost::voice_command(const std::string& id, do
   std::vector<std::string> results;  // tool results for the listener
   voice::CommandRouter::Result out;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    std::unique_lock<std::mutex> lock(mu_);
     if (!router_) {
       out.clips = {"say_again"};
       return out;
     }
     // Tools run through the same path as call_tool. The router's own reply
     // (clips) replaces voice::announce. Tournament tools are the admin
-    // core's (not reachable from here yet): they fail as "not possible".
+    // core's: they run without this lock (next_game starts the next match
+    // through call_tool); their reply is built from their result alone.
     out = router_->handle(id, confidence, now_ms, [&](const std::string& tool, const std::string& args) {
+      if (admin::AdminCore::is_tournament_tool(tool)) {
+        lock.unlock();
+        voice::ToolResult r = run_tournament_tool(tool);
+        lock.lock();
+        return r;
+      }
       bool notify = false;
       voice::ToolResult r = run_tool_locked(tool, args, now_ms, true, &notify);
       if (notify) results.push_back(r.json);

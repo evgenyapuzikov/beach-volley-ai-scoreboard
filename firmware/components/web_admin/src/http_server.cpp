@@ -21,6 +21,7 @@
 #include "internal.hpp"
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
+#include "psram_alloc/psram_alloc.hpp"
 #include "sdkconfig.h"
 
 // Embedded by CMakeLists.txt (target_add_binary_data ... RENAME_TO).
@@ -165,6 +166,7 @@ bool send_chunk(httpd_req_t* req, const std::string& s) {
 }
 
 void events_task(void*) {
+  mem::prefer_psram_for_this_task();  // status JSON every 250 ms: keep it out of internal RAM
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(250));
     std::vector<EventClient> clients;
@@ -276,6 +278,9 @@ esp_err_t upload_firmware(httpd_req_t* req, const std::string& target) {
 // ---- the one handler ---------------------------------------------------------------------
 
 esp_err_t handle(httpd_req_t* req) {
+  // Request bodies, JSON trees and the admin core's data (match history)
+  // go to PSRAM. Flash access from here is fine: the httpd stack is internal.
+  mem::prefer_psram_for_this_task();
   const std::string target = req->uri;
   const std::string path = target.substr(0, target.find('?'));
 

@@ -64,6 +64,11 @@ std::mutex& firmware_flash_lock();
 /// finished matches go to history.
 void on_tool_result(const std::string& result_json);
 
+/// The tournament's own tools (next_game, tournament_status; tools.json
+/// "handled_by": "tournament") -> AdminCore::tournament_tool, from any task
+/// that holds no EngineHost lock (next_game starts the next match through it).
+std::string tournament_tool(const std::string& name);
+
 /// The AI referee settings (provider, model, key, persona, language) for the
 /// voice service; false before start().
 bool voice_config(admin::AdminCore::VoiceConfig* out);

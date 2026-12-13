@@ -393,6 +393,7 @@ bool Referee::configure(const RefereeConfig& config, std::string* error) {
     decl += ",\"parametersJsonSchema\":" + to_json_text(*params) + "}";
   }
   tools_decl_ = decl + "]}]";
+  std::string().swap(cfg_.tools_json);  // ~12 KB, not needed once tools_decl_ is built
   return true;
 }
 
@@ -474,7 +475,13 @@ TurnResult Referee::turn(const std::vector<int16_t>& pcm16k, const std::string& 
     body += "]}";
     JsonValue resp;
     std::string model;
-    if (!generate(&models, body, http, &resp, &model, &result.error)) return result;
+    if (!generate(&models, body, http, &resp, &model, &result.error)) {
+      if (result.rounds == 0) return result;  // nothing happened: ok stays false
+      // The tools ran but the follow-up failed: say what they did.
+      reply_text = result.announcement;
+      calls.clear();
+      break;
+    }
     if (result.model.empty()) {
       result.model = model;
       models = {model};

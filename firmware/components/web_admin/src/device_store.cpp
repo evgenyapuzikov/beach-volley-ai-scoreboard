@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 
 #include "admin_core/crypto.hpp"
 #include "esp_littlefs.h"
 #include "esp_log.h"
+#include "esp_memory_utils.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "internal.hpp"
 #include "nvs.h"
 
@@ -16,7 +21,9 @@ namespace {
 constexpr const char* kAdminNs = "admin";
 constexpr const char* kSecretsNs = "secrets";
 
-bool is_file_key(const std::string& key) { return key == "history" || key == "players"; }
+/// Big values live in LittleFS: NVS strings are limited to ~4000 bytes (a
+/// 4-player tournament of 8+ rounds is bigger).
+bool is_file_key(const std::string& key) { return key == "history" || key == "players" || key == "tournament"; }
 
 std::string file_path(const std::string& key) { return std::string(kStorageBase) + "/" + key + ".json"; }
 
@@ -68,6 +75,41 @@ struct FileCloser {
   void operator()(FILE* f) const { std::fclose(f); }
 };
 
+/// Flash access (NVS, LittleFS) turns the flash cache off, and ESP-IDF
+/// asserts if the calling task's stack is in PSRAM then. Tasks with PSRAM
+/// stacks (the voice listener, for example) reach the store through the admin
+/// core, so their calls run on a short-lived helper task with an internal
+/// stack while the caller waits.
+void with_internal_stack(const std::function<void()>& fn) {
+  int probe = 0;
+  if (!esp_ptr_external_ram(&probe)) {
+    fn();
+    return;
+  }
+  struct Job {
+    const std::function<void()>* fn;
+    SemaphoreHandle_t done;
+  };
+  Job job{&fn, xSemaphoreCreateBinary()};
+  if (!job.done) {
+    ESP_LOGE(kTag, "flash access skipped: no memory");
+    return;
+  }
+  auto run = [](void* arg) {
+    auto* j = static_cast<Job*>(arg);
+    (*j->fn)();
+    xSemaphoreGive(j->done);
+    vTaskDelete(nullptr);
+  };
+  if (xTaskCreatePinnedToCore(run, "flash_io", 4096, &job, uxTaskPriorityGet(nullptr), nullptr, tskNO_AFFINITY) ==
+      pdPASS) {
+    xSemaphoreTake(job.done, portMAX_DELAY);
+  } else {
+    ESP_LOGE(kTag, "flash access skipped: no internal memory for its task");
+  }
+  vSemaphoreDelete(job.done);
+}
+
 }  // namespace
 
 bool mount_storage() {
@@ -87,9 +129,9 @@ bool mount_storage() {
   return true;
 }
 
-bool DeviceStore::get(const std::string& key, std::string* value) {
-  if (!is_file_key(key)) return nvs_read(kAdminNs, key, value);
-  if (!files_ok_) return false;
+namespace {
+
+bool file_read(const std::string& key, std::string* value) {
   std::unique_ptr<FILE, FileCloser> f(std::fopen(file_path(key).c_str(), "rb"));
   if (!f) return false;
   std::string out;
@@ -100,31 +142,71 @@ bool DeviceStore::get(const std::string& key, std::string* value) {
   return true;
 }
 
-void DeviceStore::set(const std::string& key, const std::string& value) {
-  if (!is_file_key(key)) {
-    if (value.size() > 3900) ESP_LOGW(kTag, "setting %s is %u bytes (NVS string limit 4000)", key.c_str(),
-                                      static_cast<unsigned>(value.size()));
-    nvs_write(kAdminNs, key, &value);
-    return;
-  }
-  if (!files_ok_) return;
-  // Write a temporary file, then rename: a power cut keeps the old version.
+/// Writes a temporary file, then renames it: a power cut or a full partition
+/// keeps the old version.
+bool file_write(const std::string& key, const std::string& value) {
   const std::string path = file_path(key);
   const std::string tmp = path + ".tmp";
-  {
-    std::unique_ptr<FILE, FileCloser> f(std::fopen(tmp.c_str(), "wb"));
-    if (!f || std::fwrite(value.data(), 1, value.size(), f.get()) != value.size()) {
-      ESP_LOGE(kTag, "cannot write %s", tmp.c_str());
-      return;
-    }
+  FILE* f = std::fopen(tmp.c_str(), "wb");
+  bool ok = f && std::fwrite(value.data(), 1, value.size(), f) == value.size();
+  if (f && std::fclose(f) != 0) ok = false;  // the last block is written by fclose
+  if (!ok) {
+    ESP_LOGE(kTag, "cannot write %s", tmp.c_str());
+    std::remove(tmp.c_str());
+    return false;
   }
-  if (std::rename(tmp.c_str(), path.c_str()) != 0) ESP_LOGE(kTag, "cannot replace %s", path.c_str());
+  if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+    ESP_LOGE(kTag, "cannot replace %s", path.c_str());
+    return false;
+  }
+  return true;
 }
 
-bool NvsSecretStore::get(const std::string& key, std::string* value) { return nvs_read(kSecretsNs, key, value); }
+}  // namespace
 
-void NvsSecretStore::set(const std::string& key, const std::string& value) { nvs_write(kSecretsNs, key, &value); }
+bool DeviceStore::get(const std::string& key, std::string* value) {
+  bool ok = false;
+  with_internal_stack([&] {
+    if (!is_file_key(key)) {
+      ok = nvs_read(kAdminNs, key, value);
+      return;
+    }
+    if (!files_ok_) return;
+    ok = file_read(key, value);
+    // Before 4C step 6 the tournament was kept in NVS (too small for long ones).
+    if (!ok && key == "tournament") ok = nvs_read(kAdminNs, key, value);
+  });
+  return ok;
+}
 
-void NvsSecretStore::erase(const std::string& key) { nvs_write(kSecretsNs, key, nullptr); }
+void DeviceStore::set(const std::string& key, const std::string& value) {
+  with_internal_stack([&] {
+    if (!is_file_key(key)) {
+      if (value.size() > 3900) ESP_LOGW(kTag, "setting %s is %u bytes (NVS string limit 4000)", key.c_str(),
+                                        static_cast<unsigned>(value.size()));
+      nvs_write(kAdminNs, key, &value);
+      return;
+    }
+    if (!files_ok_) return;
+    if (file_write(key, value) && key == "tournament") {
+      std::string old;
+      if (nvs_read(kAdminNs, key, &old)) nvs_write(kAdminNs, key, nullptr);  // the file replaces it
+    }
+  });
+}
+
+bool NvsSecretStore::get(const std::string& key, std::string* value) {
+  bool ok = false;
+  with_internal_stack([&] { ok = nvs_read(kSecretsNs, key, value); });
+  return ok;
+}
+
+void NvsSecretStore::set(const std::string& key, const std::string& value) {
+  with_internal_stack([&] { nvs_write(kSecretsNs, key, &value); });
+}
+
+void NvsSecretStore::erase(const std::string& key) {
+  with_internal_stack([&] { nvs_write(kSecretsNs, key, nullptr); });
+}
 
 }  // namespace beachref::web

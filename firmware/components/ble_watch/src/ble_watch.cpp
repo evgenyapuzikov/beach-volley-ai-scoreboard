@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ble_watch/ble_watch.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -31,7 +32,7 @@ Port g_port;
 uint8_t g_own_addr_type = 0;
 char g_name[12] = "BR-0000";
 uint16_t g_state_handle = 0;
-bool g_adv_pairing = false;  // the pairing flag in the advertising now
+std::atomic<bool> g_adv_pairing{false};  // the pairing flag in the advertising now (host and notify tasks)
 
 struct Conn {
   uint16_t handle;
@@ -117,9 +118,9 @@ void advertise() {
     ESP_LOGE(kTag, "advertising data: %d", rc);
     return;
   }
-  g_adv_pairing = g_port.pairing_open && g_port.pairing_open();
+  g_adv_pairing.store(g_port.pairing_open && g_port.pairing_open());
   const uint8_t mfg[3] = {static_cast<uint8_t>(kCompanyId & 0xFF), static_cast<uint8_t>(kCompanyId >> 8),
-                          static_cast<uint8_t>(g_adv_pairing ? 1 : 0)};
+                          static_cast<uint8_t>(g_adv_pairing.load() ? 1 : 0)};
   ble_hs_adv_fields rsp{};
   rsp.mfg_data = mfg;
   rsp.mfg_data_len = sizeof mfg;
@@ -231,7 +232,7 @@ void notify_task(void*) {
       const Frame f = g_port.state(c.handle);
       if (!c.sent || f != c.last) notify(c.handle, f);
     }
-    if (++ticks % 7 == 0 && g_port.pairing_open && g_port.pairing_open() != g_adv_pairing) {
+    if (++ticks % 7 == 0 && g_port.pairing_open && g_port.pairing_open() != g_adv_pairing.load()) {
       ble_gap_adv_stop();
       advertise();
     }
@@ -273,6 +274,7 @@ bool start(Port port) {
   if (rc == 0) rc = ble_gatts_add_svcs(g_svcs);
   if (rc != 0) {
     ESP_LOGE(kTag, "GATT service: %d", rc);
+    nimble_port_deinit();  // give the controller's memory back
     return false;
   }
   nimble_port_freertos_init(host_task);
