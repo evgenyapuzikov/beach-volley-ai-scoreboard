@@ -199,9 +199,20 @@ std::vector<int16_t> test_sound(const std::string& name) {
   return voice::referee_whistle(voice::AudioIo::kSampleRate);
 }
 
+bool g_clips_ready = false;
+std::atomic<bool> g_startup_said{false};
+
+/// "Beach Ref is on", once, at the saved volume: after the admin core has
+/// loaded the settings (the speaker starts at 100 %). That is the first
+/// network state (the Wi-Fi task) or the end of web::start, whichever is first.
+void say_startup() {
+  if (g_clips_ready && !g_startup_said.exchange(true)) g_clips.say({"startup"});
+}
+
 /// What the board says when the network changes: connecting (first try
 /// only), connected, lost, setup hotspot. Repeats of a state stay quiet.
 void say_link_state(web::LinkState state) {
+  say_startup();
   static bool known = false;
   static web::LinkState last = web::LinkState::Connecting;
   if (known && state == last) return;
@@ -312,7 +323,7 @@ void start_audio(fw::EngineHost& host, web::Deps& deps) {
   if (!bus || !g_audio.begin(bus, pins)) {
     ESP_LOGE(kTag, "audio failed to start (see above); the board stays silent");
   } else if (g_clips.begin(&g_audio)) {
-    g_clips.say({"startup"});
+    g_clips_ready = true;  // "Beach Ref is on" waits for the saved volume (say_startup)
     // Scores and calls after every point / undo / new match (any source),
     // the whistle when a timeout or break runs out; the admin volume.
     host.set_speech_listener([](const std::vector<std::string>& clips) { g_clips.say(clips); });
@@ -415,6 +426,9 @@ extern "C" void app_main(void) {
   log_memory("after audio start");
 #endif
   if (!web::start(deps)) ESP_LOGE(kTag, "network start incomplete (see log above); the scoreboard keeps running");
+#if !CONFIG_BEACHREF_TARGET_QEMU
+  say_startup();
+#endif
   log_memory("after network start");
 
   fw::Panel* panel = &fw::board_panel();
