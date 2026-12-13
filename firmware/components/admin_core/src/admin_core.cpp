@@ -1499,13 +1499,14 @@ AdminCore::BleFrame AdminCore::ble_info(int conn) {
   JsonValue st;
   std::string why;
   std::string na = "Team 1", nb = "Team 2";
-  if (json::parse_json(watch_state(), &st, &why)) {
+  const std::string state = watch_state();
+  if (json::parse_json(state, &st, &why)) {
     if (const JsonValue* a = st.get("na"); a && a->is(JsonValue::Type::String)) na = a->text;
     if (const JsonValue* b = st.get("nb"); b && b->is(JsonValue::Type::String)) nb = b->text;
   }
   const auto it = ble_conns_.find(conn);
   const bool paired = it != ble_conns_.end() && it->second.paired;
-  return ble::encode_info(board_code_, pairing_seconds_left() > 0, paired, na, nb, ble::tournament_info(watch_state()));
+  return ble::encode_info(board_code_, pairing_seconds_left() > 0, paired, na, nb, ble::tournament_info(state));
 }
 
 std::string AdminCore::watches_json() {

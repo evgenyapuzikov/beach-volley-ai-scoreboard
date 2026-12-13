@@ -75,6 +75,9 @@ class EngineHost : public admin::MatchBackend {
   /// after real tool calls, never for the demo match; the whistle when a
   /// timeout or break runs out).
   void set_speech_listener(SpeechListener listener) { speech_ = std::move(listener); }
+  /// Set once at startup: runs the tournament's own tools (AdminCore::
+  /// tournament_tool). Called without this object's lock held.
+  void set_tournament_tool(std::function<std::string(const std::string&)> fn) { tournament_tool_ = std::move(fn); }
   /// The on-board command list (prompts/commands.json, voice::CommandSet).
   bool set_commands(const std::string& commands_json, std::string* error);
   const voice::CommandSet& commands() const { return commands_; }
@@ -175,6 +178,8 @@ class EngineHost : public admin::MatchBackend {
   ToolListener listener_;
   SpeechListener speech_;
   std::function<void(int)> volume_;
+  std::function<std::string(const std::string&)> tournament_tool_;
+  voice::ToolResult run_tournament_tool(const std::string& name);
   uint32_t whistles_ = 0;  // banners_.timeouts_over() already whistled
   int max_brightness_;
   int brightness_pct_ = 100;

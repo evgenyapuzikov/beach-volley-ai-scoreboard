@@ -90,6 +90,20 @@ bool ble_pairing_open() {
   return a && a->pairing_open();
 }
 
+void run_without_admin_lock(const std::function<void()>& fn) {
+  if (AdminService* a = g_admin.load()) {
+    a->run_unlocked(fn);
+  } else {
+    fn();
+  }
+}
+
+std::string tournament_tool(const std::string& name) {
+  AdminService* a = g_admin.load();
+  if (!a) return R"({"ok":false,"tool":")" + name + R"(","error":"not ready"})";
+  return a->tournament_tool(name);
+}
+
 bool voice_config(admin::AdminCore::VoiceConfig* out) {
   AdminService* a = g_admin.load();
   if (!a) return false;

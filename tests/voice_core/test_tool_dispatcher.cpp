@@ -458,6 +458,9 @@ TEST(ToolDispatcher, BreakTimeLeftUntilPointOrStop) {
   ASSERT_TRUE(d.call("stop_timer", "", 401000).ok);
   EXPECT_EQ(d.break_seconds_left(402000), 0u);
   EXPECT_TRUE(contains(d.call("query_status", "", 403000).json, R"("timer_seconds_left":0)"));
+  ASSERT_TRUE(d.call("start_timer", R"({"seconds":120})", 500000).ok);
+  ASSERT_TRUE(d.call("start_match", "", 501000).ok);  // a new match ends the break
+  EXPECT_EQ(d.break_seconds_left(502000), 0u);
 }
 
 TEST(ToolDispatcher, ShowAddressAndCommentary) {

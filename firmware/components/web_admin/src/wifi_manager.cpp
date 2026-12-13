@@ -17,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "internal.hpp"
+#include "psram_alloc/psram_alloc.hpp"
 #include "sdkconfig.h"
 
 namespace beachref::web {
@@ -111,6 +112,7 @@ void WifiManager::post(const Event& e) {
 void WifiManager::task_entry(void* self) { static_cast<WifiManager*>(self)->task(); }
 
 void WifiManager::task() {
+  mem::prefer_psram_for_this_task();
   for (;;) {
     Event e;
     if (xQueueReceive(queue_, &e, pdMS_TO_TICKS(1000)) == pdTRUE) handle(e);
@@ -159,16 +161,17 @@ void WifiManager::handle(const Event& e) {
       break;
     }
     case Ev::Disconnected: {
-      // Our own esp_wifi_disconnect() also ends up here: not a failure.
-      if (e.reason == WIFI_REASON_ASSOC_LEAVE) break;
-      ESP_LOGI(kTag, "Wi-Fi \"%s\" not available (reason %u)", policy_.ssid().c_str(), e.reason);
+      // Our own esp_wifi_disconnect() (e.g. the network in use was deleted)
+      // also ends up here: the link is down, but it is not a failure.
+      const bool own = e.reason == WIFI_REASON_ASSOC_LEAVE;
+      if (!own) ESP_LOGI(kTag, "Wi-Fi \"%s\" not available (reason %u)", policy_.ssid().c_str(), e.reason);
       {
         std::lock_guard<std::mutex> lock(mu_);
         connected_ = false;
         status_.connected_ssid.clear();
         status_.ip.clear();
       }
-      execute(policy_.connect_failed(t));
+      if (!own) execute(policy_.connect_failed(t));
       if (deps_.link_state) deps_.link_state(ap_active() ? LinkState::Setup : LinkState::Connecting);
       break;
     }
@@ -269,19 +272,22 @@ admin::WifiStatus WifiManager::status(const std::vector<admin::SavedNetwork>&) {
 
 std::vector<admin::ScanResult> WifiManager::scan() {
   std::vector<wifi_ap_record_t> records;
-  {
+  bool scanned = false;
+  run_without_admin_lock([&] {  // ~2-3 s: watches and voice keep going meanwhile
     std::lock_guard<std::mutex> radio(radio_mu_);
     wifi_scan_config_t cfg{};
-    const esp_err_t err = esp_wifi_scan_start(&cfg, /*block=*/true);  // ~2-3 s
+    const esp_err_t err = esp_wifi_scan_start(&cfg, /*block=*/true);
     if (err != ESP_OK) {
       ESP_LOGW(kTag, "scan: %s", esp_err_to_name(err));  // e.g. while connecting
-      return {};
+      return;
     }
     uint16_t n = 20;
     records.resize(n);
-    if (esp_wifi_scan_get_ap_records(&n, records.data()) != ESP_OK) return {};
+    if (esp_wifi_scan_get_ap_records(&n, records.data()) != ESP_OK) return;
     records.resize(n);
-  }
+    scanned = true;
+  });
+  if (!scanned) return {};
   // One entry per SSID (strongest), hidden networks left out, strongest first.
   std::map<std::string, admin::ScanResult> best;
   for (const wifi_ap_record_t& r : records) {

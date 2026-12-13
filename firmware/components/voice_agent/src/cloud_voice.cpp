@@ -207,6 +207,7 @@ void CloudVoice::turn(std::vector<int16_t> pcm) {
   }
   ESP_LOGI(kTag, "%s, %lld ms, %d tool round(s)%s: \"%s\"", r.model.c_str(), static_cast<long long>(t1 - t0), r.rounds,
            r.guarded ? ", score guard" : "", r.text.c_str());
+  if (!r.error.empty()) ESP_LOGW(kTag, "after the tools: %s", r.error.c_str());
   if (r.text.empty()) {
     if (!clips.empty()) hooks_.say(clips);
     return;

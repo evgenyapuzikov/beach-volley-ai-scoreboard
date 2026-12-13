@@ -29,7 +29,8 @@ void FrameTap::publish(const MemoryCanvas& frame) {
 
 bool FrameTap::wanted(uint64_t now_ms) const {
   std::lock_guard<std::mutex> lock(mu_);
-  return read_ && now_ms - last_read_ms_ < kIdleMs;
+  // A read stamped after `now_ms` (another task) counts as recent.
+  return read_ && (now_ms <= last_read_ms_ || now_ms - last_read_ms_ < kIdleMs);
 }
 
 FrameCopy FrameTap::read(uint64_t now_ms) {

@@ -349,7 +349,7 @@ mDNS advertises `beachref.local` (`_http._tcp`) on both interfaces.
 |---|---|
 | settings, PIN hash, Wi-Fi list | NVS namespace `admin` |
 | LLM key, Wi-Fi passwords | NVS namespace `secrets`, **plain until bring-up** (see the known exception below) |
-| match history, player list | LittleFS `storage` partition: `/storage/history.json`, `/storage/players.json` (written to a temp file, then renamed) |
+| match history, player list, tournament | LittleFS `storage` partition: `/storage/history.json`, `/storage/players.json`, `/storage/tournament.json` (written to a temp file, checked, then renamed; the tournament was in NVS before and is read from there once) |
 
 The Wi-Fi driver keeps no copy of its own (`WIFI_STORAGE_RAM`).
 
@@ -357,7 +357,13 @@ The Wi-Fi driver keeps no copy of its own (`WIFI_STORAGE_RAM`).
 (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), leaving internal SRAM for TLS,
 audio AEC and wake word. The log prints free memory after the network start.
 With voice and Bluetooth running, internal RAM is the board's tightest
-resource; see the step 5 notes in the bring-up checklist.
+resource; see the step 5 notes in the bring-up checklist. The store
+(`device_store.cpp`) runs flash access from a task whose stack is in PSRAM
+(the voice listener: "brighter", a point that wins a match) on a short-lived
+helper task with an internal stack, because ESP-IDF asserts on flash access
+from a PSRAM stack. A Wi-Fi scan or a microphone recording from the admin
+page runs with the admin lock released, so watches and voice commands are not
+held up for those seconds.
 
 ## Bring-up checklist (when the hardware arrives)
 
@@ -451,8 +457,10 @@ resource; see the step 5 notes in the bring-up checklist.
    and BLE task stacks are in PSRAM (`xTaskCreatePinnedToCoreWithCaps`; not
    for tasks that touch flash, such as NVS reads), and
    `firmware/components/psram_alloc` lets a task send its C++ `new` to PSRAM
-   (`mem::prefer_psram_for_this_task()`, used by the listener's detect loop,
-   the AI referee and the BLE tasks). Hardware AES needs an internal DMA
+   (`mem::prefer_psram_for_this_task()`, used by `app_main` (the engine and
+   the admin core with the match history are built there), the HTTP handler,
+   the live-events, Wi-Fi, display and clip tasks, the listener's detect
+   loop, the AI referee and the BLE tasks). Hardware AES needs an internal DMA
    buffer that a cloud turn could no longer get ("esp-aes: Failed to allocate
    memory"), so mbedTLS uses software AES (`CONFIG_MBEDTLS_HARDWARE_AES=n`).
    Result: ~16-20 KB internal free while idle, under 4 KB at the lowest during

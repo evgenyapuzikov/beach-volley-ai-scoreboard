@@ -364,6 +364,7 @@ ToolResult ToolDispatcher::call(const std::string& name, const JsonValue& args, 
     std::string why;
     if (engine_.start_match(cfg, now_ms, &why) != Status::Ok) return failure(name, why);
     if (policy_) policy_->reset();
+    break_until_ms_ = 0;  // a new match ends a running break (the owners clear its banner too)
     changed = true;
   } else if (name == "show_text") {
     if (reject_unknown({"text", "seconds"})) return failure(name, name + ": unknown parameter \"" + unknown + "\"");

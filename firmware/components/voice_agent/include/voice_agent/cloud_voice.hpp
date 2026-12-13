@@ -16,6 +16,7 @@
 // (https_post) and the task.
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -60,7 +61,7 @@ class CloudVoice {
   bool begin(Hooks hooks);
   /// Queues a clip (16 kHz mono) for a turn; false while one runs.
   bool submit(std::vector<int16_t> pcm16k);
-  bool busy() const { return busy_; }
+  bool busy() const { return busy_.load(); }
 
  private:
   static void task_entry(void* arg);
@@ -74,7 +75,7 @@ class CloudVoice {
   std::condition_variable cv_;
   std::vector<int16_t> pending_;
   bool has_pending_ = false;
-  volatile bool busy_ = false;
+  std::atomic<bool> busy_{false};
 };
 
 }  // namespace beachref::voice

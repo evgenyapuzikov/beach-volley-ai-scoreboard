@@ -259,6 +259,19 @@ TEST(Referee, QuotaErrorsReportWithoutTheKey) {
   EXPECT_EQ(g.urls.size(), 2u);  // 4xx: no retry
 }
 
+TEST(Referee, FailedFollowUpStillSaysWhatTheToolsDid) {
+  Fixture f;
+  FakeGemini g;
+  g.replies = {ok("[{\"functionCall\":{\"name\":\"add_point\",\"args\":{\"team\":\"A\"}}}]"),
+               HttpReply{404, "{\"error\":{\"message\":\"gone\"}}"}};
+  const TurnResult r = f.referee.turn({}, "point sharks", f.snapshot(), f.exec(), g.post());
+  EXPECT_TRUE(r.ok);  // the point was scored
+  EXPECT_EQ(f.engine.score(Team::A), 1);
+  EXPECT_FALSE(r.announcement.empty());
+  EXPECT_EQ(r.text, r.announcement);
+  EXPECT_TRUE(contains(r.error, "gone"));  // kept for the log
+}
+
 TEST(Referee, ToolRoundsAreLimited) {
   Fixture f;
   FakeGemini g;

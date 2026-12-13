@@ -33,6 +33,7 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "panel.hpp"
+#include "psram_alloc/psram_alloc.hpp"
 #include "sdkconfig.h"
 #include "web_admin/web_admin.hpp"
 
@@ -76,6 +77,7 @@ class OffscreenPanel final : public fw::Panel {
 
 void display_task(void* arg) {
   auto* a = static_cast<DisplayTaskArgs*>(arg);
+  mem::prefer_psram_for_this_task();  // the 30 fps snapshot copies (no flash access here)
   // Everything is drawn through the tee: the panel, plus a copy for the admin
   // page's board view while someone watches it (GET /api/v1/frame).
   static display::TeeCanvas canvas(a->panel->canvas(), a->host->frame_tap());
@@ -357,6 +359,10 @@ void log_memory(const char* when) {
 }  // namespace
 
 extern "C" void app_main(void) {
+  // The objects built here (engine, admin core with the match history, voice
+  // commands) live in PSRAM; internal RAM is kept for TLS, Wi-Fi, BLE and
+  // DMA. The store does its flash access on an internal stack anyway.
+  mem::prefer_psram_for_this_task();
   web::start_log_capture();  // first: the admin page's Debug section keeps the boot log too
   ESP_LOGI(kTag, "BeachRef firmware starting");
   web::log_boot_reason();
@@ -388,6 +394,7 @@ extern "C" void app_main(void) {
   // Network side first: it works even if the panel fails to start.
   // Every tool result reaches the admin core (match history).
   host.set_tool_listener([](const std::string& result) { web::on_tool_result(result); });
+  host.set_tournament_tool([](const std::string& name) { return web::tournament_tool(name); });
   web::Deps deps;
   deps.match = &host;
   deps.show_text = [](const std::string& text, uint32_t seconds) {
