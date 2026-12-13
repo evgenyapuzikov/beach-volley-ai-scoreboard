@@ -359,9 +359,11 @@ audio AEC and wake word. The log prints free memory after the network start.
 With voice and Bluetooth running, internal RAM is the board's tightest
 resource; see the step 5 notes in the bring-up checklist. The store
 (`device_store.cpp`) runs flash access from a task whose stack is in PSRAM
-(the voice listener: "brighter", a point that wins a match) on a short-lived
-helper task with an internal stack, because ESP-IDF asserts on flash access
-from a PSRAM stack. A Wi-Fi scan or a microphone recording from the admin
+(the voice listener: "brighter", a point that wins a match) on one worker
+task with an internal stack (`flash_io`, 4 KB, made at mount and kept),
+because ESP-IDF asserts on flash access from a PSRAM stack. A task per call
+failed when internal RAM ran low during a cloud turn, which dropped the
+write. A Wi-Fi scan or a microphone recording from the admin
 page runs with the admin lock released, so watches and voice commands are not
 held up for those seconds.
 
