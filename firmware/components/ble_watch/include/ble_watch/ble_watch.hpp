@@ -28,6 +28,9 @@ struct Port {
   /// An Intent write; returns that connection's State frame with the ack.
   std::function<Frame(int conn, const uint8_t* data, std::size_t len)> write;
   std::function<Frame(int conn)> state;
+  /// Changes with the match (admin::MatchBackend::revision): State frames
+  /// are rebuilt at once then, otherwise once a second. Optional.
+  std::function<uint32_t()> revision;
   std::function<Frame(int conn)> info;
   /// The four-digit board code, set once from the Bluetooth address.
   std::function<void(uint16_t code)> set_board_code;

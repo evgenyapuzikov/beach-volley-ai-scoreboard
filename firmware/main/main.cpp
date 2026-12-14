@@ -239,8 +239,9 @@ void say_link_state(web::LinkState state) {
 /// -> the command router (same tools as the LLM, no network needed).
 /// The watch link over Bluetooth LE (docs/watch_ble.md): bytes in and out
 /// here, the rules in the admin core.
-bool start_ble() {
+bool start_ble(fw::EngineHost& host) {
   ble::Port port;
+  port.revision = [&host] { return host.revision(); };
   port.connected = [](int conn) { web::ble_connected(conn); };
   port.disconnected = [](int conn) { web::ble_disconnected(conn); };
   port.write = [](int conn, const uint8_t* data, std::size_t len) { return web::ble_write(conn, data, len); };
@@ -462,7 +463,7 @@ extern "C" void app_main(void) {
   // Bluetooth after the panel: the panel's DMA descriptors need internal RAM
   // the BLE controller would otherwise take.
 #if !CONFIG_BEACHREF_TARGET_QEMU
-  started_ok = start_ble() && started_ok;
+  started_ok = start_ble(host) && started_ok;
   log_memory("after Bluetooth start");
 #endif
   // A new firmware (update over Wi-Fi) is confirmed after 60 s only if it
