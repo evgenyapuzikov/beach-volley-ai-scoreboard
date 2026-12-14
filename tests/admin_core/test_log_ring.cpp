@@ -24,6 +24,17 @@ TEST(LogRing, DropsColourCodesAndCarriageReturns) {
   EXPECT_EQ(ring.text(), "I (10) beachref: green\n");
 }
 
+TEST(LogRing, ACutColourCodeDoesNotSwallowTheNextLine) {
+  std::vector<char> mem(256);
+  LogRing ring(mem.data(), mem.size());
+  ring.append("I (10) long line cut here\x1b[0");  // shortened in the middle of the reset code
+  ring.append("...\n");
+  ring.append("I (20) next\n");
+  EXPECT_EQ(ring.text(), "I (10) long line cut here...\nI (20) next\n");
+  ring.append("\x1b[01234567890123456789 not a colour code\n");  // gives up after 16 bytes
+  EXPECT_NE(ring.text().find("not a colour code"), std::string::npos);
+}
+
 TEST(LogRing, WhenFullTheOldestLinesGoAndNoCutLineIsShown) {
   std::vector<char> mem(32);
   LogRing ring(mem.data(), mem.size());

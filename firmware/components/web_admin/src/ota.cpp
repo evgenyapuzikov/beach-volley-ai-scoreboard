@@ -61,6 +61,7 @@ void restart_now(void*) {
 }
 
 void confirm_now(void*) {
+  std::lock_guard<std::mutex> lock(g_flash_mu);  // writes otadata; an upload may be running
   if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
     ESP_LOGI(kTag, "new firmware confirmed: it stays after the next restart");
   } else {
@@ -68,12 +69,20 @@ void confirm_now(void*) {
   }
 }
 
-void start_timer(esp_timer_cb_t cb, const char* name, uint64_t after_us) {
-  esp_timer_create_args_t args{};
-  args.callback = cb;
-  args.name = name;
-  esp_timer_handle_t t = nullptr;
-  if (esp_timer_create(&args, &t) != ESP_OK || esp_timer_start_once(t, after_us) != ESP_OK) {
+esp_timer_handle_t g_restart_timer = nullptr;
+esp_timer_handle_t g_confirm_timer = nullptr;
+
+/// One timer per purpose, created on first use and reused (never leaked); a
+/// timer that is already running stays as it is.
+void start_timer(esp_timer_handle_t& timer, esp_timer_cb_t cb, const char* name, uint64_t after_us) {
+  if (!timer) {
+    esp_timer_create_args_t args{};
+    args.callback = cb;
+    args.name = name;
+    if (esp_timer_create(&args, &timer) != ESP_OK) timer = nullptr;
+  }
+  if (timer && esp_timer_is_active(timer)) return;
+  if (!timer || esp_timer_start_once(timer, after_us) != ESP_OK) {
     ESP_LOGE(kTag, "timer %s failed; running it now", name);
     cb(nullptr);
   }
@@ -186,7 +195,7 @@ bool EspUpdater::go_back(std::string* error) {
 
 void EspUpdater::restart_soon() {
   if (show_text_) show_text_("RESTART", 10);
-  start_timer(restart_now, "ota_restart", kRestartAfterUs);
+  start_timer(g_restart_timer, restart_now, "ota_restart", kRestartAfterUs);
 }
 
 std::mutex& firmware_flash_lock() { return g_flash_mu; }
@@ -209,7 +218,7 @@ void confirm_firmware(bool started_ok) {
     return;  // only if there is nothing to go back to
   }
   ESP_LOGW(kTag, "new firmware on trial: confirmed in 60 s unless the board restarts before");
-  start_timer(confirm_now, "ota_confirm", kConfirmAfterUs);
+  start_timer(g_confirm_timer, confirm_now, "ota_confirm", kConfirmAfterUs);
 }
 
 }  // namespace beachref::web

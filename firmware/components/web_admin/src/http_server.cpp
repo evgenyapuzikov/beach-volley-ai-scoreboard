@@ -241,6 +241,13 @@ void events_task(void*) {
       if (ok) {
         alive.push_back(std::move(c));
       } else {
+        // A failed or partial chunk leaves the stream out of step: end the
+        // connection, not only this request. shutdown() now, while this
+        // request still owns the socket; the server then closes the session
+        // itself. (httpd_sess_trigger_close() goes by socket number later,
+        // when the number may already belong to the next connection.)
+        const int fd = httpd_req_to_sockfd(c.req);
+        if (fd >= 0) shutdown(fd, SHUT_RDWR);
         httpd_req_async_handler_complete(c.req);
         ++closed;
       }
@@ -264,6 +271,13 @@ esp_err_t start_events(httpd_req_t* req) {
     --g_events_active;
     return send_json_error(req, 500, "async failed");
   }
+  // One task serves every live view: a client that stopped reading (phone
+  // gone, half-open socket) may hold it 1 s per send, not the server's 5 s.
+  if (const int fd = httpd_req_to_sockfd(copy); fd >= 0) {
+    timeval tv{};
+    tv.tv_sec = 1;
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+  }
   std::lock_guard<std::mutex> lock(g_events_mu);
   g_events.push_back(EventClient{copy, false, std::string(), 0});
   return ESP_OK;
@@ -277,11 +291,24 @@ esp_err_t send_response(httpd_req_t* req, const admin::HttpResponse& r) {
   return httpd_resp_send(req, r.body.data(), static_cast<ssize_t>(r.body.size()));
 }
 
+/// Answers and drops the connection without reading the request body: the
+/// server would otherwise read and discard all of it (megabytes for a
+/// firmware image) on its only task. A client still sending may see the
+/// connection reset instead of the answer.
+esp_err_t refuse_and_close(httpd_req_t* req, const admin::HttpResponse& r) {
+  httpd_resp_set_hdr(req, "Connection", "close");
+  send_response(req, r);
+  return ESP_FAIL;  // httpd closes the socket
+}
+
 // ---- firmware upload ---------------------------------------------------------------------
 
 /// The image (megabytes) goes to flash in 4 KB pieces as it arrives; the
-/// checks and the answer are admin_core's. A refused or failed upload is
-/// answered normally (the server reads and drops the rest of the body).
+/// checks and the answer are admin_core's. Refused before any data is read
+/// (no PIN, too big for the slot, an update running): answered and closed.
+/// Refused while streaming (not an app image, ...): answered normally, so the
+/// page shows why; the server reads and drops the rest (at most the slot
+/// size, checked first).
 esp_err_t upload_firmware(httpd_req_t* req, const std::string& target) {
   admin::HttpRequest head;
   head.method = "POST";
@@ -292,14 +319,22 @@ esp_err_t upload_firmware(httpd_req_t* req, const std::string& target) {
     if (!v.empty()) head.headers.push_back({h, std::move(v)});
   }
   admin::HttpResponse refusal;
-  if (!g.admin->firmware_upload_allowed(head, &refusal)) return send_response(req, refusal);
+  if (!g.admin->firmware_upload_allowed(head, &refusal)) return refuse_and_close(req, refusal);
 
   constexpr size_t kChunk = 4096;
   std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[kChunk]);
-  if (!buf) return send_json_error(req, 503, "out of memory");
+  if (!buf) {
+    httpd_resp_set_hdr(req, "Connection", "close");
+    send_json_error(req, 503, "out of memory");
+    return ESP_FAIL;
+  }
   admin::FirmwareUpload upload(g.updater);
   using Result = admin::FirmwareUpload::Result;
   Result r = upload.begin(req->content_len);
+  if (r != Result::Ok) {
+    ESP_LOGW(kTag, "firmware upload refused: %s", upload.error().c_str());
+    return refuse_and_close(req, g.admin->firmware_result(upload, r));
+  }
   size_t left = req->content_len;
   int timeouts = 0;
   while (r == Result::Ok && left > 0) {
@@ -340,7 +375,11 @@ esp_err_t handle(httpd_req_t* req) {
   }
 
   if (path == "/api/v1/firmware" && req->method == HTTP_POST) return upload_firmware(req, target);
-  if (req->content_len > kMaxBody) return send_json_error(req, 413, "body too large");
+  if (req->content_len > kMaxBody) {
+    httpd_resp_set_hdr(req, "Connection", "close");
+    send_json_error(req, 413, "body too large");
+    return ESP_FAIL;  // closed, not drained
+  }
   admin::HttpRequest ar;
   ar.method = method_name(req->method);
   ar.target = target;
@@ -400,6 +439,7 @@ bool start_http_server(AdminService* admin, admin::MatchBackend* match, Link* li
   if (xTaskCreatePinnedToCoreWithCaps(events_task, "sse", 4096, nullptr, 3, nullptr, tskNO_AFFINITY,
                                       MALLOC_CAP_SPIRAM) != pdPASS) {
     ESP_LOGE(kTag, "cannot start the event stream task");
+    httpd_stop(server);
     return false;
   }
   ESP_LOGI(kTag, "HTTP server on port %d", config.server_port);

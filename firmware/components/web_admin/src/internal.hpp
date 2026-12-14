@@ -290,7 +290,7 @@ class Link : public admin::Network {
 
 class WifiManager : public Link {
  public:
-  enum class Ev : uint8_t { Start, GotIp, Disconnected, NetworksChanged };
+  enum class Ev : uint8_t { Start, GotIp, Disconnected, NetworksChanged, ScanDone };
   struct Event {
     Ev type;
     uint16_t reason;  // Disconnected: wifi_err_reason_t
@@ -302,6 +302,7 @@ class WifiManager : public Link {
 
   admin::WifiStatus status(const std::vector<admin::SavedNetwork>& saved) override;
   std::vector<admin::ScanResult> scan() override;
+  bool scanning() override;
   void networks_changed(const std::vector<admin::SavedNetwork>& saved) override;
 
   bool ap_active() override;
@@ -317,6 +318,7 @@ class WifiManager : public Link {
   void execute(const std::vector<admin::WifiAction>& actions);
   void connect(const std::string& ssid);
   void set_ap(bool on);
+  void collect_scan();
 
   admin::SecretStore* secrets_;
   Deps deps_;
@@ -324,13 +326,18 @@ class WifiManager : public Link {
   QueueHandle_t queue_ = nullptr;
   esp_netif_t* sta_netif_ = nullptr;
   esp_netif_t* ap_netif_ = nullptr;
-  std::mutex radio_mu_;  // serializes esp_wifi calls (manager task vs scan)
+  std::mutex radio_mu_;  // serializes esp_wifi calls (manager task vs scan start)
+  std::atomic<bool> own_disconnect_{false};  // our esp_wifi_disconnect(), not the network's
   std::mutex mu_;        // guards the members below
   std::vector<admin::SavedNetwork> pending_;
   admin::WifiStatus status_;
   bool ap_ = false;
   bool connected_ = false;
   bool sntp_started_ = false;
+  std::vector<admin::ScanResult> scan_results_;  // last finished scan
+  bool scan_running_ = false;
+  uint64_t scan_started_ms_ = 0;
+  uint64_t scan_done_ms_ = 0;
 };
 
 // ---- QEMU Ethernet (qemu_ethernet.cpp, CONFIG_BEACHREF_TARGET_QEMU) ----

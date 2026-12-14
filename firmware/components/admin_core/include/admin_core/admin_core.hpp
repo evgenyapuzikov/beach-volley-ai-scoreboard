@@ -192,7 +192,10 @@ class Network {
  public:
   virtual ~Network() = default;
   virtual WifiStatus status(const std::vector<SavedNetwork>& saved) = 0;
+  /// The networks found so far; may start a scan in the background.
   virtual std::vector<ScanResult> scan() = 0;
+  /// A background scan is still running (the client asks again for more).
+  virtual bool scanning() { return false; }
   /// Saved networks changed (the device reconnects / reorders).
   virtual void networks_changed(const std::vector<SavedNetwork>& saved) { (void)saved; }
 };
