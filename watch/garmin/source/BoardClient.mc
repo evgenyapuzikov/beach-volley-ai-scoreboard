@@ -696,8 +696,8 @@ class BoardClient {
                 } else {
                     sync();
                 }
-            } else if (status == ONLINE && _syncEveryS > 0 && now >= _nextSyncS) {
-                sync();
+            } else if (status == ONLINE && _ble == null && _syncEveryS > 0 && now >= _nextSyncS) {
+                sync();  // over Bluetooth the board pushes every change (and the clock) itself
             }
         }
         if (error != null && now >= errorUntil) {
@@ -786,10 +786,13 @@ class BoardClient {
         var call = null;
         var was = prev["tq"] == true;
         var waits = next["tq"] == true;
-        if (next["tg"] instanceof String) {
+        var tg = next["tg"];
+        if (tg instanceof String) {
             if (waits && !was) {
                 call = Tr.t("NEXT GAME");
-            } else if (was && !waits) {
+            } else if (!waits && (was || !tg.equals(prev["tg"] as String?))) {
+                // Started, or another game already under way when the link
+                // came back (Bluetooth drops under water).
                 var p = Application.Properties.getValue("TourPlayer");
                 var tp = next["tp"];
                 if (!(p instanceof Number && p > 0)) {

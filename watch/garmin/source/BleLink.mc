@@ -19,6 +19,7 @@ import Toybox.Application;
 import Toybox.BluetoothLowEnergy;
 import Toybox.Lang;
 import Toybox.Math;
+import Toybox.System;
 import Toybox.Time;
 import Toybox.Timer;
 
@@ -38,6 +39,8 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     const SCAN_MS = 8000;    // looking for the board: scan this long ...
     const PAUSE_MS = 12000;  // ... then rest this long
     const CONNECT_MS = 30000;  // found but not connected by then: search again (an Instinct 2 takes 7+ s to discover the services)
+    const SETUP_MS = 10000;    // subscribe + Info read not done by then: connect again
+    const INFO_MS = 15000;     // Info re-read at most this often while nothing changes
 
     var linkState as Number = IDLE;
     var lastError as String? = null;  // "not paired", "pairing closed", ...
@@ -58,7 +61,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     private var _lastCounter as Number = -1;
     private var _loggedAck as Number = -1;  // debug log: last ack written
     private var _timer as Timer.Timer = new Timer.Timer();
-    private var _timerFor as Symbol? = null;  // :reply, :rescan, :scanPause, :connect, :find
+    private var _timerFor as Symbol? = null;  // :reply, :rescan, :scanPause, :connect, :setup, :find
     private var _found as Dictionary = {};     // Find board: name -> pairing open
     private var _onFound as Method? = null;
     private var _registered as Boolean = false;
@@ -66,6 +69,8 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     private var _needInfo as Boolean = false;     // read Info once the link is free
     private var _queued as ByteArray? = null;     // intent write waiting for the link
     private var _serviceUuid as BluetoothLowEnergy.Uuid? = null;  // made once (every advertisement is checked)
+    private var _infoKey as Number = -1;  // score / sets / win at the last Info read
+    private var _infoMs as Number = 0;    // System.getTimer() of the last Info read
 
     function initialize(client as BoardClient) {
         BleDelegate.initialize();
@@ -221,6 +226,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                 return;
             }
             linkState = SETUP;
+            startTimer(:setup, SETUP_MS);  // a lost GATT callback must not wedge the setup
             // 1. Notifications on State.
             var cccd = (_state as BluetoothLowEnergy.Characteristic).getDescriptor(BluetoothLowEnergy.cccdUuid());
             if (cccd != null) {
@@ -273,6 +279,13 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             return;
         }
         var info = BleFrames.decodeInfo(value);
+        if (linkState == SETUP && (info == null || (info["code"] as Number) != _code)) {
+            // The watch OS may reconnect a board paired earlier (lost() keeps
+            // the pairing): only the chosen board will do.
+            Diag.error("ble: wrong board");
+            retryLater();
+            return;
+        }
         if (info != null) {
             _na = info["na"] as String;
             _nb = info["nb"] as String;
@@ -353,9 +366,17 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         _lastS = s;
         // Names and tournament fields live in Info: read it again when a game
         // may have changed them (0-0, game over) or during a tournament.
+        // The board pushes State every second (the match clock), so read only
+        // when the score, set or winner changed, or INFO_MS after the last read.
         var fresh = (s["a"] == 0 && s["b"] == 0) || s["win"] != null || _tour != null;
-        if (!_hello && fresh && linkState == READY) {
-            _needInfo = true;  // read from next(), never on top of a running request
+        if (!_hello && fresh && linkState == READY && !_needInfo) {
+            var key = infoKey(s);
+            var now = System.getTimer();
+            if (key != _infoKey || now - _infoMs >= INFO_MS || now < _infoMs) {
+                _infoKey = key;
+                _infoMs = now;
+                _needInfo = true;  // read from next(), never on top of a running request
+            }
         }
         var result = d["result"] as Number;
         var err = d["error"] as Number;
@@ -385,6 +406,8 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             lastError = null;
             Diag.log("ble: ready " + BleFrames.boardName(_code));
             _lastCounter = d["counter"] as Number;
+            _infoKey = infoKey(s);  // Info was just read in the setup
+            _infoMs = System.getTimer();
             _client.onBleReady(s);
             return;
         }
@@ -394,7 +417,10 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         var msg = _pending;
         if (msg != null) {
             var seq = msg["seq"];
-            var isAck = !(seq instanceof Number) || (d["ack"] as Number) == BleFrames.seq16(seq as Number);
+            // Not while its write still waits for the link: a State frame then
+            // cannot answer it (a sync has no seq and takes any frame).
+            var isAck = _queued == null &&
+                        (!(seq instanceof Number) || (d["ack"] as Number) == BleFrames.seq16(seq as Number));
             if (isAck) {
                 _pending = null;
                 stopTimer();
@@ -416,6 +442,11 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             _lastCounter = d["counter"] as Number;
             _client.onBlePush(s);
         }
+    }
+
+    private function infoKey(s as Dictionary) as Number {
+        return (s["a"] as Number) + (s["b"] as Number) * 256 + ((s["sa"] as Number) + (s["sb"] as Number)) * 65536 +
+               (s["win"] != null ? 0x1000000 : 0);
     }
 
     function onProfileRegister(uuid as BluetoothLowEnergy.Uuid, status as BluetoothLowEnergy.Status) as Void {
@@ -514,7 +545,9 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         var bytes = _queued;
         if (bytes != null) {
             _queued = null;
-            if (!write(bytes)) {
+            if (write(bytes)) {
+                startTimer(:reply, REPLY_MS);  // from the write itself
+            } else {
                 fail();
             }
             return;
@@ -528,6 +561,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         _busy = false;
         _needInfo = false;
         _queued = null;
+        _infoKey = -1;
     }
 
     //! The pending message got no answer: tell the client (it retries).
@@ -598,6 +632,11 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         } else if (what == :connect) {
             if (linkState == CONNECTING) {
                 Diag.error("ble: connect timeout");
+                retryLater();
+            }
+        } else if (what == :setup) {
+            if (linkState == SETUP) {
+                Diag.error("ble: setup timeout");
                 retryLater();
             }
         } else if (what == :scanPause) {

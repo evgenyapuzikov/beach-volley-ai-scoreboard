@@ -1,14 +1,99 @@
-# Garmin Watch App Code Review (`v1.10.1`)
+# Garmin Watch App Code Review (`v1.10.3`)
 
-Code review of `watch/garmin/` at `v1.10.1` (`3333863`), covering bugs and enhancement opportunities.
+Code review of `watch/garmin/` at `v1.10.3` (`391dd2a` / `ed05808`), covering current open bugs and enhancements. The resolved `v1.10.1` → `v1.10.2` review is archived below.
 
-## Resolution (1.10.2)
+---
+
+## Resolution (1.10.4)
+
+Every item was checked against the code (and, for #2, the board firmware:
+`AdminCore` bumps the change counter whenever the compact state changes,
+which includes the match clock `el`, so a State frame arrives every second).
+
+| # | Item | Status | What was done, or why not |
+|---|---|---|---|
+| 1 | SETUP has no timeout | **Fixed** | `:setup` timer (10 s) from entering SETUP; HELLO's `:reply` timer replaces it; on expiry `retryLater()`. |
+| 2 | Info read every second | **Fixed** | Read only when score, sets or winner changed (a numeric key of `a`, `b`, `sa + sb`, `win`), or 15 s after the last read while the condition holds (catches Info-only changes such as names or `tq`). The key is set at READY, since setup just read Info. |
+| 3 | Queued write / `sync` ack race | **Fixed** | A State frame counts as the ack only when no write is queued; `:reply` restarts when the queued write actually goes out in `next()`. |
+| 4 | Sea misses a game that started while under water | **Fixed** | GAME ON / YOUR GAME also when the board is not waiting and `tg` differs from the previous state's. |
+| 5 | Deciding set 3 stretched by a points change | **Fixed** | In set 3 of best of 3 only `L_POINTS` changes; `L_TO` stays 15. Unit test (case 4 of `localChangeWinningPointsMidMatch`). |
+| 6 | `watchId()` substring bounds | **Not changed** | `uniqueIdentifier` is a fixed-length hex id (40 characters), and the Instinct 2 build has 49 B left of its budget. |
+| 7 | Hold timer wrap | **Fixed** | A negative press length counts as a hold (touch models only, not in the Instinct build). |
+| 8 | OS reconnect to another board | **Fixed** | During SETUP the Info frame's board code must be the chosen one, otherwise `retryLater()` (it happens when the board was changed after a lost link, whose pairing the OS keeps). |
+
+| Enhancement | Status | What was done, or why not |
+|---|---|---|
+| 1. No 20 s `sync` over Bluetooth | **Done** | The periodic sync runs only over the web; offline retries are unchanged. README updated. |
+| 2. Sea ring buffer | **Not done** | One 90-element copy every 20 s only on the sea screen; a ring buffer adds code the Instinct 2 budget has no room for. |
+| 3. `LocalSwitch` mid-match | **Done** | Applied at once and folded into the undo base, like points. Unit test `localChangeSideSwitchesMidMatch`; README updated. |
+
+Result: Instinct 2 release build 62,951 B static (49 B under the 63,000 B
+budget); 20/20 unit tests; store build 78/78 models, 0 warnings.
+
+---
+
+## Current Bugs (`v1.10.3`)
+
+### High Severity
+
+#### 1. BLE `SETUP` steps 1 & 2 have no timeout and can wedge permanently
+* **Where:** [`source/BleLink.mc`](source/BleLink.mc#L208-L235), [`L245-L311`](source/BleLink.mc#L245-L311)
+* **Issue:** When `onConnectedStateChanged()` connects, it calls `stopTimer()` (cancelling `:connect`), transitions to `linkState = SETUP`, and starts step 1 (`cccd.requestWrite`) or step 2 (`readInfo()`). No timer is started until step 3 (`encodeHello` → `startTimer(:reply, REPLY_MS)` at line 310). If Connect IQ drops a GATT callback or stalls during CCCD subscribe / `Info` read without firing a disconnect event, `linkState` stays stuck in `SETUP` with `_busy = true` forever.
+* **Fix:** Start a timeout timer (e.g. `startTimer(:setup, 8000)`) upon entering `SETUP` and call `retryLater()` if `:setup` expires before `READY`.
+
+#### 2. Watch triggers a GATT `Info` read every 1 second during tournaments, at 0-0, and after match over
+* **Where:** [`source/BleLink.mc`](source/BleLink.mc#L354-L359), [`L281-L302`](source/BleLink.mc#L281-L302)
+* **Issue:** Because the scoreboard firmware pushes a `State` notification every second as the elapsed match clock (`el`) ticks, `var fresh = (s["a"] == 0 && s["b"] == 0) || s["win"] != null || _tour != null;` sets `_needInfo = true` on **every 1-second notification** whenever a tournament is active, the score is `0-0`, or the match is finished. Each `Info` read holds `_busy = true` (forcing user button taps into `_queued`), clones `_lastS` into a new `Dictionary` every second (lines 288–299), drains watch battery, and triggers redundant JSON builds/parses on the ESP32.
+* **Fix:** Only set `_needInfo = true` on actual state transitions (entering `0-0`, `win` appearing/clearing, or `counter` advancing during a tournament / match-over) rather than on every 1 s clock tick, or throttle periodic `Info` refreshes (e.g., max once per 10–15 s).
+
+#### 3. Queued BLE write race when `_busy == true`
+* **Where:** [`source/BleLink.mc`](source/BleLink.mc#L143-L152), [`L394-L413`](source/BleLink.mc#L394-L413), [`L510-L525`](source/BleLink.mc#L510-L525)
+* **Issue:**
+  * Because `Info` reads keep `_busy = true` frequently (Bug #2), `BleLink.send()` hits `if (_busy) { _queued = bytes; }` and starts the 3 s `:reply` timer **before** the write is even sent to the GATT stack.
+  * Worse, if `_pending` is a `sync` message (`seq` is `null`), `isAck` at line 397 evaluates to `true` on any incoming 1 s `State` notification *before* `next()` has transmitted `_queued`, clearing `_pending = null` while leaving the stale `sync` bytes inside `_queued` to be written later with no pending owner.
+* **Fix:** Only treat a `State` notification as an ack for `_pending` when `_queued == null` (and match `sync` with `ack == 0` or after its write completes), and start/reset `:reply` when `write()` actually executes in `next()`.
+
+---
+
+### Medium Severity
+
+#### 4. "Into the sea" misses `YOUR GAME` / `GAME ON` if a tournament game advances while watch BLE was underwater
+* **Where:** [`source/BoardClient.mc`](source/BoardClient.mc#L785-L809)
+* **Issue:** BLE disconnects under water. If the board was waiting (`tq: true`, `tg: "3/15"`) when the swimmer entered the sea and the next game has already started (`tq: false`, `tg: "4/15"`) — or one game finished and the next started — by the time the watch reconnects, `prev["tq"] == false` and `next["tq"] == false`. Both `waits && !was` and `was && !waits` evaluate to `false`, and the `else if` at line 801 compares score totals across two different games (`a + b` may be smaller than the previous game's final score), so the watch never alerts the swimmer.
+* **Fix:** Inside `if (next["tg"] instanceof String)`, also trigger `YOUR GAME` / `GAME ON` when `!waits` and `next["tg"]` differs from `prev["tg"]` (checking `TourPlayer` in `next["tp"]`).
+
+#### 5. Changing `LocalPoints` mid-match in deciding Set 3 overrides the 15-point deciding set target
+* **Where:** [`source/LocalBoard.mc`](source/LocalBoard.mc#L107-L116)
+* **Issue:** In `LocalBoard.configure()`, setting `s[L_TO] = _points;` when `s[L_OVER] == 0` does not check for a Best-of-3 deciding Set 3 (`s[L_BESTOF] == 3 && s[L_SET] == 3`), which plays to `15` points (see line 359). Editing points from `15` to `21` during Set 3 stretches the deciding set to 21 instead of only storing `L_POINTS`.
+* **Fix:** Update `s[L_TO]` only when `!(s[L_BESTOF] == 3 && s[L_SET] == 3)` (matching `MatchEngine::update_config()`).
+
+---
+
+### Low / Defensive Issues
+
+6. **`BoardClient.watchId()` `substring` bounds assumption:** [`source/BoardClient.mc`](source/BoardClient.mc#L941-L942) calls `uid.substring(0, 16)` without verifying `uid.length() > 0` / clamping to `uid.length()`.
+7. **`ScoreDelegate.onKeyReleased()` missing timer wrap-around guard:** [`source/ScoreDelegate.mc`](source/ScoreDelegate.mc#L88) computes `System.getTimer() - _pressMs >= HOLD_MS` without checking `>= 0` across the 32-bit `getTimer()` wrap (~24.8 days), unlike `onTap()` at line 120.
+8. **`BleLink.onCharacteristicRead()` doesn't verify `info["code"]` on OS auto-reconnect:** [`source/BleLink.mc`](source/BleLink.mc#L192-L199), [`L275-L280`](source/BleLink.mc#L275-L280) accepts an OS-reconnected paired device while `SCANNING` without checking `info["code"] == _code`.
+
+---
+
+## Current Enhancements (`v1.10.3`)
+
+1. **Disable periodic 20 s `sync()` polling in BLE mode:** [`source/BoardClient.mc`](source/BoardClient.mc#L699-L701) still sends `OP_SYNC` every 20 s (`SYNC_DEFAULT_S`) over BLE even though the board pushes `State` notifications on every change and clock tick (and the 4 s supervision timeout catches drops). Gating the periodic poll with `_ble == null` saves GATT traffic and watch battery.
+2. **Replace 90-element `_samples.slice(1, null)` copy in `SeaView` with a ring buffer:** [`source/Sea.mc`](source/Sea.mc#L64-L67) allocates and copies a new 90-element `Array<Number>` every 20 seconds once the 30-minute window fills, creating avoidable GC/heap churn on memory-tight watches like Instinct 2.
+3. **Allow mid-match `LocalSwitch` changes in `LocalBoard.configure()`:** [`source/LocalBoard.mc`](source/LocalBoard.mc#L107-L123) only applies `LocalPoints` mid-match; supporting `LocalSwitch` mid-match (as `MatchEngine::update_config()` does) keeps Watch-only mode consistent with the board.
+
+---
+
+## Previous Review Archive (`v1.10.1` → `v1.10.2`)
+
+### Resolution (1.10.2)
 
 Every item was checked against the code; all the reported behaviour is real.
 What 1.10.2 does about each one (details under each item below are the
 original review):
 
-### Bugs
+#### Bugs
 
 | # | Item | Status | What was done, or why not |
 |---|---|---|---|
@@ -28,7 +113,7 @@ original review):
 | 8c | Fixed 10 px trend arrow | **Fixed** | Scaled with `sx()`. |
 | 8d | `initialize()` clears the watch-only snapshot | **Fixed** | The saved-for-another-board check only applies with a board. |
 
-### Enhancements
+#### Enhancements
 
 | Item | Status | What was done, or why not |
 |---|---|---|
@@ -47,105 +132,6 @@ Result (with the follow-up fixes below): Instinct 2 release build 61,763 B
 static (+342 B, 1,237 B under the 63,000 B budget); 19/19 unit tests; store
 build 78/78 models, 0 warnings.
 
-### Follow-up check on 1.10.2
+#### Follow-up check on 1.10.2 (Fixed)
 
-- **Remaining bug — `Recorder.update()` overwrites the pending swim lap's `0-0` score while `_lapOnResume` is `true`** ([`source/Recorder.mc`](source/Recorder.mc#L174-L298)):
-  - After a finished match (`21-18`, paused), `seaStart()` closes the set lap and zeros `_setUs`/`_setThem`, and `seaEnd()` pauses with `_lapOnResume = true` so the swim lap stays open until Save or resume.
-  - While `_lapOnResume` is `true`, two paths overwrite that swim lap before it closes:
-    1. **Scoreboard polls while paused on the finished match (before Save & exit):** `update()` enters the `else` branch ([`L281-L287`](source/Recorder.mc#L281-L287)) and sets `_setUs = 21`, `_setThem = 18` back onto the open swim lap.
-    2. **Undoing the final point after returning from the sea (`21-18` → `20-18`):** `update()` writes `_setUs = 20`, `_setThem = 18` at [`L282-L283`](source/Recorder.mc#L282-L283) *before* calling `resume()` (`addLap()`) at [`L294-L297`](source/Recorder.mc#L294-L297), closing the swim lap with `20-18`.
-  - **Fix:** In `Recorder.update()`, when `!over && _over` with `_lapOnResume == true`, call `resume()` (closing the swim lap at `0-0` and clearing `_lapOnResume`) before writing `_setUs`/`_setThem`, and guard `set(_setUs, ...)` / `set(_setThem, ...)` with `if (!_lapOnResume)` while paused after a swim.
-- **Minor nit — dead assignment in `LocalBoard.initialize()`** ([`source/LocalBoard.mc`](source/LocalBoard.mc#L74)): `_points = state[L_POINTS];` is no longer read now that `prevPoints` was removed and `configure()` overwrites `_points` at line 91.
-- **Resolution:** both **fixed** in 1.10.2.
-  - `Recorder.update()`: while the swim's lap is still open after the swim
-    (`_lapOnResume`), it writes no set score (same early return as during
-    the swim, keeping the baseline current). When a new match starts or the
-    final point is undone (`!over && _over` with `_autoPaused`), it calls
-    `resume()` first, which closes the swim's lap at `0-0`, then fills the
-    set score as usual. A manual "Resume recording" also ends the lap
-    through `resume()`.
-  - `LocalBoard.initialize()`: the dead `_points` assignment is removed.
-- **Everything else in `1.10.2` verified clean:** `Sea.mc`, `BleLink.mc`, `BoardClient.mc`, `LocalBoard.mc` (`configure`/`snapshot`) + `LocalBoardTest.mc`, `ScoreView.mc`, and all 8 `tr.xml` files.
-
----
-
-## High-Priority Bugs
-
-### 1. Crash (`Symbol Not Found Error`) in "Into the sea" on vívoactive 5 / 6 and null-iterator risk
-- **Where:** [`source/Sea.mc`](source/Sea.mc#L50-L55), [`manifest.xml`](manifest.xml#L30-L31)
-- **Issue:** `SeaView.onUpdate()` checks `(Toybox has :SensorHistory)` and immediately calls `SensorHistory.getTemperatureHistory({:period => 1}).next()`. Checking all 48 devices in `manifest.xml` against the Connect IQ device specifications confirms that **`vivoactive5` and `vivoactive6` have no temperature sensor / `getTemperatureHistory`**. Opening **Into the sea** on those models throws `Symbol Not Found Error` (IQ! crash). Additionally, `Sensor.getInfo()` and `SensorHistory.getTemperatureHistory(...)` can return `null`, so calling `.temperature` / `.next()` directly risks a `Null Reference Error`.
-- **Fix:** Guard with `var si = Sensor.getInfo(); var c = si != null ? si.temperature : null;` and `(Toybox has :SensorHistory) && (SensorHistory has :getTemperatureHistory)`, and null-check the returned iterator before calling `.next()`.
-
-### 2. BLE tournament call-backs (`NEXT GAME` / `YOUR GAME` / `GAME ON`) never trigger due to in-place dict mutation
-- **Where:** [`source/BleLink.mc`](source/BleLink.mc#L270-L277), [`source/BoardClient.mc`](source/BoardClient.mc#L715-L724), [`L788-L804`](source/BoardClient.mc#L788-L804)
-- **Issue:** `BleLink._lastS` holds the **exact same `Dictionary` reference** as `BoardClient.state`. When the Info characteristic is re-read, `BleLink.onCharacteristicRead()` mutates `s["tq"]`, `s["tg"]`, and `s["tp"]` **in place** on `_lastS` and passes it to `_client.onBlePush(s)` → `publish(s)`. Inside `publish(next)`, `var prev = state;` references the same object as `next`, so `prev["tq"] == next["tq"]` is always `true`. Neither `waits && !was` (`NEXT GAME`) nor `was && !waits` (`YOUR GAME` / `GAME ON`) can fire over Bluetooth.
-- **Fix:** Copy `_lastS` into a new `Dictionary` before overwriting `"na"`, `"nb"`, `"tg"`, `"tq"`, and `"tp"` in `BleLink.onCharacteristicRead()`.
-
-### 3. False `STABLE` temperature reading on watches using `SensorHistory`
-- **Where:** [`source/Sea.mc`](source/Sea.mc#L51-L68)
-- **Issue:** On watches where `Sensor.getInfo().temperature` is `null` and temperature comes from `SensorHistory`, history updates roughly once every 1–2 minutes. Because `SeaView` appends whatever `.next()` returns every 20 s without checking `s.when` (the sample timestamp), it appends the same stale value 3–4 times in a row. After 60 s (`n == 4`), `d = _samples[n - 1] - _samples[n - 4] == 0`, so the screen turns green and displays **`STABLE`** even while watch temperature is still dropping.
-- **Fix:** Track the last `SensorSample.when` timestamp and only append when a newer reading arrives (or track sample freshness instead of treating repeated cached values as `STABLE`).
-
----
-
-## Medium Bugs & Edge Cases
-
-### 4. `Recorder.seaStart()` / `seaEnd()` lap corruption and clash with `Recorder.update()`
-- **Where:** [`source/Recorder.mc`](source/Recorder.mc#L181-L199), [`L264-L275`](source/Recorder.mc#L264-L275)
-- **Issues:**
-  - **Duplicate set score & empty trailing lap:** After a match finishes (`over == true`, auto-paused), entering **Into the sea** resumes recording and calls `addLap()`, then `seaEnd()` calls `addLap()` and pauses again. Because `_setUs`/`_setThem` still hold the final set score (e.g. `21-18`), the swim lap is tagged with that volleyball score, and `seaEnd()`'s `addLap()` opens an empty 0-second lap that is saved with `21-18` on exit.
-  - **Auto-pause/resume conflict while swimming:** In scoreboard mode while `SeaView` is open, `Recorder.update()` still runs auto-pause/auto-resume: if an ongoing game on the board finishes during the swim, `update()` pauses mid-swim; conversely, if a new match starts on the board while swimming after a finished match, `seaEnd()` sees `_seaPaused == true` and pauses the recording right after the new match started.
-- **Fix:** Track `_inSea` in `Recorder` so `update()` defers auto-pause/resume while swimming (updating `_seaPaused = false` if a new match begins), clear/zero lap score fields for the swim lap, and avoid creating a trailing empty lap when re-pausing in `seaEnd()`.
-
-### 5. Regular match alerts & `askServe` fire while in `Sea` mode; missed `GAME ON` after finished match
-- **Where:** [`source/BoardClient.mc`](source/BoardClient.mc#L719-L724), [`L804-L807`](source/BoardClient.mc#L804-L807)
-- **Issues:**
-  - While `_sea` is `true` in scoreboard mode, `publish()` still calls `alertFor(prev, next)`. When others play on the board during a swim, the watch buzzes for their side switches / set wins / match ends and sets `askServe = true` (popping `"Next set: serve"` immediately on exit from `SeaView`).
-  - In `seaCallFor()` for non-tournament games, if a finished match (`21-15`, sum 36) resets and advances to `0-0` or `5-3` between 20 s Web polls or BLE reconnects, `num(next, "a") + num(next, "b") > num(prev, "a") + num(prev, "b")` evaluates to `false`, missing or delaying `GAME ON`.
-- **Fix:** Skip `alertFor()` (or at least sound/vibration/`askServe`) while `_sea` is `true`, and check `prev["win"] != null && next["win"] == null` in `seaCallFor()`.
-
-### 6. `LocalBoard.configure()` rejected points change desyncs UI & wipes undo history on revert
-- **Where:** [`source/LocalBoard.mc`](source/LocalBoard.mc#L68), [`L88-L117`](source/LocalBoard.mc#L88-L117), [`source/ScoreDelegate.mc`](source/ScoreDelegate.mc#L648-L652)
-- **Issues:**
-  - When playing to 21 at score `16-12`, selecting **Points to win** → `15` causes `LocalBoard.configure()` to keep the active set at `21`, **but** `Application.Properties` and `_points` are already overwritten to `15`. `Match settings` displays `15 points` with no error while the set still plays to 21.
-  - If the user then selects `21` again, `_points != prevPoints` (`21 != 15`) is `true`, so `configure()` **clears `_events = []b`** (wiping all undo history) even though `s[L_TO]` was already `21`.
-  - [Line 68](source/LocalBoard.mc#L68) checks `saved.size() == L_FIELDS` but not `base.size() == L_FIELDS`.
-  - [Lines 94-96](source/LocalBoard.mc#L94-L96) call `reset()` whenever `configure()` runs at `0-0` (e.g. toggling `My team` or changing any phone setting like `Vibrate`/`Gps`), restarting `L_T0` and cancelling a running break timer or uncounted timeout at `0-0`.
-
-### 7. Untranslated `"Team A"` / `"Team B"` in Watch-only Setup & stale `"this watch"` sublabel after `Find board`
-- **Where:** [`source/LocalBoard.mc`](source/LocalBoard.mc#L204), [`source/ScoreDelegate.mc`](source/ScoreDelegate.mc#L394-L398), [`L631-L638`](source/ScoreDelegate.mc#L631-L638)
-- **Issues:**
-  - `LocalBoard.snapshot()` sets `"na" => "Team A", "nb" => "Team B"`, overriding the localized fallback `Tr.t("Team") + " " + team` in `ScoreDelegate.teamName()` across all 8 non-English languages. Omitting `"na"`/`"nb"` from `LocalBoard.snapshot()` fixes localization and reduces snapshot dictionary size.
-  - When entering Bluetooth mode with no board selected (`needBoard == true`), `client.isLocal()` is `true`, so MainMenu's **Match settings** sublabel shows `"this watch"`. After picking a board via **Find board**, `chooseBoard()` leaves `_local`, but MainMenu's **Match settings** sublabel remains `"this watch"` until the menu is reopened.
-
-### 8. Negative clock formatting on GPS/NTP time step & `SeaView` rendering details
-- **Where:** [`source/ScoreView.mc`](source/ScoreView.mc#L387-L392), [`source/Sea.mc`](source/Sea.mc#L58-L59), [`L81`](source/Sea.mc#L81), [`L93-L94`](source/Sea.mc#L93-L94), [`source/BoardClient.mc`](source/BoardClient.mc#L97-L101)
-- **Issues:**
-  - `duration(seconds)` does not clamp `< 0`. If acquiring a GPS fix steps `Time.now()` backward, match elapsed or swim duration displays as `0:-05` (and `SeaView` stalls temperature sampling until `Time.now()` reaches `_nextS`).
-  - `Sea.mc` line 81 converts Fahrenheit with integer truncation (`t * 9 / 5 + 320`, off by 0.1 °F for some values; `t * 0.18 + 32.0` avoids truncation error).
-  - `Sea.mc` lines 93–94 draw a fixed `10×10 px` trend triangle regardless of screen resolution (tiny on 454×454 AMOLED watches).
-  - `BoardClient.initialize()` runs the `stateUrl` check *after* `loadSettings()`, immediately nullifying `LocalBoard`'s freshly populated `snapshot()` until `start()` calls `sync()`.
-
----
-
-## Enhancements
-
-### 1. Further memory headroom on Instinct 2 (`61,421 / 63,000 B` static budget in [`tools/memsize.py`](tools/memsize.py))
-- **Compact `tr.xml` and simplify `Tr.mc`:** Strip indentation/newlines (~660 B/language) from all `resources-*/strings/tr.xml` files and remove `Tr.trimEnd()` + `toCharArray()` ([`source/Tr.mc`](source/Tr.mc#L70-L77)) to eliminate per-lookup `Array<Char>` allocations and shrink bytecode. Clearing `Tr._cache = {}` in `ScoreView.onShow()` also frees menu strings when returning to the court.
-- **Remove unreachable `NO_URL` state:** `BoardClient.loadSettings()` always activates `LOCAL` when `_url` is empty, making `BoardClient.NO_URL` ([`source/BoardClient.mc`](source/BoardClient.mc#L30), [`source/ScoreView.mc`](source/ScoreView.mc#L73-L74), [`L313`](source/ScoreView.mc#L313)) and the 3 unused keys (`SET URL`, `in Connect IQ app`, `NO URL`) across all 8 `tr.xml` files dead code.
-- **Split `setColor()` / `teamColor()` with `(:subscreen)` / `(:round)`:** Replace runtime `dc.getWidth() > 176` checks ([`source/ScoreView.mc`](source/ScoreView.mc#L217-L239), [`L372-L374`](source/ScoreView.mc#L372-L374)) with compile-time annotations so Instinct builds strip colour logic cleanly and wider future B&W screens wouldn't break.
-- **Clean up stale comment:** [`resources/settings/properties.xml`](resources/settings/properties.xml#L13) still mentions the removed `Language` property.
-
-### 2. Cache `Application.Properties` values in `BoardClient`
-- **Where:** [`source/BoardClient.mc`](source/BoardClient.mc#L328-L340), [`L891-L894`](source/BoardClient.mc#L891-L894)
-- **Improvement:** `myTeam()` reads `"TourPlayer"` and `"MyTeam"` from `Application.Properties` on **every 1-second redraw** (and multiple times per point). Caching `MyTeam`, `TourPlayer`, `Alerts`, `SideOutBuzz`, `Vibrate`, `ErrorSound`, and `ButtonScoring` in `loadSettings()` / setters reduces per-tick work.
-
-### 3. Guard remaining `Diag.log()` string formatting
-- **Where:** [`source/Recorder.mc`](source/Recorder.mc#L301), [`L322`](source/Recorder.mc#L322), [`L332`](source/Recorder.mc#L332), [`L434`](source/Recorder.mc#L434), [`source/BleLink.mc`](source/BleLink.mc#L92), [`L356`](source/BleLink.mc#L356)
-- **Improvement:** `BoardClient.mc` already wraps `Diag.log(...)` in `if (Diag.enabled)`, whereas `Recorder.mc` and `BleLink.mc` still build interpolated strings (and call `timerStateText()`) unconditionally when `DebugLog` is off.
-
-### 4. UX & Networking polish
-- **Cancel `Find board` with BACK:** [`source/ScoreDelegate.mc`](source/ScoreDelegate.mc#L459-L464) locks the user on `SEARCHING` for all 8 s; letting BACK cancel the scan and pop avoids getting trapped if tapped accidentally. Also, [`BoardClient.onFindDone()`](source/BoardClient.mc#L178-L186) calls `loadSettings()` *before* the user picks from the `Boards` list, immediately reconnecting to the previously configured board while the picker is still open.
-- **Touch watch tap after match end:** [`source/ScoreDelegate.mc`](source/ScoreDelegate.mc#L110-L128) calls `_client.point(...)` when tapping the score after `matchOver()`, triggering an error beep (`MATCH IS OVER`) on Venu / vívoactive in Tap mode; ignoring taps or opening `newMatchMenu()` would be cleaner.
-- **Stop tight 3 s polling on HTTP `4xx` during `sync`:** [`source/BoardClient.mc`](source/BoardClient.mc#L651-L663) treats HTTP `4xx` on a `sync` (e.g. mistyped `ServerUrl`) as `OFFLINE`, retrying every 3 s indefinitely and draining battery.
-- **Avoid unnecessary Storage write on Watch-only exit:** [`source/BoardClient.mc`](source/BoardClient.mc#L120) writes `"seq"` to `Application.Storage` in `stop()` even when `_local != null` and `_seq` never changed.
+* **`Recorder.update()` swim-lap overwrite while `_lapOnResume == true`** and **dead `_points` assignment in `LocalBoard.initialize()`**: both **fixed** in 1.10.2.
