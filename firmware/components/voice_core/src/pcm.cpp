@@ -156,16 +156,14 @@ std::vector<int16_t> resample(const int16_t* in, std::size_t count, uint32_t fro
   std::vector<int16_t> out;
   if (count == 0 || from_rate == 0 || to_rate == 0) return out;
   // Going down: a [1 2 1]/4 low-pass first, so little above the new Nyquist
-  // folds back.
-  std::vector<double> x(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    if (to_rate < from_rate && count > 2) {
-      const double a = in[i == 0 ? 0 : i - 1], b = in[i], c = in[i + 1 < count ? i + 1 : i];
-      x[i] = (a + 2 * b + c) / 4;
-    } else {
-      x[i] = in[i];
-    }
-  }
+  // folds back. Worked out per sample, not into a copy of the input (a 5 s
+  // reply at 24 kHz would take 960 KB of doubles).
+  const bool smooth = to_rate < from_rate && count > 2;
+  const auto x = [&](std::size_t i) -> double {
+    if (!smooth) return in[i];
+    const double a = in[i == 0 ? 0 : i - 1], b = in[i], c = in[i + 1 < count ? i + 1 : i];
+    return (a + 2 * b + c) / 4;
+  };
   const std::size_t n = static_cast<std::size_t>(static_cast<uint64_t>(count) * to_rate / from_rate);
   out.resize(n);
   const double step = static_cast<double>(from_rate) / to_rate;
@@ -173,7 +171,7 @@ std::vector<int16_t> resample(const int16_t* in, std::size_t count, uint32_t fro
     const double t = static_cast<double>(j) * step;
     const std::size_t i = static_cast<std::size_t>(t);
     const double f = t - static_cast<double>(i);
-    const double v = i + 1 < count ? x[i] * (1 - f) + x[i + 1] * f : x[count - 1];
+    const double v = i + 1 < count ? x(i) * (1 - f) + x(i + 1) * f : x(count - 1);
     out[j] = static_cast<int16_t>(std::clamp(std::lround(v), -32768L, 32767L));
   }
   return out;

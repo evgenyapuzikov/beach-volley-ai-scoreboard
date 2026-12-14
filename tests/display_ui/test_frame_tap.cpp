@@ -85,6 +85,39 @@ TEST(TeeCanvas, DrawsOnTheTargetAlwaysAndCopiesOnlyWhileWanted) {
   EXPECT_EQ(panel.get(11, 3), kBlue);
 }
 
+TEST(TeeCanvas, FreesTheCopyWhenNobodyWatchesAndStartsAgain) {
+  MemoryCanvas panel;
+  FrameTap tap;
+  TeeCanvas tee(panel, tap);
+  tap.read(0);
+  tee.begin_frame(10);
+  ASSERT_TRUE(tee.mirroring());
+  tee.clear();
+  tee.set_pixel(2, 2, kRed);
+  tee.present();
+  const uint32_t shown = tap.read(20).seq;
+  EXPECT_EQ(static_cast<uint8_t>(tap.read(20).rgb[at(2, 2)]), 255);
+
+  tee.begin_frame(20 + FrameTap::kIdleMs);  // idle: released
+  EXPECT_FALSE(tee.mirroring());
+  tee.clear();
+  tee.set_pixel(2, 2, kRed);
+  tee.present();  // drawn on the panel only
+  EXPECT_EQ(panel.get(2, 2), kRed);
+  FrameCopy f = tap.read(30 + FrameTap::kIdleMs);  // black, as a new picture; wanted again
+  EXPECT_GT(f.seq, shown);
+  ASSERT_EQ(f.rgb.size(), 64u * 32u * 3u);
+  EXPECT_EQ(f.rgb[at(2, 2)], '\0');
+
+  tee.begin_frame(40 + FrameTap::kIdleMs);  // watched again: a fresh copy
+  ASSERT_TRUE(tee.mirroring());
+  tee.clear();
+  tee.set_pixel(2, 2, kRed);
+  tee.present();
+  f = tap.read(50 + FrameTap::kIdleMs);
+  EXPECT_EQ(static_cast<uint8_t>(f.rgb[at(2, 2)]), 255);
+}
+
 TEST(TeeCanvas, CopyMatchesTheRenderedScoreboard) {
   MemoryCanvas panel;
   FrameTap tap;

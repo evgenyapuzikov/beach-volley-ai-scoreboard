@@ -9,13 +9,14 @@
 //   HTTP task:     FrameCopy f = tap.read(now);
 //
 // Nobody watching costs nothing: the copy is drawn only while the frame was
-// read in the last kIdleMs. The tap is thread-safe (std::mutex); the canvas
+// read in the last kIdleMs, and its buffers exist only then (about 12 KB). The tap is thread-safe (std::mutex); the canvas
 // belongs to the display task.
 //
 // HARD RULE: no ESP-IDF / Arduino / FreeRTOS headers in this component.
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -43,14 +44,18 @@ class FrameTap {
   void publish(const MemoryCanvas& frame);
   /// True while someone read a frame in the last kIdleMs.
   bool wanted(uint64_t now_ms) const;
-  /// The latest frame; also marks the tap as wanted from now on.
+  /// The latest frame (black before the first one); also marks the tap as
+  /// wanted from now on.
   FrameCopy read(uint64_t now_ms);
+  /// Frees the stored frame (nobody watches any more); the next publish
+  /// stores a new one.
+  void release();
 
  private:
   mutable std::mutex mu_;
   int width_;
   int height_;
-  std::string rgb_;
+  std::string rgb_;  // empty until published, and after release()
   uint32_t seq_ = 0;
   bool read_ = false;
   uint64_t last_read_ms_ = 0;
@@ -76,7 +81,7 @@ class TeeCanvas final : public ICanvas {
  private:
   ICanvas& target_;
   FrameTap& tap_;
-  MemoryCanvas copy_;
+  std::unique_ptr<MemoryCanvas> copy_;  // only while mirroring
   bool mirror_ = false;
 };
 

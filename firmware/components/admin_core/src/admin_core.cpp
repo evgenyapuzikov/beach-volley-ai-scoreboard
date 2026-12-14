@@ -23,13 +23,26 @@ using json::JsonWriter;
 
 namespace {
 
-const std::vector<std::string> kLanguages{"en"};
-const std::vector<std::string> kCommentary{"silent", "helpful", "trash_talk"};
-const std::vector<std::string> kProviders{"gemini", "openrouter", "openrouter_audio", "openai", "anthropic", "groq"};
-const std::vector<std::string> kBrightnessModes{"day", "sunset"};
+// Constant tables in flash (no heap or static constructors before app_main).
+constexpr const char* kLanguages[] = {"en"};
+constexpr const char* kCommentary[] = {"silent", "helpful", "trash_talk"};
+constexpr const char* kProviders[] = {"gemini", "openrouter", "openrouter_audio", "openai", "anthropic", "groq"};
+constexpr const char* kBrightnessModes[] = {"day", "sunset"};
 // Score digits (display::DigitFont / DigitStyle names), default first.
-const std::vector<std::string> kDigitFonts{"varsity", "classic"};
-const std::vector<std::string> kDigitStyles{"bevel_3d", "bevel", "gradient", "shadow", "flat"};
+constexpr const char* kDigitFonts[] = {"varsity", "classic"};
+constexpr const char* kDigitStyles[] = {"bevel_3d", "bevel", "gradient", "shadow", "flat"};
+constexpr const char* kSettingKeys[] = {"persona",           "language",        "commentary", "speech_rate",
+                                        "volume",            "brightness_day",  "brightness_sunset",
+                                        "brightness_mode",   "digit_font",      "digit_style"};
+/// POST /match/{action} -> tool.
+struct MatchAction {
+  const char* action;
+  const char* tool;
+};
+constexpr MatchAction kMatchActions[] = {
+    {"start", "start_match"}, {"point", "add_point"},   {"undo", "undo_last_point"},
+    {"swap", "swap_sides"},   {"sides", "set_sides"},   {"reset", "reset_match"},
+    {"text", "show_text"},    {"timer", "start_timer"}, {"stop_timer", "stop_timer"}};
 
 // ---- small helpers -------------------------------------------------------------------
 
@@ -111,14 +124,22 @@ bool json_int(const JsonValue& v, int64_t* out) {
   return true;
 }
 
-std::string join(const std::vector<std::string>& items) {
+/// For the tables above and lists of std::string.
+template <class List>
+std::string join(const List& items) {
   std::string s;
-  for (std::size_t i = 0; i < items.size(); ++i) s += (i ? ", " : "") + items[i];
+  for (const auto& item : items) {
+    if (!s.empty()) s += ", ";
+    s += item;
+  }
   return s;
 }
 
-bool contains(const std::vector<std::string>& v, const std::string& s) {
-  return std::find(v.begin(), v.end(), s) != v.end();
+template <class List>
+bool contains(const List& items, const std::string& s) {
+  for (const auto& item : items)
+    if (s == item) return true;
+  return false;
 }
 
 HttpResponse json_response(int status, std::string body) {
@@ -161,9 +182,10 @@ bool body_object(const std::string& body, JsonValue* out, HttpResponse* err) {
   return true;
 }
 
-void write_list(JsonWriter& w, const char* key, const std::vector<std::string>& items) {
+template <class List>
+void write_list(JsonWriter& w, const char* key, const List& items) {
   w.key(key).begin_array();
-  for (const std::string& s : items) w.value(s);
+  for (const auto& s : items) w.value(std::string(s));
   w.end_array();
 }
 
@@ -810,12 +832,8 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     if (m == "GET" && parts.size() == 2 && parts[1] == "summary")
       return json_response(200, R"({"ok":true,"summary":)" + p_.match->summary_json() + "}");
     if (m == "POST" && parts.size() == 2) {
-      static const std::map<std::string, std::string> kActions{
-          {"start", "start_match"}, {"point", "add_point"},   {"undo", "undo_last_point"},
-          {"swap", "swap_sides"},   {"sides", "set_sides"},   {"reset", "reset_match"},
-          {"text", "show_text"},     {"timer", "start_timer"}, {"stop_timer", "stop_timer"}};
-      auto it = kActions.find(parts[1]);
-      if (it != kActions.end()) return run_tool(it->second, req.body);
+      for (const MatchAction& a : kMatchActions)
+        if (parts[1] == a.action) return run_tool(a.tool, req.body);
     }
     return error(404, "not found");
   }
@@ -902,13 +920,10 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
   if (head == "settings" && parts.size() == 1) {
     if (m == "GET") return json_response(200, R"({"ok":true,"settings":)" + settings_json() + "}");
     if (m != "PUT") return error(404, "not found");
-    static const std::vector<std::string> kKeys{"persona", "language", "commentary", "speech_rate",
-                                                "volume", "brightness_day", "brightness_sunset", "brightness_mode",
-                                                "digit_font", "digit_style"};
     for (const std::string& k : data.keys)
-      if (!contains(kKeys, k)) return error(400, "unknown setting \"" + k + "\"");
+      if (!contains(kSettingKeys, k)) return error(400, "unknown setting \"" + k + "\"");
     Settings s = settings_;
-    auto one_of = [&data](const char* k, const std::vector<std::string>& allowed, std::string* out) -> std::string {
+    auto one_of = [&data](const char* k, const auto& allowed, std::string* out) -> std::string {
       const JsonValue* v = data.get(k);
       if (!v) return "";
       if (!v->is(JsonValue::Type::String) || !contains(allowed, v->text))

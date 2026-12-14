@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <algorithm>
 #include <cstdlib>
 
 namespace beachref::display {
@@ -17,6 +18,10 @@ struct VersionInfo {
   int size, data_codewords, ec_codewords, alnum_capacity, align;  // align: 0 none, else centre
 };
 constexpr VersionInfo kVersions[2] = {{21, 19, 7, 25, 0}, {25, 34, 10, 47, 18}};
+// Fixed buffers for the biggest version: no heap while encoding.
+constexpr int kMaxSize = 25;
+constexpr std::size_t kMaxCodewords = 44;  // 34 data + 10 EC
+constexpr std::size_t kMaxEc = 10;
 
 int alnum_value(char c) {
   for (int i = 0; kAlnum[i]; ++i)
@@ -35,27 +40,29 @@ uint8_t gf_mul(uint8_t x, uint8_t y) {
   return static_cast<uint8_t>(z);
 }
 
-std::vector<uint8_t> rs_divisor(int degree) {
-  std::vector<uint8_t> result(static_cast<std::size_t>(degree), 0);
-  result.back() = 1;
+using Bytes = std::array<uint8_t, kMaxEc>;  // the first `degree` entries are used
+
+Bytes rs_divisor(std::size_t degree) {
+  Bytes result{};
+  result[degree - 1] = 1;
   uint8_t root = 1;
-  for (int i = 0; i < degree; ++i) {
-    for (std::size_t j = 0; j < result.size(); ++j) {
+  for (std::size_t i = 0; i < degree; ++i) {
+    for (std::size_t j = 0; j < degree; ++j) {
       result[j] = gf_mul(result[j], root);
-      if (j + 1 < result.size()) result[j] = static_cast<uint8_t>(result[j] ^ result[j + 1]);
+      if (j + 1 < degree) result[j] = static_cast<uint8_t>(result[j] ^ result[j + 1]);
     }
     root = gf_mul(root, 0x02);
   }
   return result;
 }
 
-std::vector<uint8_t> rs_remainder(const std::vector<uint8_t>& data, const std::vector<uint8_t>& divisor) {
-  std::vector<uint8_t> result(divisor.size(), 0);
-  for (uint8_t b : data) {
-    const uint8_t factor = static_cast<uint8_t>(b ^ result[0]);
-    result.erase(result.begin());
-    result.push_back(0);
-    for (std::size_t i = 0; i < result.size(); ++i)
+Bytes rs_remainder(const uint8_t* data, std::size_t len, const Bytes& divisor, std::size_t degree) {
+  Bytes result{};
+  for (std::size_t k = 0; k < len; ++k) {
+    const uint8_t factor = static_cast<uint8_t>(data[k] ^ result[0]);
+    for (std::size_t i = 0; i + 1 < degree; ++i) result[i] = result[i + 1];  // shift left
+    result[degree - 1] = 0;
+    for (std::size_t i = 0; i < degree; ++i)
       result[i] = static_cast<uint8_t>(result[i] ^ gf_mul(divisor[i], factor));
   }
   return result;
@@ -65,9 +72,8 @@ std::vector<uint8_t> rs_remainder(const std::vector<uint8_t>& data, const std::v
 
 struct Matrix {
   int size;
-  std::vector<bool> dark, function;
-  explicit Matrix(int n)
-      : size(n), dark(static_cast<std::size_t>(n * n), false), function(static_cast<std::size_t>(n * n), false) {}
+  std::array<bool, kMaxSize * kMaxSize> dark{}, function{};  // the first size * size are used
+  explicit Matrix(int n) : size(n) {}
   std::size_t idx(int x, int y) const { return static_cast<std::size_t>(y * size + x); }
   void set_function(int x, int y, bool d) {
     dark[idx(x, y)] = d;
@@ -123,7 +129,7 @@ void draw_function_patterns(Matrix* m, const VersionInfo& v) {
   draw_format(m, 0);  // reserves the format areas; redrawn with the real mask
 }
 
-void draw_codewords(Matrix* m, const std::vector<uint8_t>& data) {
+void draw_codewords(Matrix* m, const uint8_t* data, std::size_t len) {
   const int n = m->size;
   std::size_t i = 0;
   for (int right = n - 1; right >= 1; right -= 2) {
@@ -133,7 +139,7 @@ void draw_codewords(Matrix* m, const std::vector<uint8_t>& data) {
         const int x = right - j;
         const bool upward = ((right + 1) & 2) == 0;
         const int y = upward ? n - 1 - vert : vert;
-        if (!m->function[m->idx(x, y)] && i < data.size() * 8) {
+        if (!m->function[m->idx(x, y)] && i < len * 8) {
           m->dark[m->idx(x, y)] = ((data[i >> 3] >> (7 - (i & 7))) & 1) != 0;
           ++i;
         }
@@ -189,7 +195,7 @@ long penalty(const Matrix& m) {
   // N3: dark-light-dark-dark-dark-light-dark with 4 light modules (or the
   // symbol edge) before or after it; each found once (ISO/IEC 18004:2015 7.8.3).
   static constexpr std::array<bool, 7> kPattern{true, false, true, true, true, false, true};
-  std::vector<bool> seq(static_cast<std::size_t>(n));
+  std::array<bool, kMaxSize> seq{};
   auto light_span = [&seq, n](int from, int to) {  // [from, to) clamped: all light?
     for (int k = from < 0 ? 0 : from; k < (to > n ? n : to); ++k)
       if (seq[static_cast<std::size_t>(k)]) return false;
@@ -222,8 +228,8 @@ long penalty(const Matrix& m) {
   }
   // N4: 10 per full 5 % of distance from half dark.
   long darks = 0;
-  for (bool d : m.dark) darks += d ? 1 : 0;
   const long total = static_cast<long>(n) * n;
+  for (long k = 0; k < total; ++k) darks += m.dark[static_cast<std::size_t>(k)] ? 1 : 0;
   score += 10 * (std::labs(darks * 200 - total * 100) / (total * 10));
   return score;
 }
@@ -243,41 +249,38 @@ QrCode qr_encode(const std::string& text, int mask) {
   if (!v || mask > 7) return out;
 
   // Data bits: mode, count, pairs of characters, terminator, padding.
-  std::vector<bool> bits;
-  auto append = [&bits](int value, int len) {
-    for (int i = len - 1; i >= 0; --i) bits.push_back(((value >> i) & 1) != 0);
+  const std::size_t data_len = static_cast<std::size_t>(v->data_codewords);
+  const std::size_t ec_len = static_cast<std::size_t>(v->ec_codewords);
+  std::array<uint8_t, kMaxCodewords> data{};
+  std::size_t nbits = 0;
+  auto append = [&data, &nbits](int value, int len) {
+    for (int i = len - 1; i >= 0; --i, ++nbits)
+      if ((value >> i) & 1) data[nbits >> 3] = static_cast<uint8_t>(data[nbits >> 3] | (0x80 >> (nbits & 7)));
   };
   append(0x2, 4);  // alphanumeric
   append(static_cast<int>(text.size()), 9);
   std::size_t i = 0;
   for (; i + 1 < text.size(); i += 2) append(alnum_value(text[i]) * 45 + alnum_value(text[i + 1]), 11);
   if (i < text.size()) append(alnum_value(text[i]), 6);
-  const std::size_t capacity_bits = static_cast<std::size_t>(v->data_codewords) * 8;
-  for (int t = 0; t < 4 && bits.size() < capacity_bits; ++t) bits.push_back(false);
-  while (bits.size() % 8) bits.push_back(false);
-  std::vector<uint8_t> data;
-  for (std::size_t b = 0; b < bits.size(); b += 8) {
-    int byte = 0;
-    for (std::size_t k = 0; k < 8; ++k) byte = (byte << 1) | (bits[b + k] ? 1 : 0);
-    data.push_back(static_cast<uint8_t>(byte));
-  }
-  for (uint8_t pad = 0xEC; data.size() < static_cast<std::size_t>(v->data_codewords); pad ^= 0xEC ^ 0x11)
-    data.push_back(pad);
-  const std::vector<uint8_t> ec = rs_remainder(data, rs_divisor(v->ec_codewords));
-  data.insert(data.end(), ec.begin(), ec.end());  // one block: no interleaving
+  const std::size_t capacity_bits = data_len * 8;
+  nbits = std::min(nbits + 4, capacity_bits);  // terminator (zero bits)
+  std::size_t used = (nbits + 7) / 8;          // then zero bits to the byte
+  for (uint8_t pad = 0xEC; used < data_len; pad ^= 0xEC ^ 0x11) data[used++] = pad;
+  const Bytes ec = rs_remainder(data.data(), data_len, rs_divisor(ec_len), ec_len);
+  for (std::size_t k = 0; k < ec_len; ++k) data[data_len + k] = ec[k];  // one block: no interleaving
 
   Matrix base(v->size);
   draw_function_patterns(&base, *v);
-  draw_codewords(&base, data);
+  draw_codewords(&base, data.data(), data_len + ec_len);
 
   int best = mask;
   if (best < 0) {
     long best_score = -1;
-    for (int k = 0; k < 8; ++k) {
-      Matrix trial = base;
-      apply_mask(&trial, k);
-      draw_format(&trial, k);
-      const long s = penalty(trial);
+    for (int k = 0; k < 8; ++k) {  // in place: a mask applied twice is undone
+      apply_mask(&base, k);
+      draw_format(&base, k);
+      const long s = penalty(base);
+      apply_mask(&base, k);
       if (best_score < 0 || s < best_score) {
         best_score = s;
         best = k;
@@ -287,7 +290,7 @@ QrCode qr_encode(const std::string& text, int mask) {
   apply_mask(&base, best);
   draw_format(&base, best);
   out.size = v->size;
-  out.dark = base.dark;
+  out.dark.assign(base.dark.begin(), base.dark.begin() + v->size * v->size);
   out.mask = best;
   return out;
 }

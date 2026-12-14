@@ -332,8 +332,7 @@ namespace {
 
 /// QR code with a 2-module light quiet zone at (x, y) (top-left of the zone).
 /// Returns its width, 0 if it could not be encoded.
-int draw_qr(ICanvas& canvas, const std::string& text, int x, int y) {
-  const QrCode q = qr_encode(text);
+int draw_qr(ICanvas& canvas, const QrCode& q, int x, int y) {
   if (q.size == 0) return 0;
   const int zone = 2, total = q.size + 2 * zone;
   for (int dy = 0; dy < total; ++dy)
@@ -365,8 +364,8 @@ void render_boot(ICanvas& canvas, const std::string& text, const DeviceStatus& d
   }
   int w = 0;
   if (show_qr) {
-    const int total = qr_encode(qr).size + 4;
-    w = draw_qr(canvas, qr, 1, (kHeight - total) / 2);
+    const QrCode q = qr_encode(qr);  // once per frame
+    w = draw_qr(canvas, q, 1, (kHeight - (q.size + 4)) / 2);
   }
   if (w > 0) {
     // Beside it: what to do with it.
