@@ -145,8 +145,8 @@ and the page hides the section.
   - Any other request with a body over 16 KB: **413** and the connection is
     closed the same way.
   - The new firmware boots **on trial**: it is kept once it has run for 60 s
-    with the network up; if it crashes, hangs or cannot start the network
-    before that, the board goes back to the previous firmware by itself.
+    with the network up; if it crashes, hangs or cannot start the network,
+    the panel or Bluetooth before that, the board goes back to the previous firmware by itself.
     Another upload during that minute is refused (**400**, "still checking
     itself").
 - `POST /firmware/go-back` (JSON body `{}`) → `{restarting: true}`: boots the

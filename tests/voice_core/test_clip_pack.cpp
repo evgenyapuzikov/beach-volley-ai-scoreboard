@@ -98,6 +98,10 @@ TEST(ClipPack, RejectsBrokenPacks) {
   blob[12] = 0;  // empty id
   EXPECT_FALSE(p.open(blob.data(), blob.size(), &err));
   EXPECT_EQ(err, "bad clip id");
+  blob = make_pack({{"a", {1}}});
+  blob[8] = blob[9] = blob[10] = blob[11] = 0;  // sample rate 0
+  EXPECT_FALSE(p.open(blob.data(), blob.size(), &err));
+  EXPECT_EQ(err, "no sample rate");
   EXPECT_EQ(p.count(), 0u);
 }
 

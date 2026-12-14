@@ -26,6 +26,7 @@ bool ClipPack::open(const uint8_t* data, std::size_t size, std::string* error) {
   };
   if (!data || size < kHeader || std::memcmp(data, "BRC1", 4) != 0) return fail("not a clip pack");
   const uint32_t count = u32(data + 4);
+  if (u32(data + 8) == 0) return fail("no sample rate");
   if (count > (size - kHeader) / kEntry) return fail("truncated entry table");
   const std::size_t pcm_at = kHeader + count * kEntry;
   const std::size_t pcm_samples = (size - pcm_at) / 2;

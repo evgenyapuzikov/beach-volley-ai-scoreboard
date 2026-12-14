@@ -127,6 +127,7 @@ uint16_t le16(const std::string& s, std::size_t at) {
 
 bool parse_wav(const std::string& wav, std::vector<int16_t>* mono, uint32_t* sample_rate) {
   mono->clear();
+  *sample_rate = 0;
   if (wav.size() < 12 || wav.compare(0, 4, "RIFF") != 0 || wav.compare(8, 4, "WAVE") != 0) return false;
   uint16_t channels = 0, bits = 0, format = 0;
   for (std::size_t at = 12; at + 8 <= wav.size();) {
@@ -140,7 +141,7 @@ bool parse_wav(const std::string& wav, std::vector<int16_t>* mono, uint32_t* sam
       *sample_rate = le32(wav, body + 4);
       bits = le16(wav, body + 14);
     } else if (id == "data") {
-      if (format != 1 || bits != 16 || channels == 0) return false;
+      if (format != 1 || bits != 16 || channels == 0 || *sample_rate == 0) return false;
       const std::size_t frames = avail / (2u * channels);
       mono->resize(frames);
       for (std::size_t i = 0; i < frames; ++i) (*mono)[i] = static_cast<int16_t>(le16(wav, body + i * 2u * channels));

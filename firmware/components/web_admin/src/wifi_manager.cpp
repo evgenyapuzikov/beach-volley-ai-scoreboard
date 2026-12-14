@@ -192,7 +192,9 @@ void WifiManager::handle(const Event& e) {
       // also ends up here: the link is down, but it is not a failure. The
       // network leaving us (a phone hotspot switched off, any reason code)
       // is one: retry, then the setup hotspot.
-      const bool own = own_disconnect_.exchange(false) && e.reason == WIFI_REASON_ASSOC_LEAVE;
+      // The reason first: another disconnect queued before ours must not
+      // use up the flag.
+      const bool own = e.reason == WIFI_REASON_ASSOC_LEAVE && own_disconnect_.exchange(false);
       if (!own) ESP_LOGI(kTag, "Wi-Fi \"%s\" not available (reason %u)", policy_.ssid().c_str(), e.reason);
       {
         std::lock_guard<std::mutex> lock(mu_);

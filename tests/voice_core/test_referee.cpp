@@ -112,6 +112,7 @@ TEST(Pcm, ParseWavAndResample) {
   ASSERT_TRUE(parse_wav(wav_file(stereo.data(), stereo.size(), 24000, 2), &mono, &rate));
   EXPECT_EQ(mono, tone);  // first channel
   EXPECT_FALSE(parse_wav("RIFFxxxxWAVE", &mono, &rate));
+  EXPECT_FALSE(parse_wav(wav_file(tone.data(), tone.size(), 0, 1), &mono, &rate)) << "sample rate 0";
 
   const std::vector<int16_t> down = resample(tone.data(), tone.size(), 24000, 16000);
   EXPECT_EQ(down.size(), tone.size() * 2 / 3);
@@ -134,6 +135,9 @@ TEST(ScoreGuard, AcceptsWhatTheEngineBacks) {
   EXPECT_EQ(Referee::score_violations("gulls have 11", b), (std::vector<std::string>{"gulls have 11"}));
   EXPECT_EQ(Referee::score_violations("12 \xE2\x80\x93 11", b).size(), 1u);
   EXPECT_EQ(Referee::scrub_scores("Sharks 12, Gulls 10, 12-10. Nice.", b), "Sharks <score>, Gulls <score>, <score>. Nice.");
+  // A team name inside another word is not the team: "Seagulls 3", "Sharksville 4".
+  EXPECT_TRUE(Referee::score_violations("Seagulls 3 times over the net; Sharksville 4 ever.", b).empty());
+  EXPECT_EQ(Referee::scrub_scores("Seagulls 3 times.", b), "Seagulls 3 times.");
 }
 
 TEST(ScoreGuard, FinishedSetsMayBeQuoted) {

@@ -178,6 +178,7 @@ bool file_write(const std::string& key, const std::string& value) {
   }
   if (std::rename(tmp.c_str(), path.c_str()) != 0) {
     ESP_LOGE(kTag, "cannot replace %s", path.c_str());
+    std::remove(tmp.c_str());  // no orphan .tmp; the old version stays
     return false;
   }
   return true;

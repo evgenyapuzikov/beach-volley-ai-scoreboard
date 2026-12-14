@@ -239,7 +239,7 @@ void say_link_state(web::LinkState state) {
 /// -> the command router (same tools as the LLM, no network needed).
 /// The watch link over Bluetooth LE (docs/watch_ble.md): bytes in and out
 /// here, the rules in the admin core.
-void start_ble() {
+bool start_ble() {
   ble::Port port;
   port.connected = [](int conn) { web::ble_connected(conn); };
   port.disconnected = [](int conn) { web::ble_disconnected(conn); };
@@ -248,7 +248,9 @@ void start_ble() {
   port.info = [](int conn) { return web::ble_info(conn); };
   port.set_board_code = [](uint16_t code) { web::ble_set_board_code(code); };
   port.pairing_open = [] { return web::ble_pairing_open(); };
-  if (!ble::start(std::move(port))) ESP_LOGE(kTag, "Bluetooth off (see above): no watches");
+  if (ble::start(std::move(port))) return true;
+  ESP_LOGE(kTag, "Bluetooth off (see above): no watches");
+  return false;
 }
 
 /// The AI referee: speech that is no board phrase goes to Gemini (key and
@@ -446,7 +448,9 @@ extern "C" void app_main(void) {
   log_memory("after network start");
 
   fw::Panel* panel = &fw::board_panel();
+  bool started_ok = true;  // panel and Bluetooth: a new firmware must start them too
   if (!panel->begin()) {
+    started_ok = false;
     // Keep drawing anyway: the admin page's board view still shows the board.
     ESP_LOGE(kTag, "%s failed to start (see log above); drawing for the admin page's board view only",
              panel->name());
@@ -458,9 +462,12 @@ extern "C" void app_main(void) {
   // Bluetooth after the panel: the panel's DMA descriptors need internal RAM
   // the BLE controller would otherwise take.
 #if !CONFIG_BEACHREF_TARGET_QEMU
-  start_ble();
+  started_ok = start_ble() && started_ok;
   log_memory("after Bluetooth start");
 #endif
+  // A new firmware (update over Wi-Fi) is confirmed after 60 s only if it
+  // started everything; otherwise the previous one comes back.
+  web::start_firmware_trial(started_ok);
 
   static DisplayTaskArgs display_args{&host, panel};
   // Core 1: keep rendering away from Wi-Fi (core 0).
