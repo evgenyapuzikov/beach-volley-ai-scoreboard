@@ -25,6 +25,7 @@ bool EngineHost::call_demo_tool(const std::string& name, const std::string& args
   std::lock_guard<std::mutex> lock(mu_);
   if (external_control_.load()) return false;
   voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
+  ++revision_;
   if (r.ok && name == "start_match") {
     banners_.clear();
     demo_match_ = true;
@@ -82,6 +83,7 @@ voice::ToolResult EngineHost::run_tool_locked(const std::string& name, const std
   // brightness), and so does pairing: a new board pairs during its demo match.
   const bool setting = name == "change_brightness" || name == "set_commentary" || name == "pair_watch";
   *notify = r.ok && listener_ && (track_real || setting);
+  ++revision_;  // pushes (watches, the admin page) rebuild at once
   return r;
 }
 
@@ -192,6 +194,7 @@ void EngineHost::set_tournament(const tournament::Tournament& t, bool on_board) 
   std::lock_guard<std::mutex> lock(mu_);
   tournament_ = t;
   tournament_on_board_ = on_board;
+  ++revision_;
 }
 
 Snapshot EngineHost::snapshot(uint64_t now_ms) {

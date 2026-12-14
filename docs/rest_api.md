@@ -69,7 +69,8 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
   `change_brightness`) set the value of the active mode, "quiet" / "talk more"
   (tool `set_commentary`) set `commentary`.
 - `GET /events` → Server-Sent Events, `data: {"status": {...}}` whenever the
-  status changes.
+  status changes (on the board: within 250 ms of a match change, the clock
+  once a second).
 - `GET /options` → `{personas, languages, commentary, providers, brightness_modes, digit_fonts, digit_styles}`.
 
 ## Board view and diagnostics

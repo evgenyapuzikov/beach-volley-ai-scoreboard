@@ -470,8 +470,10 @@ held up for those seconds.
    from the Bluetooth address; this board is `BR-1050`), up to 3 connections,
    the Intent / State / Info characteristics; every frame goes to
    `AdminCore::ble_*` through `web_admin` (`web::ble_write` and friends), and
-   State is notified when the board's state changes (polled every 150 ms) and
-   after each intent. Peripheral role only, no security manager (Connect IQ
+   State is notified when the board's state changes (checked every 150 ms
+   against the engine's revision, rebuilt at once after a change and
+   otherwise once a second for the clock: `admin::RefreshGate`) and after
+   each intent. Peripheral role only, no security manager (Connect IQ
    cannot bond), host memory in PSRAM. Not in the QEMU build. Tested with a
    laptop BLE client playing the watch: pairing, HELLO, point, retry (`dup`),
    undo, 30-60 ms per intent. App: 5.9 MB of the 8 MB slot (27 % free).

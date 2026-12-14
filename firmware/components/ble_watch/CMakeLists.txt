@@ -8,6 +8,6 @@ endif()
 idf_component_register(
   SRCS "src/ble_watch.cpp"
   INCLUDE_DIRS "include"
-  PRIV_REQUIRES bt freertos log heap psram_alloc
+  PRIV_REQUIRES bt freertos log heap psram_alloc admin_core esp_timer
 )
 target_compile_features(${COMPONENT_LIB} PRIVATE cxx_std_17)

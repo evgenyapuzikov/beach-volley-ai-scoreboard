@@ -125,6 +125,7 @@ class EngineHost : public admin::MatchBackend {
   // ---- admin::MatchBackend (called from the web admin task) ----
   std::string tool(const std::string& name, const std::string& args_json) override;
   std::string status_json() override;
+  uint32_t revision() override { return revision_.load(); }
   std::string state_json() override;
   std::string summary_json() override;
   void display_state(std::string* screen, std::string* banner) override;
@@ -188,6 +189,7 @@ class EngineHost : public admin::MatchBackend {
   voice::ClimateReading climate_;
   display::ThermalGovernor thermal_;
   std::atomic<bool> external_control_{false};
+  std::atomic<uint32_t> revision_{0};  // MatchBackend::revision
 };
 
 }  // namespace beachref::fw

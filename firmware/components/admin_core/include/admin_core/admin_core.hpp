@@ -93,6 +93,10 @@ class MatchBackend {
   /// Runs an LLM-contract tool (prompts/tools.json); returns its JSON result.
   virtual std::string tool(const std::string& name, const std::string& args_json) = 0;
   virtual std::string status_json() = 0;   // engine query_status
+  /// Changes after anything that may change status_json / the watch state
+  /// (every tool run, the tournament); pushes compare it (RefreshGate) and
+  /// otherwise refresh once a second. 0 = not tracked.
+  virtual uint32_t revision() { return 0; }
   virtual std::string state_json() = 0;    // engine to_json
   virtual std::string summary_json() = 0;  // engine summary_json
   /// What the panel shows: "scoreboard" | "banner" | "match_over" | "boot";

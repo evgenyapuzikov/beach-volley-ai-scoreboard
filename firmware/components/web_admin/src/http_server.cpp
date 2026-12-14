@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "admin_core/refresh_gate.hpp"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -226,7 +227,9 @@ bool send_chunk(httpd_req_t* req, const std::string& s) {
 }
 
 void events_task(void*) {
-  mem::prefer_psram_for_this_task();  // status JSON every 250 ms: keep it out of internal RAM
+  mem::prefer_psram_for_this_task();  // status JSON: keep it out of internal RAM
+  admin::RefreshGate gate;             // a change at once, else once a second (the clock)
+  std::string status;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(250));
     std::vector<EventClient> clients;
@@ -235,8 +238,10 @@ void events_task(void*) {
       if (g_events.empty()) continue;
       clients.swap(g_events);
     }
-    const std::string status = g.match->status_json();
     const uint64_t t = now_ms();
+    bool fresh = gate.due(g.match->revision(), t);
+    for (const EventClient& c : clients) fresh = fresh || !c.started;  // a new page gets the status now
+    if (fresh) status = g.match->status_json();
     std::vector<EventClient> alive;
     size_t closed = 0;
     for (EventClient& c : clients) {

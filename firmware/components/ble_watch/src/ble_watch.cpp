@@ -8,8 +8,10 @@
 #include <utility>
 #include <vector>
 
+#include "admin_core/refresh_gate.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
@@ -297,9 +299,12 @@ void host_task(void*) {
 
 /// Sends the State frame to every subscribed watch when it changed (a point
 /// from voice, the admin page or another watch), and refreshes the
-/// advertised pairing flag.
+/// advertised pairing flag. A frame is built (engine JSON under its lock)
+/// only after a match change or once a second for the clock; a watch's own
+/// intents are answered from access() at once.
 void notify_task(void*) {
   mem::prefer_psram_for_this_task();
+  admin::RefreshGate gate;
   int ticks = 0;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(150));
@@ -308,8 +313,10 @@ void notify_task(void*) {
       std::lock_guard<std::mutex> lock(g_mu);
       conns = g_conns;
     }
+    const bool due = gate.due(g_port.revision ? g_port.revision() : 0,
+                              static_cast<uint64_t>(esp_timer_get_time() / 1000));
     for (const Conn& c : conns) {
-      if (!c.subscribed) continue;
+      if (!c.subscribed || (c.sent && !due)) continue;
       const Frame f = g_port.state(c.handle);
       if (!c.sent || f != c.last) notify(c.handle, f);
     }
