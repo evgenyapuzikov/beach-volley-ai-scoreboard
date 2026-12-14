@@ -256,6 +256,29 @@ function localChangeWinningPointsMidMatch(logger as Logger) as Boolean {
     T.expect(T.at(d.snapshot(), "to"), 15);
     T.expect(T.at(d.apply("undo", null), "ok"), true);
     T.expect(T.at(d.snapshot(), "a"), 0);
+
+    // 4. ... nor when it does: the match's points change, the deciding set stays at 15.
+    d.apply("point", "A");
+    d.configure(11, 3, 2, -1, "A");
+    T.expect(T.at(d.snapshot(), "to"), 15);
+    T.expect(d.state[L_POINTS], 11);
+    return true;
+}
+
+(:test)
+function localChangeSideSwitchesMidMatch(logger as Logger) as Boolean {
+    var b = T.fresh(21, 1, 2);
+    T.scoreTimes(b, "A", 3);
+    b.configure(21, 1, 2, 4, "A");             // every 4: at once
+    b.apply("point", "A");                     // total 4
+    T.expect(T.at(b.snapshot(), "sw"), true);
+    b.apply("undo", null);
+    b.apply("point", "B");                     // undo replays with the new interval
+    T.expect(T.at(b.snapshot(), "sw"), true);
+    b.configure(21, 1, 2, 0, "A");             // never
+    T.scoreTimes(b, "A", 4);
+    T.expect(T.at(b.snapshot(), "sw"), false);
+    T.expect(T.at(b.snapshot(), "a"), 7);
     return true;
 }
 

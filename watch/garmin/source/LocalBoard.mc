@@ -77,10 +77,10 @@ class LocalBoard {
     }
 
     //! Match settings: at once if no point has been played yet (or there is
-    //! no match). During a match, changing winning points also applies at once
-    //! if the current set is not already decided (otherwise with the next
-    //! settings change that can, or the next match); all other settings apply
-    //! with the next new match. A first server chosen at 0-0 ("New match": We /
+    //! no match). During a match, side switches apply at once and winning
+    //! points too if the current set is not already decided (otherwise with
+    //! the next settings change that can, or the next match; a deciding third
+    //! set stays at 15); all other settings apply with the next new match. A first server chosen at 0-0 ("New match": We /
     //! They serve) stays unless the first-serve setting itself changed. Called
     //! on every settings change: unchanged match settings change nothing (a
     //! break timer at 0-0 keeps running, the undo list stays).
@@ -104,16 +104,27 @@ class LocalBoard {
                 setFirst(chosen);
                 _base = state.slice(0, null);
             }
-        } else if (_points != s[L_POINTS] && s[L_WIN] == 0) {
-            var a = s[L_A];
-            var b = s[L_B];
-            var hi = a > b ? a : b;
-            var lo = a > b ? b : a;
-            if (s[L_OVER] == 1 || hi < _points || hi - lo < 2) {  // the set is not already won
-                s[L_POINTS] = _points;
-                if (s[L_OVER] == 0) {
-                    s[L_TO] = _points;
+        } else if (s[L_WIN] == 0) {
+            var changed = false;
+            if (_points != s[L_POINTS]) {
+                var a = s[L_A];
+                var b = s[L_B];
+                var hi = a > b ? a : b;
+                var lo = a > b ? b : a;
+                var deciding = s[L_BESTOF] == 3 && s[L_SET] == 3;  // stays at 15
+                if (deciding || s[L_OVER] == 1 || hi < _points || hi - lo < 2) {  // the set is not already won
+                    s[L_POINTS] = _points;
+                    if (s[L_OVER] == 0 && !deciding) {
+                        s[L_TO] = _points;
+                    }
+                    changed = true;
                 }
+            }
+            if (_switchEvery != s[L_SWITCH]) {  // the next switch at the next multiple
+                s[L_SWITCH] = _switchEvery;
+                changed = true;
+            }
+            if (changed) {
                 // Fold the settings change into the undo base (like MatchEngine::update_config)
                 // so undo stays consistent from this point forward.
                 _base = s.slice(0, null);

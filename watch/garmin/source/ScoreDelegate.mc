@@ -85,7 +85,8 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
             return false;
         }
         _pressKey = null;
-        var hold = System.getTimer() - _pressMs >= HOLD_MS;
+        var held = System.getTimer() - _pressMs;
+        var hold = held >= HOLD_MS || held < 0;  // < 0: the timer wrapped during a long press
         if (key == WatchUi.KEY_ENTER) {
             if (hold) {
                 askUndo();

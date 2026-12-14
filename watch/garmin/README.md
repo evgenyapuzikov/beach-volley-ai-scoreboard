@@ -161,16 +161,19 @@ players per team (1 to 4), each showing its current value. With a board
 they change the **board's** match, like the voice "play to fifteen": points and
 side switches apply mid-match, players only before the first
 point (otherwise the watch shows the board's reason). Without a board they set
-the watch's own "Without board" settings, as in the phone app.
+the watch's own "Without board" settings, as in the phone app, and apply the
+same way: points and side switches mid-match (a deciding third set stays at
+15), the rest with the next match.
 
 **Alerts** (on by default): a distinct vibration and tone when a point makes a
 side switch due (three short buzzes), wins a set (one long) or ends the match
 (three long), whoever scored it, and when a break timer runs out (two long). A short vibration also confirms each own point
 if "Vibrate on point" is on (off by default: it costs battery). An error tone sounds when an action fails, when the
 board stops answering (once, not on every retry) and on a wrong token ("Sound
-on errors", on by default). The app syncs every 20 s
+on errors", on by default). Over the web the app syncs every 20 s
 by default ("Sync interval", 5 to 600 s, or 0 = only with START), so points
-scored by voice or on the board show up too; every own action returns the
+scored by voice or on the board show up too (over Bluetooth the board sends
+every change itself); every own action returns the
 board's state at once. A running timeout is counted down between syncs.
 
 **First serve:** "New match" (menu, or START after the match) asks "We serve /
