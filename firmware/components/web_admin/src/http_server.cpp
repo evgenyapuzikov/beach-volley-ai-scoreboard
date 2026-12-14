@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstring>
+#include <strings.h>
 #include <memory>
 #include <new>
 #include <mutex>
@@ -146,53 +147,51 @@ esp_err_t redirect_to_page(httpd_req_t* req) {
   return httpd_resp_sendstr(req, "<a href=\"/\">BeachRef setup</a>");
 }
 
+/// The peer's address as text ("" if unknown). The server's sockets are IPv6
+/// (lwIP with IPv6 on), so IPv4 peers arrive as "::ffff:4.3.2.2": shown and
+/// compared as plain IPv4.
+std::string peer_text(int fd) {
+  if (fd < 0) return {};
+  sockaddr_storage addr{};
+  socklen_t len = sizeof addr;
+  if (getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) return {};
+  char buf[INET6_ADDRSTRLEN] = {};
+  const char* text = nullptr;
+  if (addr.ss_family == AF_INET)
+    text = inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(&addr)->sin_addr, buf, sizeof buf);
+  else if (addr.ss_family == AF_INET6)
+    text = inet_ntop(AF_INET6, &reinterpret_cast<const sockaddr_in6*>(&addr)->sin6_addr, buf, sizeof buf);
+  if (!text) return {};
+  constexpr const char kMapped[] = "::ffff:";
+  constexpr std::size_t kMappedLen = sizeof kMapped - 1;
+  if (strncasecmp(buf, kMapped, kMappedLen) == 0 && std::strchr(buf + kMappedLen, '.')) return buf + kMappedLen;
+  return buf;
+}
+
 /// Setup hotspot clients (4.3.2.x): connections and requests, the first
 /// 40 per boot, to see what a phone's captive-portal check does.
+constexpr int kHotspotLogs = 40;
 std::atomic<int> g_hotspot_logs{0};
-bool on_hotspot(const sockaddr_storage& addr) {
-  char buf[INET6_ADDRSTRLEN] = {};
-  if (addr.ss_family == AF_INET)
-    inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(&addr)->sin_addr, buf, sizeof buf);
-  else if (addr.ss_family == AF_INET6)
-    inet_ntop(AF_INET6, &reinterpret_cast<const sockaddr_in6*>(&addr)->sin6_addr, buf, sizeof buf);
-  return std::strncmp(buf, kSetupNetText, std::strlen(kSetupNetText)) == 0;
+bool on_hotspot(int fd) {
+  return peer_text(fd).compare(0, std::strlen(kSetupNetText), kSetupNetText) == 0;
 }
 
 esp_err_t on_open(httpd_handle_t /*hd*/, int fd) {
-  sockaddr_storage addr{};
-  socklen_t len = sizeof addr;
-  if (getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) == 0 && on_hotspot(addr) && g_hotspot_logs++ < 40)
+  if (g_hotspot_logs.load() < kHotspotLogs && on_hotspot(fd) && g_hotspot_logs++ < kHotspotLogs)
     ESP_LOGI(kTag, "setup hotspot: connection %d", fd);
   return ESP_OK;
 }
 
 void log_hotspot_request(httpd_req_t* req) {
+  if (g_hotspot_logs.load() >= kHotspotLogs) return;  // no address lookups once the log is full
   const int fd = httpd_req_to_sockfd(req);
-  sockaddr_storage addr{};
-  socklen_t len = sizeof addr;
-  if (fd < 0 || getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0 || !on_hotspot(addr)) return;
-  if (g_hotspot_logs++ < 40)
+  if (!on_hotspot(fd)) return;
+  if (g_hotspot_logs++ < kHotspotLogs)
     ESP_LOGI(kTag, "setup hotspot: %s %s%s on %d", http_method_str(static_cast<http_method>(req->method)),
              header(req, "Host").c_str(), req->uri, fd);
 }
 
-std::string peer_ip(httpd_req_t* req) {
-  const int fd = httpd_req_to_sockfd(req);
-  if (fd < 0) return {};
-  sockaddr_storage addr{};
-  socklen_t len = sizeof(addr);
-  if (getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) return {};
-  char buf[INET6_ADDRSTRLEN] = {};
-  if (addr.ss_family == AF_INET) {
-    const auto* a = reinterpret_cast<const sockaddr_in*>(&addr);
-    return inet_ntop(AF_INET, &a->sin_addr, buf, sizeof(buf)) ? buf : "";
-  }
-  if (addr.ss_family == AF_INET6) {
-    const auto* a = reinterpret_cast<const sockaddr_in6*>(&addr);
-    return inet_ntop(AF_INET6, &a->sin6_addr, buf, sizeof(buf)) ? buf : "";
-  }
-  return {};
-}
+std::string peer_ip(httpd_req_t* req) { return peer_text(httpd_req_to_sockfd(req)); }
 
 // ---- Server-Sent Events ----------------------------------------------------------
 

@@ -235,7 +235,7 @@ void say_link_state(web::LinkState state) {
   }
 }
 
-/// Wake word ("Hi ESP") or BOOT button -> one phrase of prompts/commands.json
+/// Wake word ("Hey Beach Ref") or BOOT button -> one phrase of prompts/commands.json
 /// -> the command router (same tools as the LLM, no network needed).
 /// The watch link over Bluetooth LE (docs/watch_ble.md): bytes in and out
 /// here, the rules in the admin core.

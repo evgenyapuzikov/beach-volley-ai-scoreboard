@@ -79,14 +79,4 @@ menu "BeachRef"
             Stops for good as soon as anyone scores through the admin page or
             the watch app.
 
-    config BEACHREF_MICRO_WAKE_WORD
-        bool "microWakeWord: Hey Beach Ref next to Hi ESP"
-        depends on !BEACHREF_TARGET_QEMU
-        default y
-        help
-            Runs microWakeWord models (TensorFlow Lite Micro) on the cleaned
-            microphone audio, next to ESP-SR's "Hi ESP": our "Hey Beach Ref"
-            (firmware/components/voice_agent/models). Either wake word starts
-            listening for a command.
-
 endmenu

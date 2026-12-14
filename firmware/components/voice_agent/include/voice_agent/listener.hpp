@@ -4,10 +4,9 @@
 //
 //   feed task:   AudioIo (TDM: mic 1 + speaker reference) -> ESP-SR audio
 //                front end: echo cancellation (so the board's own voice is not
-//                heard), noise suppression, voice activity, wake word.
-//   detect task: wake word ("Hi ESP", WakeNet; with
-//                CONFIG_BEACHREF_MICRO_WAKE_WORD also microWakeWord, MicroWake)
-//                or the BOOT button -> MultiNet
+//                heard), noise suppression, voice activity.
+//   detect task: wake word "Hey Beach Ref" (microWakeWord, MicroWake) or the
+//                BOOT button -> MultiNet
 //                listens up to kListenMs for one phrase of prompts/commands.json
 //                -> command(id, confidence); other speech (ended by ~0.8 s of
 //                quiet) -> request(clip) for the AI referee. Then back to the
@@ -69,7 +68,7 @@ class Listener {
   void* afe_data_ = nullptr;      // esp_afe_sr_data_t*
   const void* mn_ = nullptr;      // esp_mn_iface_t*
   void* mn_data_ = nullptr;       // model_iface_data_t*
-  std::unique_ptr<MicroWake> mww_;  // null: WakeNet only
+  std::unique_ptr<MicroWake> mww_;  // null: the BOOT button only
 };
 
 }  // namespace beachref::voice

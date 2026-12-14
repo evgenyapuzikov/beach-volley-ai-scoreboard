@@ -49,11 +49,13 @@ bool shtc3_command(uint16_t cmd) {
 
 bool read_climate(double* t, double* rh) {
   if (!shtc3_command(chips::kShtc3Wakeup)) return false;
-  vTaskDelay(pdMS_TO_TICKS(1));  // wake-up takes 240 us
+  // vTaskDelay(n) waits between n-1 and n ticks (it ends on a tick), so one
+  // tick more than the time needed.
+  vTaskDelay(pdMS_TO_TICKS(1) + 1);  // wake-up takes 240 us
   bool ok = shtc3_command(chips::kShtc3MeasureTFirst);
   uint8_t raw[6] = {};
   if (ok) {
-    vTaskDelay(pdMS_TO_TICKS(chips::kShtc3MeasureMs));
+    vTaskDelay(pdMS_TO_TICKS(chips::kShtc3MeasureMs) + 1);
     ok = i2c_master_receive(g_shtc3, raw, sizeof raw, kTimeoutMs) == ESP_OK && chips::shtc3_decode(raw, t, rh);
   }
   shtc3_command(chips::kShtc3Sleep);  // ~0.3 uA between readings

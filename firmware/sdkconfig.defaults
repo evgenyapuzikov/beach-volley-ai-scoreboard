@@ -52,11 +52,9 @@ CONFIG_LWIP_MAX_SOCKETS=20
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 
 # ---- Voice (ESP-SR, Phase 4C step 3) ------------------------------------------
-# Wake word "Hi ESP" (WakeNet 9) and English on-board commands (MultiNet 7,
-# phrases from prompts/commands.json); srmodels.bin goes to the "model"
-# partition. Other English wake words: "Hey Buddy" (SR_WN_WN10_EN_HEYBUDDY),
-# "Hey Nova", "Computer", "Jarvis".
-CONFIG_SR_WN_WN9_HIESP=y
+# English on-board commands (MultiNet 7, phrases from prompts/commands.json);
+# srmodels.bin goes to the "model" partition. No WakeNet model: the wake word
+# is our "Hey Beach Ref" (microWakeWord, components/voice_agent/models).
 CONFIG_SR_MN_CN_NONE=y
 CONFIG_SR_MN_EN_MULTINET7_QUANT=y
 # ESP-SR makes many 4-16 KB allocations; with the default threshold (16 KB)
