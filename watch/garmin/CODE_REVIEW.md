@@ -27,7 +27,7 @@ which includes the match clock `el`, so a State frame arrives every second).
 
 | # | Item | Status | What was done, or why not |
 |---|---|---|---|
-| 1 | SETUP has no timeout | **Fixed** | `:setup` timer (10 s) from entering SETUP; HELLO's `:reply` timer replaces it; on expiry `retryLater()`. |
+| 1 | SETUP has no timeout | **Fixed** | `:setup` timer from entering SETUP; HELLO's `:reply` timer replaces it; on expiry `retryLater()`. 1.10.4 used 10 s, which broke connecting on an Instinct 2: the watch reports the link before its 7+ s service discovery, so setup took longer (board log: given up 10.0 s after link up). **1.10.5: 30 s**, like the connect timeout. |
 | 2 | Info read every second | **Fixed** | Read only when score, sets or winner changed (a numeric key of `a`, `b`, `sa + sb`, `win`), or 15 s after the last read while the condition holds (catches Info-only changes such as names or `tq`). The key is set at READY, since setup just read Info. |
 | 3 | Queued write / `sync` ack race | **Fixed** | A State frame counts as the ack only when no write is queued; `:reply` restarts when the queued write actually goes out in `next()`. |
 | 4 | Sea misses a game that started while under water | **Fixed** | GAME ON / YOUR GAME also when the board is not waiting and `tg` differs from the previous state's. |

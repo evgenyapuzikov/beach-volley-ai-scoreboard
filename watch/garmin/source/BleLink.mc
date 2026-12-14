@@ -39,7 +39,10 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     const SCAN_MS = 8000;    // looking for the board: scan this long ...
     const PAUSE_MS = 12000;  // ... then rest this long
     const CONNECT_MS = 30000;  // found but not connected by then: search again (an Instinct 2 takes 7+ s to discover the services)
-    const SETUP_MS = 10000;    // subscribe + Info read not done by then: connect again
+    // Setup (subscribe, Info, HELLO) not done by then: connect again. Counted
+    // from the link coming up, so it includes service discovery (7+ s on an
+    // Instinct 2) and the first requests at a 1 s connection interval.
+    const SETUP_MS = 30000;
     const INFO_MS = 15000;     // Info re-read at most this often while nothing changes
 
     var linkState as Number = IDLE;
