@@ -425,7 +425,10 @@ held up for those seconds.
    hand: `esptool write-flash 0x1020000 build/srmodels/srmodels.bin`. Memory: ESP-SR adds ~43 KB static
    and ~85 KB at start in internal RAM even with
    `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096` and its task stacks in PSRAM:
-   internal free after start is ~48 KB (was ~150 KB). The app is 5.4 MB of
+   internal free after start is ~48 KB (was ~150 KB). Since 2026-12-14
+   (no WakeNet, threshold 512 instead of 4096) the board idles at ~68 KB
+   internal free with the panel, Wi-Fi and Bluetooth running (lowest
+   39.8 KB, at boot). The app is 5.4 MB of
    the 6 MB slot. While the listener runs, `GET /debug/mic` copies its
    stream (`AudioIo::stream_read`). Tested with the Windows voices from a
    laptop speaker: "point left / right", "score", "undo" all ran.
