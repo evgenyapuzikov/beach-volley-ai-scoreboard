@@ -1,6 +1,21 @@
-# Garmin Watch App Code Review (`v1.10.3`)
+# Garmin Watch App Code Review (`v1.10.3` → `v1.10.4`)
 
-Code review of `watch/garmin/` at `v1.10.3` (`391dd2a` / `ed05808`), covering current open bugs and enhancements. The resolved `v1.10.1` → `v1.10.2` review is archived below.
+Code review of `watch/garmin/` at `v1.10.3` (`391dd2a` / `ed05808`). All its
+bugs are resolved in **1.10.4** (PR #94, merged at `4a88213`) except #6 (not
+changed, reason below); the resolved `v1.10.1` → `v1.10.2` review is archived
+at the end.
+
+## Current state (`4a88213`, 2026-12-14)
+
+* **Open bugs:** none.
+* **Open enhancements:** sea ring buffer (not done, code size).
+* **Release:** 1.10.4 store build (78 models) is ready; store upload and
+  on-watch tests are done by the owner.
+* **Not yet verified on hardware:** the Bluetooth changes (#1, #2, #3, #8,
+  no 20 s sync over Bluetooth) need a test with a watch and the board. The
+  board runs firmware `4a88213` (advertising `BR-1050`).
+* **Code size:** the Instinct 2 release build has 49 B left of the 63,000 B
+  budget; the next feature for that model needs a trim first.
 
 ---
 
@@ -32,7 +47,7 @@ budget); 20/20 unit tests; store build 78/78 models, 0 warnings.
 
 ---
 
-## Current Bugs (`v1.10.3`)
+## Original Findings (`v1.10.3`, all resolved above)
 
 ### High Severity
 
@@ -77,7 +92,7 @@ budget); 20/20 unit tests; store build 78/78 models, 0 warnings.
 
 ---
 
-## Current Enhancements (`v1.10.3`)
+## Original Enhancements (`v1.10.3`)
 
 1. **Disable periodic 20 s `sync()` polling in BLE mode:** [`source/BoardClient.mc`](source/BoardClient.mc#L699-L701) still sends `OP_SYNC` every 20 s (`SYNC_DEFAULT_S`) over BLE even though the board pushes `State` notifications on every change and clock tick (and the 4 s supervision timeout catches drops). Gating the periodic poll with `_ble == null` saves GATT traffic and watch battery.
 2. **Replace 90-element `_samples.slice(1, null)` copy in `SeaView` with a ring buffer:** [`source/Sea.mc`](source/Sea.mc#L64-L67) allocates and copies a new 90-element `Array<Number>` every 20 seconds once the 30-minute window fills, creating avoidable GC/heap churn on memory-tight watches like Instinct 2.
