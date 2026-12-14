@@ -136,6 +136,14 @@ and the page hides the section.
     bytes, before anything is written), an incomplete upload, or an image
     that fails its checksum / SHA-256 at the end. **413**: larger than the
     slot. **500**: flash error. The running firmware stays in every case.
+  - Refused before any of the body is read (401, 403, 413, an update
+    still on trial): the answer has `Connection: close` and the board drops
+    the connection instead of reading megabytes it would throw away, so a
+    client still sending may see the connection reset instead of the answer.
+    Log in first (the admin page checks `GET /firmware`). Refused while the
+    image streams in (400): answered normally once the rest is read.
+  - Any other request with a body over 16 KB: **413** and the connection is
+    closed the same way.
   - The new firmware boots **on trial**: it is kept once it has run for 60 s
     with the network up; if it crashes, hangs or cannot start the network
     before that, the board goes back to the previous firmware by itself.
@@ -252,7 +260,12 @@ uses these (provider, model, key) when a key is set
 
 - `GET /wifi` → `{status: {mode, connected_ssid, ip, hostname}, networks:
   [{ssid, priority, has_password}]}` (highest priority first, max 5).
-- `GET /wifi/scan` → `{networks: [{ssid, rssi, secure}]}`.
+- `GET /wifi/scan` → `{networks: [{ssid, rssi, secure}], scanning}`. The board
+  scans in the background (~2-3 s) and answers at once: `networks` are the
+  last finished scan's (empty before the first), `scanning: true` means a
+  scan is running, so ask again (about every second) until it is `false`.
+  Results younger than 5 s are returned without a new scan. The simulator
+  answers at once with `scanning: false`.
 - `POST /wifi/networks {ssid, password, priority?}`: password empty (open) or
   8–63 chars; priority 0–9; replaces a network with the same SSID.
 - `DELETE /wifi/networks/{ssid}`.

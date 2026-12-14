@@ -52,7 +52,8 @@ class AudioIo {
   /// Plays 16 kHz mono samples to the end.
   bool play(const int16_t* mono, std::size_t samples);
   bool play(const std::vector<int16_t>& mono) { return play(mono.data(), mono.size()); }
-  /// Plays in a short-lived task (returns at once); false if no task.
+  /// Plays on a worker task (one, created on first use, stack in PSRAM) and
+  /// returns at once; false while an earlier one has not finished.
   bool play_async(std::vector<int16_t> mono, uint32_t delay_ms = 0);
 
   /// Records `frames` frames (kInChannels x int16 each) into `out`.
@@ -70,6 +71,14 @@ class AudioIo {
   void* speaker_ = nullptr;  // esp_codec_dev_handle_t
   void* mics_ = nullptr;
   bool read_i2s(int16_t* out, std::size_t frames);
+  static void play_worker(void* self);
+
+  // play_async(): one clip waiting or playing at a time.
+  std::mutex job_mu_;
+  bool job_busy_ = false;
+  std::vector<int16_t> job_mono_;
+  uint32_t job_delay_ms_ = 0;
+  void* worker_ = nullptr;  // TaskHandle_t
 
   std::mutex out_mu_;
   std::mutex in_mu_;

@@ -7,6 +7,7 @@
 // read over USB: `idf.py coredump-info` (docs/firmware.md, "Debugging").
 #include <cinttypes>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -17,6 +18,8 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "internal.hpp"
 #include "match_engine/json_writer.hpp"
 #include "sdkconfig.h"
@@ -33,9 +36,23 @@ namespace {
 constexpr std::size_t kLogBytes = 16 * 1024;
 admin::LogRing* g_ring = nullptr;
 vprintf_like_t g_serial = nullptr;  // the previous output (UART / USB console)
+constexpr uintptr_t kRingStackNeed = 1536;  // line buffer + vsnprintf, with margin
+
+/// Whether this log call may also go to the ring: a task (not an interrupt,
+/// the scheduler running: LogRing takes a mutex) with stack to spare for
+/// the line buffer and vsnprintf. Otherwise the line only goes to serial.
+bool ring_ok() {
+  if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING || xPortInIsrContext()) return false;
+  const StackType_t* start = xTaskGetStackStart(nullptr);
+  if (!start) return false;
+  uint8_t here = 0;
+  const uintptr_t sp = reinterpret_cast<uintptr_t>(&here);
+  const uintptr_t low = reinterpret_cast<uintptr_t>(start);  // the stack grows down to here
+  return sp > low && sp - low > kRingStackNeed;
+}
 
 int capture_vprintf(const char* fmt, va_list args) {
-  if (g_ring) {
+  if (g_ring && ring_ok()) {
     char line[192];  // small: log calls come from tasks with small stacks
     va_list copy;
     va_copy(copy, args);

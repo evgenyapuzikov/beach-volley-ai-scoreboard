@@ -6,7 +6,8 @@
 // memory is the caller's (PSRAM on the board).
 //
 // Keeps whole lines: when full, the oldest lines go. ANSI colour codes and
-// carriage returns are dropped. Thread-safe.
+// carriage returns are dropped (a code is complete within one append()).
+// Thread-safe (a mutex: not for interrupts or before the scheduler runs).
 //
 // HARD RULE: pure C++17, no ESP-IDF / FreeRTOS headers.
 #pragma once
@@ -33,12 +34,13 @@ class LogRing {
  private:
   void put(char c);
 
+  static constexpr std::size_t kMaxEscape = 16;  // longer: not a colour code, stop skipping
+
   mutable std::mutex mu_;
   char* buf_;
   std::size_t cap_;
   std::size_t head_ = 0;  // next write position
   std::size_t size_ = 0;  // bytes stored (<= cap_)
-  bool in_escape_ = false;
 };
 
 }  // namespace beachref::admin

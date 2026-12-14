@@ -1013,7 +1013,7 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
       w.begin_object().kv("ok", true).key("networks").begin_array();
       for (const ScanResult& r : p_.network->scan())
         w.begin_object().kv("ssid", r.ssid).kv("rssi", r.rssi).kv("secure", r.secure).end_object();
-      w.end_array().end_object();
+      w.end_array().kv("scanning", p_.network->scanning()).end_object();
       return json_response(200, std::move(w).str());
     }
     if (m == "POST" && parts.size() == 2 && parts[1] == "networks") {

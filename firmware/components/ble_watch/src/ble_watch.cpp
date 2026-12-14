@@ -280,6 +280,15 @@ void on_sync() {
 
 void on_reset(int reason) { ESP_LOGW(kTag, "host reset (%d)", reason); }
 
+/// Advertising is changed only on the NimBLE host task (gap_event, on_sync
+/// and this event): the notify task posts it when the pairing flag changed.
+ble_npl_event g_readvertise;
+void readvertise(ble_npl_event* /*ev*/) {
+  if (!ble_hs_synced()) return;  // on_sync advertises
+  ble_gap_adv_stop();
+  advertise();
+}
+
 void host_task(void*) {
   mem::prefer_psram_for_this_task();  // intents run tools (JSON) from here
   nimble_port_run();  // returns only after nimble_port_stop()
@@ -304,10 +313,8 @@ void notify_task(void*) {
       const Frame f = g_port.state(c.handle);
       if (!c.sent || f != c.last) notify(c.handle, f);
     }
-    if (++ticks % 7 == 0 && g_port.pairing_open && g_port.pairing_open() != g_adv_pairing.load()) {
-      ble_gap_adv_stop();
-      advertise();
-    }
+    if (++ticks % 7 == 0 && g_port.pairing_open && g_port.pairing_open() != g_adv_pairing.load())
+      ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &g_readvertise);  // queued once at most
   }
 }
 
@@ -349,13 +356,17 @@ bool start(Port port) {
     nimble_port_deinit();  // give the controller's memory back
     return false;
   }
-  nimble_port_freertos_init(host_task);
-  // Stack in PSRAM: the task only reads frames (no flash access).
+  ble_npl_event_init(&g_readvertise, readvertise, nullptr);
+  // Before the host task: if it cannot start, NimBLE is not running yet and
+  // goes back like above. Stack in PSRAM: the task only reads frames (no
+  // flash access).
   if (xTaskCreatePinnedToCoreWithCaps(notify_task, "ble_notify", 4096, nullptr, 2, nullptr, 0, MALLOC_CAP_SPIRAM) !=
       pdPASS) {
     ESP_LOGE(kTag, "cannot start the notify task");
+    nimble_port_deinit();
     return false;
   }
+  nimble_port_freertos_init(host_task);
   return true;
 }
 

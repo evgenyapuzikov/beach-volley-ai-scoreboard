@@ -237,8 +237,16 @@ def smoke(build_dir: Path, port: int) -> int:
         app = (build_dir / "beachref.bin").read_bytes()
         status, raw, _ = board.http("POST", "/api/v1/firmware", cookie=session, raw=bytes([0x7F]) + b"ELF" + app[4:8192])
         check(status == 400, "a file that is not an app image is refused")
-        status, raw, _ = board.http("POST", "/api/v1/firmware", raw=app)
-        check(status == 401, "upload needs the PIN")
+        # Refused before reading: answered and closed, not drained, so the
+        # client may see the reset instead of the 401 while still sending.
+        started = time.time()
+        try:
+            status, raw, _ = board.http("POST", "/api/v1/firmware", raw=app)
+        except (ConnectionError, urllib.error.URLError):
+            status = 0
+        check(status in (401, 0), f"upload needs the PIN ({status or 'connection closed'})")
+        status, r, _ = board.json("GET", "/api/v1/status")
+        check(status == 200 and time.time() - started < 10, "refused upload not drained: the board answers at once")
         mark = board.log_size()
         status, raw, _ = board.http("POST", "/api/v1/firmware", cookie=session, raw=app)
         check(status == 200 and json.loads(raw)["restarting"], f"upload {len(app)} bytes")

@@ -526,7 +526,8 @@ function postFirmware(file) {
       try { data = JSON.parse(x.responseText); } catch (e) { data = { ok: false, error: x.statusText }; }
       resolve({ status: x.status, data });
     };
-    x.onerror = () => resolve({ status: 0, data: { ok: false, error: "connection lost during the upload" } });
+    // The board drops the connection when it refuses an upload before reading it (no PIN, too big).
+    x.onerror = () => resolve({ status: 0, data: { ok: false, error: "the board closed the connection: check the PIN and the file, then try again" } });
     x.send(file);
   });
 }
@@ -561,6 +562,8 @@ async function installFirmware() {
   if (!file) return;
   if (fwInfo && file.size > fwInfo.max_size) return toast("File too large for the app slot");
   if (!confirm(`Install ${file.name} (${Math.round(file.size / 1024)} KB)? The board restarts; a match in progress is lost.`)) return;
+  // Log in first if the session ran out: a refused upload is cut off, not answered with 401.
+  if (!(await tryApi("GET", "/firmware"))) return;
   const bar = $("fwProgress");
   $("fwInstall").disabled = true;
   bar.hidden = false;
@@ -710,7 +713,14 @@ function wire() {
     if (ok) { e.target.reset(); toast("Network saved"); loadWifi(); }
   };
   $("scan").onclick = async () => {
-    const r = await tryApi("GET", "/wifi/scan");
+    // The board scans in the background ("scanning": true): ask again until it is done.
+    $("scan").disabled = true;
+    let r = await tryApi("GET", "/wifi/scan");
+    for (let i = 0; r && r.scanning && i < 8; i++) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      r = await tryApi("GET", "/wifi/scan");
+    }
+    $("scan").disabled = false;
     if (!r) return;
     $("wifiScan").innerHTML = r.networks.map((n) => `<option value="${esc(n.ssid)}">${n.rssi} dBm${n.secure ? "" : " · open"}</option>`).join("");
     // Also as buttons: phone browsers hardly show a datalist.

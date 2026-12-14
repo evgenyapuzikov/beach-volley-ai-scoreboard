@@ -451,7 +451,9 @@ TEST_F(AdminCoreTest, WifiNetworks) {
   EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/N0").status, 200);
   EXPECT_EQ(req("POST", "/api/v1/wifi/networks", R"({"ssid":"Cafe/Bar"})").status, 200);
   EXPECT_EQ(req("DELETE", "/api/v1/wifi/networks/Cafe%2FBar").status, 200);
-  EXPECT_EQ(parse(req("GET", "/api/v1/wifi/scan")).get("networks")->items.size(), 1u);
+  const auto scan = parse(req("GET", "/api/v1/wifi/scan"));
+  EXPECT_EQ(scan.get("networks")->items.size(), 1u);
+  EXPECT_FALSE(scan.get("scanning")->boolean);  // the fake scans at once
 }
 
 TEST_F(AdminCoreTest, PlayersRoutes) {
