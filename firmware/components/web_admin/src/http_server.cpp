@@ -124,10 +124,37 @@ esp_err_t serve_static(httpd_req_t* req, const StaticFile& f) {
 
 /// Captive portal: phones probe fixed URLs on other hosts; anything that is
 /// not ours goes to the admin page. iOS needs a body to show the portal.
+/// An address as text, IPv4-mapped IPv6 ("::ffff:4.3.2.2") shown as plain
+/// IPv4 (the server's sockets are IPv6, lwIP with IPv6 on). "" if unknown.
+std::string addr_text(const sockaddr_storage& addr) {
+  char buf[INET6_ADDRSTRLEN] = {};
+  const char* text = nullptr;
+  if (addr.ss_family == AF_INET)
+    text = inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(&addr)->sin_addr, buf, sizeof buf);
+  else if (addr.ss_family == AF_INET6)
+    text = inet_ntop(AF_INET6, &reinterpret_cast<const sockaddr_in6*>(&addr)->sin6_addr, buf, sizeof buf);
+  if (!text) return {};
+  constexpr const char kMapped[] = "::ffff:";
+  constexpr std::size_t kMappedLen = sizeof kMapped - 1;
+  if (strncasecmp(buf, kMapped, kMappedLen) == 0 && std::strchr(buf + kMappedLen, '.')) return buf + kMappedLen;
+  return buf;
+}
+
+/// The board's own address on this connection (the one the client dialled).
+std::string local_text(int fd) {
+  sockaddr_storage addr{};
+  socklen_t len = sizeof addr;
+  if (fd < 0 || getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) return {};
+  return addr_text(addr);
+}
+
 esp_err_t redirect_to_page(httpd_req_t* req) {
   const std::string host = header(req, "Host");
-  const bool ours = host.empty() || host == kSetupIpText ||
-                    host.rfind(CONFIG_BEACHREF_HOSTNAME, 0) == 0 || std::isdigit(static_cast<unsigned char>(host[0]));
+  const std::string host_only = host.substr(0, host.rfind(':') == std::string::npos ? host.size() : host.rfind(':'));
+  // Ours: our name, or the address this connection came in on (typed by
+  // hand: the STA IP or 4.3.2.1), not just any IP-looking host.
+  const bool ours = host.empty() || host_only == kSetupIpText || host.rfind(CONFIG_BEACHREF_HOSTNAME, 0) == 0 ||
+                    host_only == local_text(httpd_req_to_sockfd(req));
   // Which connectivity probes phones send (Android generate_204, Apple
   // hotspot-detect, Windows connecttest, ...): each host once per boot.
   if (!ours) {
@@ -151,21 +178,10 @@ esp_err_t redirect_to_page(httpd_req_t* req) {
 /// (lwIP with IPv6 on), so IPv4 peers arrive as "::ffff:4.3.2.2": shown and
 /// compared as plain IPv4.
 std::string peer_text(int fd) {
-  if (fd < 0) return {};
   sockaddr_storage addr{};
   socklen_t len = sizeof addr;
-  if (getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) return {};
-  char buf[INET6_ADDRSTRLEN] = {};
-  const char* text = nullptr;
-  if (addr.ss_family == AF_INET)
-    text = inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(&addr)->sin_addr, buf, sizeof buf);
-  else if (addr.ss_family == AF_INET6)
-    text = inet_ntop(AF_INET6, &reinterpret_cast<const sockaddr_in6*>(&addr)->sin6_addr, buf, sizeof buf);
-  if (!text) return {};
-  constexpr const char kMapped[] = "::ffff:";
-  constexpr std::size_t kMappedLen = sizeof kMapped - 1;
-  if (strncasecmp(buf, kMapped, kMappedLen) == 0 && std::strchr(buf + kMappedLen, '.')) return buf + kMappedLen;
-  return buf;
+  if (fd < 0 || getpeername(fd, reinterpret_cast<sockaddr*>(&addr), &len) != 0) return {};
+  return addr_text(addr);
 }
 
 /// Setup hotspot clients (4.3.2.x): connections and requests, the first

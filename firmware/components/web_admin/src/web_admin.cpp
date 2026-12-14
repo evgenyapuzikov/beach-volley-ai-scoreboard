@@ -23,6 +23,8 @@ void start_mdns() {
   if (err != ESP_OK) ESP_LOGW(kTag, "mDNS: %s (use the IP address instead)", esp_err_to_name(err));
 }
 
+bool g_network_ok = false;  // start() got the network up (for the firmware trial)
+
 }  // namespace
 
 bool start(const Deps& deps) {
@@ -56,8 +58,15 @@ bool start(const Deps& deps) {
   ok = start_dns_server(&link);  // captive portal for the setup hotspot
 #endif
   ok = start_http_server(&admin, deps.match, &link, &updater) && ok;
-  confirm_firmware(ok);
+  g_network_ok = ok;
   return ok;
+}
+
+void start_firmware_trial(bool others_ok) {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  confirm_firmware(g_network_ok && others_ok);
 }
 
 void on_tool_result(const std::string& result_json) {

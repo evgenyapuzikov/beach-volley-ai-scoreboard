@@ -51,8 +51,14 @@ void log_boot_reason();
 
 /// Mounts storage, creates the admin core and starts Wi-Fi, DNS, mDNS, SNTP
 /// and the HTTP server. NVS must be initialized. Returns false if a required
-/// part failed (logged).
+/// part failed (logged). A new firmware (update over Wi-Fi) that cannot start
+/// the network goes back to the previous one at once.
 bool start(const Deps& deps);
+
+/// After everything else has started (panel, Bluetooth): a new firmware goes
+/// on its 60 s trial if the network and `others_ok` are fine, otherwise back
+/// to the previous firmware. Once per boot; no effect on a confirmed one.
+void start_firmware_trial(bool others_ok);
 
 /// Held by the firmware updater around each of its flash accesses (admin
 /// page, Settings -> Firmware update). The QEMU screen takes it while it

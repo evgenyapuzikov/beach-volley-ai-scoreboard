@@ -33,6 +33,25 @@ void* allocate(std::size_t n) {
   return p;
 }
 
+/// Over-aligned types (alignas above the default): the same choice of heap.
+/// heap_caps_free() (std::free) takes aligned blocks too.
+void* try_allocate_aligned(std::size_t n, std::align_val_t al) {
+  if (n == 0) n = 1;
+  const auto align = static_cast<std::size_t>(al);
+  void* p = nullptr;
+  if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED &&
+      pvTaskGetThreadLocalStoragePointer(nullptr, kSlot) == &g_marker)
+    p = heap_caps_aligned_alloc(align, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!p) p = heap_caps_aligned_alloc(align, n, MALLOC_CAP_DEFAULT);
+  return p;
+}
+
+void* allocate_aligned(std::size_t n, std::align_val_t al) {
+  void* p = try_allocate_aligned(n, al);
+  if (!p) abort();
+  return p;
+}
+
 }  // namespace
 
 namespace beachref::mem {
@@ -57,3 +76,18 @@ void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
+
+void* operator new(std::size_t n, std::align_val_t al) { return allocate_aligned(n, al); }
+void* operator new[](std::size_t n, std::align_val_t al) { return allocate_aligned(n, al); }
+void* operator new(std::size_t n, std::align_val_t al, const std::nothrow_t&) noexcept {
+  return try_allocate_aligned(n, al);
+}
+void* operator new[](std::size_t n, std::align_val_t al, const std::nothrow_t&) noexcept {
+  return try_allocate_aligned(n, al);
+}
+void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { std::free(p); }
+void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { std::free(p); }

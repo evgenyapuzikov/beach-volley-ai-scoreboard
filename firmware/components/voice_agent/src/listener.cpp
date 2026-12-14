@@ -76,14 +76,20 @@ bool Listener::begin(AudioIo* audio, const CommandSet& commands, Callbacks callb
   char* mn_name = esp_srmodel_filter(models, ESP_MN_PREFIX, ESP_MN_ENGLISH);
   const esp_mn_iface_t* mn = mn_name ? esp_mn_handle_from_name(mn_name) : nullptr;
   model_iface_data_t* mn_data = mn ? mn->create(mn_name, kListenMs) : nullptr;
+  // Without MultiNet the front end is of no use: give both back.
+  auto give_back = [&] {
+    if (mn_data) mn->destroy(mn_data);
+    afe->destroy(afe_data);
+    return false;
+  };
   if (!mn_data) {
     ESP_LOGE(kTag, "no English command model (MultiNet)");
-    return false;
+    return give_back();
   }
   if (mn->get_samp_chunksize(mn_data) != afe->get_fetch_chunksize(afe_data)) {
     ESP_LOGE(kTag, "chunk sizes differ: MultiNet %d, front end %d", mn->get_samp_chunksize(mn_data),
              afe->get_fetch_chunksize(afe_data));
-    return false;
+    return give_back();
   }
 
   // Every phrase of prompts/commands.json; MultiNet ids index ids_.

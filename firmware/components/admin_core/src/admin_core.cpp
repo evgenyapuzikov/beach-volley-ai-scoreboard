@@ -741,11 +741,8 @@ HttpResponse AdminCore::route(const HttpRequest& req, const std::string& route_p
     if (parts.size() == 2 && (parts[1] == "sound" || parts[1] == "mic")) {
       if (!p_.diagnostics->has_audio()) return error(404, "no audio on this board");
       if (parts[1] == "sound" && m == "POST") {
-        JsonValue body;
-        HttpResponse err;
-        if (!body_object(req.body, &body, &err)) return err;
         std::string sound = "whistle";
-        if (const JsonValue* s = body.get("sound")) {
+        if (const JsonValue* s = data.get("sound")) {  // the body, parsed above
           if (!s->is(JsonValue::Type::String)) return error(400, "sound must be a string");
           sound = s->text;
         }

@@ -3,8 +3,9 @@
 // Firmware updates over Wi-Fi (docs/firmware.md, "Update over Wi-Fi"): the
 // admin page uploads beachref.bin into the app slot that is not running
 // (ota_0 / ota_1), the board restarts into it, and the new firmware has to
-// prove itself: it is confirmed once it has run for a minute with the network
-// up (confirm_firmware). A crash, a watchdog reset or a power cut before
+// prove itself: it is confirmed once it has run for a minute after starting
+// the network, the panel and Bluetooth (start_firmware_trial ->
+// confirm_firmware); if one of them fails, it goes back at once. A crash, a watchdog reset or a power cut before
 // that makes the bootloader start the previous firmware again
 // (CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE). The checks on the upload itself
 // are admin_core's (FirmwareUpload, host-tested).
@@ -213,7 +214,7 @@ void confirm_firmware(bool started_ok) {
     return;
   }
   if (!started_ok) {
-    ESP_LOGE(kTag, "new firmware could not start the network: going back to the previous one");
+    ESP_LOGE(kTag, "new firmware could not start everything (network, panel, Bluetooth): going back to the previous one");
     esp_ota_mark_app_invalid_rollback_and_reboot();
     return;  // only if there is nothing to go back to
   }

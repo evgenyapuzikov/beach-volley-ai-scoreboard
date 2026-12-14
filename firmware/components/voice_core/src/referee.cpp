@@ -227,9 +227,12 @@ std::vector<Span> score_pairs(const std::string& s) {
 std::vector<Span> team_numbers(const std::string& s, const std::string& name, int team) {
   std::vector<Span> out;
   if (name.empty()) return out;
+  auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
   for (std::size_t at = 0; at + name.size() <= s.size(); ++at) {
     if (!starts_with_ci(s, at, name)) continue;
     const std::size_t after = at + name.size();
+    // The whole name, not part of a word: "Red" is not in "scored 3".
+    if ((at > 0 && word(s[at - 1])) || (after < s.size() && word(s[after]))) continue;
     std::size_t p = after;
     while (p < s.size() && space(s[p])) ++p;
     // With a joining word or mark: "Sharks, 12", "Sharks have 12".
