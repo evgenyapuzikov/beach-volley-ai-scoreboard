@@ -97,11 +97,14 @@ bool post_once(const std::string& url, const std::vector<std::pair<std::string, 
     return false;
   }
   reply->status = esp_http_client_get_status_code(g_conn);
-  char buf[2048];
-  for (;;) {
-    const int n = esp_http_client_read(g_conn, buf, sizeof buf);
+  for (;;) {  // straight into the reply (PSRAM), no buffer on the stack
+    constexpr std::size_t kChunk = 2048;
+    std::string& body_in = reply->body;
+    const std::size_t had = body_in.size();
+    body_in.resize(had + kChunk);
+    const int n = esp_http_client_read(g_conn, &body_in[had], static_cast<int>(kChunk));
+    body_in.resize(had + static_cast<std::size_t>(n > 0 ? n : 0));
     if (n <= 0) break;
-    reply->body.append(buf, static_cast<std::size_t>(n));
   }
   // Keep the connection only when the answer was read to its end.
   if (!esp_http_client_is_complete_data_received(g_conn)) drop_connection();
