@@ -150,3 +150,18 @@ build 78/78 models, 0 warnings.
 #### Follow-up check on 1.10.2 (Fixed)
 
 * **`Recorder.update()` swim-lap overwrite while `_lapOnResume == true`** and **dead `_points` assignment in `LocalBoard.initialize()`**: both **fixed** in 1.10.2.
+
+#### Review of 2026-12-22 (Fixed in 1.10.6)
+
+Unit tests pass; the Bluetooth changes are not yet tested with a watch and the board.
+
+| Bug | Fix |
+|---|---|
+| START could never pair again after the board forgot the watch | The watch always sends PAIR (a paired watch: same as HELLO); "say: pair watch" when pairing is closed |
+| Queued points could go to another board; a late web reply was taken after a mode change | `dropBoard()` clears state and queue; replies are matched to their request |
+| End-of-break buzz missed over Bluetooth; false one from a saved state at start | Checked before each new state; countdowns are not restored |
+| No lap between two matches | A new match after an automatic pause starts a lap; an undone final point does not |
+| SEARCHING stuck when a setting changed during Find board | Settings are loaded when the search ends |
+| `seq` restarted at 0 after an app data reset | Starts from the clock |
+
+Instinct 2 release build: 61,658 B static (1,342 B under the budget).

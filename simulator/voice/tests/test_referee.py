@@ -23,7 +23,7 @@ sys.path.insert(0, str(VOICE.parent))
 import server  # noqa: E402
 from board import Board  # noqa: E402
 from harness import load_dotenv  # noqa: E402
-from llm import Reply  # noqa: E402
+from llm import Reply, ToolCall  # noqa: E402
 from provider_fake import FakeProvider, call  # noqa: E402
 from referee import (MAX_TOOL_ROUNDS, MEMORY_TURNS, PROMPTS, Referee, load_persona,  # noqa: E402
                      load_tools, score_violations, system_prompt)
@@ -72,6 +72,23 @@ class ScoreGuardTest(unittest.TestCase):
         self.assertTrue(score_violations("Sharks 13, Gulls 10.", self.STATUS))
         self.assertTrue(score_violations("That makes it 11-10.", self.STATUS))
         self.assertTrue(score_violations("gulls 9", self.STATUS))
+
+    def test_numbers_that_are_not_the_score(self):
+        for text in ("Sharks 12, Gulls 10. Sets: Sharks 1, Gulls 0.",
+                     "Set 1: 12-10, Sharks lead.",
+                     "Sharks have 1 timeout left, 2:30 left in the break.",
+                     "Sharks won 3 points in a row; Gulls 4 in a row.",
+                     "Point Gulls, 12-10. We do it 4 all the time."):
+            self.assertEqual(score_violations(text, self.STATUS), [], text)
+        for text in ("12 — 11", "12 − 11", "It is 9 all!", "9-all", "Set 1: 12-11", "Sharks have 1"):
+            self.assertEqual(len(score_violations(text, self.STATUS)), 1, text)
+
+    def test_default_team_names(self):
+        status = {**self.STATUS, "teams": {"A": "Team 1", "B": "Team 2"}}
+        for text in ("Team 1 12, Team 2 10.", "Team 1: 12, Team 2: 10", "Team 1, 12-10."):
+            self.assertEqual(score_violations(text, status), [], text)
+        self.assertTrue(score_violations("Team 1: 13", status))
+        self.assertTrue(score_violations("Team 1, 13-10.", status))
 
     def test_known_set_results_allowed(self):
         self.assertEqual(score_violations("They took set one 21-18.", self.STATUS, [(21, 18)]), [])
@@ -143,6 +160,23 @@ class RefereeTest(unittest.TestCase):
         res = self.ref.turn(text="what's the score?")
         self.assertTrue(res.guarded)
         self.assertIn("Sharks 0, Gulls 0.", res.text)
+
+    def test_no_answer_after_the_tools_says_what_they_did(self):
+        self.fake.add(Reply(calls=[call("add_point", team="A")]), TimeoutError("down"))
+        res = self.ref.turn(text="point Sharks")
+        self.assertEqual(self.board.status()["score"], {"A": 1, "B": 0})
+        self.assertIn("Sharks 1, Gulls 0.", res.text)
+        self.fake.add(TimeoutError("down"))
+        with self.assertRaises(TimeoutError):  # nothing happened: the caller reports it
+            self.ref.turn(text="point Sharks")
+
+    def test_unreadable_tool_arguments_run_nothing(self):
+        bad = ToolCall(name="start_timeout", args={}, error="arguments are not valid JSON")
+        self.fake.add(Reply(calls=[bad]), Reply(text="Say that again?"))
+        res = self.ref.turn(text="time out")
+        self.assertEqual(res.tool_calls[0]["result"],
+                         {"ok": False, "tool": "start_timeout", "error": "arguments are not valid JSON"})
+        self.assertEqual(res.text, "Say that again?")
 
     def test_tool_error_is_passed_back(self):
         self.fake.add(Reply(calls=[call("add_point", team="C")]), Reply(text="Which team scored?"))

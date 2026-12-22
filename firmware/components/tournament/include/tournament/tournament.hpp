@@ -96,9 +96,10 @@ class Tournament {
 
   /// After every engine change: the engine's phase and score (team A = the
   /// left pair at the start of the game, B = the right pair). Records the
-  /// result when the game is won; an undo of the winning point before "next
-  /// game" reopens it. True if the tournament changed.
-  bool update(bool match_over, int score_a, int score_b);
+  /// result when the game is won; `undo` (the change was an undo) of the
+  /// winning point before "next game" reopens it. True if the tournament
+  /// changed.
+  bool update(bool match_over, int score_a, int score_b, bool undo = false);
 
   /// A match the tournament did not start took over the scoreboard: a game
   /// in progress goes back to waiting (not played), and the game just

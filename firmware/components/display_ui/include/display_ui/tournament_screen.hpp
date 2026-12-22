@@ -74,8 +74,9 @@ void render_tournament(ICanvas& canvas, const DisplayModel& model, const Tournam
 /// sequence and the marquees run from there).
 class TournamentScreen {
  public:
-  /// Latest view (every frame or after every change). A different screen or
-  /// game restarts the clock; changed text alone does not.
+  /// Latest view (every frame or after every change). A different screen,
+  /// result or (while pairing) next game restarts the clock; changed text or
+  /// a reorder during the result does not.
   void set(const TournamentView& view, uint64_t now_ms);
   bool active() const { return view_.screen != TournamentView::Screen::None; }
   const TournamentView& view() const { return view_; }

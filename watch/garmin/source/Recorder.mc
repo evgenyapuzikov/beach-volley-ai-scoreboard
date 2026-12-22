@@ -300,6 +300,9 @@ class Recorder {
             }
         } else if (!over && _over) {
             if (_autoPaused && !isRecording()) {
+                // A new match (0-0 or so) starts a lap of its own; the final
+                // point undone goes on in the old one.
+                _lapOnResume = finished == 0 && a + b < 4;
                 resume();
             }
             _autoPaused = false;

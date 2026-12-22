@@ -87,10 +87,14 @@ class BoardClient {
     function initialize(recorder as Recorder?) {
         _recorder = recorder;
         var seq = Application.Storage.getValue("seq");
-        _seq = seq instanceof Number ? seq : 0;
+        _seq = seq instanceof Number ? seq : nowS();
         var saved = Application.Storage.getValue("state");
         if (saved instanceof Dictionary) {
+            // Saved when the app closed: its countdowns are long over.
+            saved.remove("tl");
+            saved.remove("bt");
             state = saved;
+            stateAtS = nowS();
         }
         _id = watchId();
         loadSettings();
@@ -175,10 +179,10 @@ class BoardClient {
     }
 
     function onFindDone(found as Dictionary) as Void {
-        _bleCode = -1;  // restart the link as the settings say
-        loadSettings();
         var cb = _onFound;
         _onFound = null;
+        _bleCode = -1;  // restart the link as the settings say
+        loadSettings();
         if (cb != null) {
             cb.invoke(found);
         }
@@ -186,10 +190,12 @@ class BoardClient {
 
     //! Use this board from now on; pair with it on the next connection.
     function chooseBoard(code as Number) as Void {
+        if (code != boardCode()) {
+            dropBoard();
+        }
         Application.Properties.setValue("BoardCode", code);
         Application.Properties.setValue("UseBoard", true);
         Application.Properties.setValue("UseBle", true);
-        Application.Storage.setValue("blePairPending", code);
         _bleCode = -1;
         loadSettings();
         WatchUi.requestUpdate();
@@ -198,13 +204,10 @@ class BoardClient {
     // ---- Bluetooth callbacks (BleLink) ----------------------------------------------
 
     function onBleReady(s as Dictionary) as Void {
-        Application.Storage.deleteValue("blePairPending");
         publish(s);
         status = ONLINE;
         _nextSyncS = nowS() + _syncEveryS;
-        if (status == ONLINE) {
-            pump();
-        }
+        pump();
         WatchUi.requestUpdate();
     }
 
@@ -234,12 +237,22 @@ class BoardClient {
     function onBleProblem(text as String) as Void {
         _inFlight = null;
         status = NOT_PAIRED;
-        showError(text.toUpper());
-        errorTone();
+        // Unknown to the board and its pairing is closed: say what to do.
+        showError(text.equals("pairing closed") ? Tr.t("say: pair watch") : shortError(text));
         WatchUi.requestUpdate();
     }
 
+    //! Another board or transport: its state and queued actions mean nothing now.
+    private function dropBoard() as Void {
+        state = null;
+        _queue = [] as Array<Dictionary>;
+        _inFlight = null;
+    }
+
     function loadSettings() as Void {
+        if (_onFound != null) {
+            return;  // the search goes on (SEARCHING waits for it); onFindDone loads them
+        }
         var url = Application.Properties.getValue("ServerUrl");
         var token = Application.Properties.getValue("Token");
         var newUrl = url instanceof String ? url : "";
@@ -249,7 +262,7 @@ class BoardClient {
         // Web mode: no URL, or another one: the old state means nothing here.
         // Bluetooth has no URL; its state stays (another board: below).
         if (!(useBle && code >= 0) && (newUrl.length() == 0 || (!newUrl.equals(_url) && _url.length() > 0))) {
-            state = null;
+            dropBoard();
             Application.Storage.deleteValue("state");
         }
         _url = newUrl;
@@ -270,10 +283,12 @@ class BoardClient {
             }
             if (_ble == null) {
                 _ble = new BleLink(self);
+                _queue = [] as Array<Dictionary>;
+                _inFlight = null;
             }
             if (_bleCode != code) {
                 if (_bleCode >= 0) {
-                    state = null;  // another board
+                    dropBoard();  // another board
                 }
                 _bleCode = code;
                 if (_launching) {
@@ -287,6 +302,7 @@ class BoardClient {
         }
         if (_ble != null) {
             (_ble as BleLink).stop();
+            dropBoard();
             _ble = null;
             _bleCode = -1;
             _bleStartSoon = false;
@@ -389,11 +405,7 @@ class BoardClient {
         if (s == null) {
             return false;
         }
-        var win = (s as Dictionary)["win"];  // "A" / "B" once won
-        if (win instanceof String) {
-            return true;
-        }
-        return false;
+        return ((s as Dictionary)["win"] instanceof String) as Boolean;
     }
     //! Who serves first, at 0-0 or between sets (then the next set starts).
     //! The board takes it as "settings" with only the team (first_server_team).
@@ -435,20 +447,18 @@ class BoardClient {
             case :points: return "LocalPoints";
             case :sets: return "LocalBestOf";
             case :switch: return "LocalSwitch";
-            case :players: return "LocalPlayers";
-            default: return "LocalFirstServe";
+            default: return "LocalPlayers";
         }
     }
 
     //! Current value as MatchSettings shows it (null = unknown).
     function currentSetting(key as Symbol) as Number? {
         if (_local != null) {
-            var fallback = 0;  // :first
+            var fallback = 2;  // :players
             switch (key) {
                 case :points: fallback = 21; break;
                 case :sets: fallback = 1; break;
                 case :switch: fallback = -1; break;
-                case :players: fallback = 2; break;
             }
             return intSetting(localKey(key), fallback);
         }
@@ -461,8 +471,7 @@ class BoardClient {
             case :points: field = "to"; break;
             case :sets: field = "bo"; break;
             case :switch: field = "si"; break;
-            case :players: field = "pp"; break;
-            default: return null;  // the board does not report its first server setting
+            default: field = "pp"; break;
         }
         var v = (s as Dictionary)[field];
         if (!(v instanceof Number)) {
@@ -484,7 +493,6 @@ class BoardClient {
             sync();
             return;
         }
-        var team = null;
         var extra = {};
         if (key == :points) {
             extra["win_points"] = value;
@@ -497,18 +505,15 @@ class BoardClient {
                 // -1 = standard (7 in sets to 21+, else 5), 0 = never, N = every N.
                 extra["side_switch_interval"] = value;
             }
-        } else if (key == :players) {
-            extra["players_per_team"] = value <= 1 ? 0 : value;
         } else {
-            team = value == 1 ? other(myTeam()) : myTeam();
+            extra["players_per_team"] = value <= 1 ? 0 : value;
         }
-        act("settings", team, extra);
+        act("settings", null, extra);
     }
 
     //! Starts (or restarts) the Bluetooth link to board _bleCode.
     private function startBle() as Void {
-        var pending = Application.Storage.getValue("blePairPending");
-        (_ble as BleLink).start(_bleCode, pending instanceof Number && pending == _bleCode);
+        (_ble as BleLink).start(_bleCode);
     }
 
     function sync() as Void {
@@ -613,8 +618,16 @@ class BoardClient {
         Communications.makeWebRequest(_url, msg as Dictionary<Object, Object>, {
             :method => Communications.HTTP_REQUEST_METHOD_POST,
             :headers => headers,
-            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
-        }, method(:onReceive));
+            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON,
+            :context => msg
+        }, method(:onWeb));
+    }
+
+    //! A late reply to a request given up meanwhile (mode or board changed) is ignored.
+    function onWeb(code as Number, data as Dictionary or String or Null, sent as Object) as Void {
+        if (_inFlight == sent) {
+            onReceive(code, data);
+        }
     }
 
     function onReceive(code as Number, data as Dictionary or String or Null) as Void {
@@ -709,6 +722,9 @@ class BoardClient {
     // ---- New state: alerts and the recording --------------------------------------
 
     private function publish(next as Dictionary) as Void {
+        // The board's state each second would replace "1 s left" just before it
+        // runs out: the end of the break is due with the next one.
+        breakAlert(nowS() + 1);
         var prev = state;
         state = next;
         stateAtS = nowS();
@@ -870,11 +886,7 @@ class BoardClient {
         if (msg == null) {
             return false;
         }
-        var what = msg["do"];
-        if (what instanceof String) {
-            return !what.equals("sync");
-        }
-        return false;
+        return (msg["seq"] != null) as Boolean;  // sync has none
     }
 
     private function confirm() as Void {

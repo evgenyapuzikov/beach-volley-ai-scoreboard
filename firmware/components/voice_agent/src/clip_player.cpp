@@ -64,6 +64,10 @@ void ClipPlayer::say_pcm(std::vector<int16_t> pcm, const std::vector<std::string
 
 void ClipPlayer::task_entry(void* arg) { static_cast<ClipPlayer*>(arg)->run(); }
 
+namespace {
+constexpr std::size_t kPiece = 512;  // samples per play() call (32 ms)
+}
+
 void ClipPlayer::run() {
   mem::prefer_psram_for_this_task();
   for (;;) {
@@ -78,7 +82,10 @@ void ClipPlayer::run() {
         pcm.swap(next_pcm_);
         has_next_ = false;
       }
-      if (!pcm.empty()) audio_->play(pcm);
+      // In pieces, like the clips: play() holds the speaker, and a volume
+      // change (admin page) waits for it.
+      for (std::size_t at = 0; at < pcm.size(); at += kPiece)
+        if (!audio_->play(pcm.data() + at, std::min(kPiece, pcm.size() - at))) break;
       for (const std::string& id : clips) play_clip(id);
     }
   }
@@ -90,10 +97,9 @@ void ClipPlayer::play_clip(const std::string& id) {
     ESP_LOGW(kTag, "no clip \"%s\"", id.c_str());
     return;
   }
-  constexpr std::size_t kChunk = 512;
-  int16_t buf[kChunk];
-  for (std::size_t at = 0; at < clip.samples; at += kChunk) {
-    const std::size_t n = std::min(kChunk, clip.samples - at);
+  int16_t buf[kPiece];
+  for (std::size_t at = 0; at < clip.samples; at += kPiece) {
+    const std::size_t n = std::min(kPiece, clip.samples - at);
     ClipPack::copy_samples(clip, at, n, buf);
     if (!audio_->play(buf, n)) return;
   }

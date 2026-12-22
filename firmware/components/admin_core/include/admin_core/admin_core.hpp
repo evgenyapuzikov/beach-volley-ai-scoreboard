@@ -97,6 +97,9 @@ class MatchBackend {
   /// (every tool run, the tournament); pushes compare it (RefreshGate) and
   /// otherwise refresh once a second. 0 = not tracked.
   virtual uint32_t revision() { return 0; }
+  /// True if the match on the board survives a restart (the simulator replays
+  /// it). Otherwise a tournament game in progress goes back to waiting.
+  virtual bool keeps_match() { return false; }
   virtual std::string state_json() = 0;    // engine to_json
   virtual std::string summary_json() = 0;  // engine summary_json
   /// What the panel shows: "scoreboard" | "banner" | "match_over" | "boot";

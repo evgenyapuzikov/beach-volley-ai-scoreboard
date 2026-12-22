@@ -140,6 +140,44 @@ TEST(ScoreGuard, AcceptsWhatTheEngineBacks) {
   EXPECT_EQ(Referee::scrub_scores("Seagulls 3 times.", b), "Seagulls 3 times.");
 }
 
+TEST(ScoreGuard, NumbersThatAreNotTheScore) {
+  MatchEngine e = sharks_gulls();
+  play_to(e, 12, 10);
+  const BoardSnapshot b = BoardSnapshot::of(e);
+  for (const char* ok_text : {"Sharks 12, Gulls 10. Sets: Sharks 0, Gulls 0.",
+                              "Set 1: 12-10, Sharks lead.",
+                              "Sharks have 1 timeout left, 2:30 left in the break.",
+                              "Sharks won 3 points in a row; Gulls 4 in a row.",
+                              "Point Gulls, 12-10. We do it 4 all the time."})
+    EXPECT_TRUE(Referee::score_violations(ok_text, b).empty()) << ok_text;
+  for (const char* wrong : {"12 \xE2\x80\x94 11", "12 \xE2\x88\x92 11", "It is 9 all!",
+                            "9-all", "Set 1: 12-11", "Sharks have 1"})
+    EXPECT_EQ(Referee::score_violations(wrong, b).size(), 1u) << wrong;
+  EXPECT_EQ(Referee::scrub_scores("It was 9 all, 12 \xE2\x80\x94 11.", b), "It was <score>, <score>.");
+}
+
+// Whatever the engine itself announces must pass, with every kind of team name.
+TEST(ScoreGuard, AcceptsEveryAnnouncement) {
+  for (const char* names : {"Team 1|Team 2", "Sharks|Gulls", "Court 21|Gulls"}) {
+    const std::string n(names);
+    MatchConfig cfg;
+    cfg.best_of_sets = 3;
+    cfg.team_a.name = n.substr(0, n.find('|'));
+    cfg.team_b.name = n.substr(n.find('|') + 1);
+    cfg.team_a.players = {"Ann", "Bo"};
+    MatchEngine e = make_engine(cfg);
+    for (int i = 0; !e.is_match_over() && i < 400; ++i) {
+      // Side-outs, runs, a 24-22 set to A, one to B, then the decider.
+      const int set = e.current_set();
+      const bool a = set == 1 ? i % 3 == 0 : i % 5 < 3;
+      ASSERT_EQ(e.add_point(a ? Team::A : Team::B).status, Status::Ok);
+      const std::string said = ToolDispatcher::announcement(e);
+      EXPECT_EQ(Referee::score_violations(said, BoardSnapshot::of(e)), std::vector<std::string>{}) << said;
+    }
+    EXPECT_TRUE(e.is_match_over());
+  }
+}
+
 TEST(ScoreGuard, FinishedSetsMayBeQuoted) {
   MatchEngine e = make_engine(make_config({"Anna", "Alex"}, {"Boris", "Bea"}, 21, 3));
   win_set(e, Team::A);

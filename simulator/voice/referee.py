@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -50,56 +51,96 @@ def system_prompt(persona: dict, status: dict, language: str = "English") -> str
 
 # ---- Score guard ------------------------------------------------------------------------
 
-_PAIR = re.compile(r"\b(\d{1,3})\s*(-|–|:|to)\s*(\d{1,3})\b", re.IGNORECASE)
-_CLOCK_AMPM = re.compile(r"^\s*(?:am|pm)\b", re.IGNORECASE)
-_RUN_WORD = re.compile(r"^\s+(?:run|streak)\b", re.IGNORECASE)
+# The same rules as Referee::score_violations in voice_core/src/referee.cpp.
+
+_NUMBER = re.compile(r"\b(\d{1,3})\b")
+_SECOND = re.compile(r"\s*(-|–|—|−|:|to)\s*(\d{1,3})\b", re.IGNORECASE)
+_TIE = re.compile(r"(?:\s+|\s*-)all\b(?=\s*(?:$|[^\w\s])|\s+(?:and|now|in|at|with|so)\b)", re.IGNORECASE)
+_SET_BEFORE = re.compile(r"\bset\s+$", re.IGNORECASE)
+_CLOCK_AMPM = re.compile(r"\s*(?:am|pm)\b", re.IGNORECASE)
+_CLOCK_LEFT = re.compile(r"\s+(?:left|remaining|minutes|played|break)\b", re.IGNORECASE)
+_RUN_WORD = re.compile(r"\s+(?:run|streak)\b", re.IGNORECASE)
+_COUNT_OF = re.compile(r"\s+(?:timeouts?|seconds?|minutes?|aces?|blocks?|players)\b"
+                       r"|(?:\s+points)?\s+(?:in a row|straight)\b", re.IGNORECASE)
 
 
-def _ignore_pair(text: str, m: re.Match) -> bool:
-    sep = m.group(2)
-    right = m.group(3)
-    tail = text[m.end():]
-    if sep == ":" and ((len(right) == 2 and right.startswith("0")) or _CLOCK_AMPM.match(tail)):
-        return True
-    if int(right) == 0 and _RUN_WORD.match(tail):
-        return True
-    return False
+def _score_pairs(text: str, status: dict) -> list[tuple[int, int, int, int]]:
+    """(begin, end, x, y) of "12-10", "12 to 10", "12 all"; not clock times,
+    "3-0 run", or the number of a team or a set ("Team 1: 12", "Set 2: 12-10")."""
+    names = [status["teams"][t].lower() for t in ("A", "B")]
+    out = []
+    i = 0
+    while m := _NUMBER.search(text, i):
+        x, end = int(m.group(1)), m.end()
+        before = text[:end].lower()
+        of_team = any(len(n) > len(m.group(1)) and before.endswith(n) for n in names)
+        of_set = bool(_SET_BEFORE.search(text[:m.start()]))
+        if tie := _TIE.match(text, end):
+            if not of_team and not of_set:
+                out.append((m.start(), tie.end(), x, x))
+            i = tie.end()
+            continue
+        p = _SECOND.match(text, end)
+        if not p or of_team or (of_set and _SECOND.match(text, p.end())):
+            i = end
+            continue
+        sep, right = p.group(1), p.group(2)
+        i = p.end()
+        if sep == ":" and ((len(right) == 2 and right.startswith("0")) or _CLOCK_AMPM.match(text, i)
+                           or (len(right) == 2 and _CLOCK_LEFT.match(text, i))):
+            continue
+        if int(right) == 0 and _RUN_WORD.match(text, i):
+            continue
+        out.append((m.start(), i, x, int(right)))
+    return out
+
+
+def _team_numbers(text: str, name: str) -> list[tuple[int, int, int, int]]:
+    """(begin, number begin, end, n) of "<team> 12", "<team> have 12"; not the
+    first number of a pair, not a count of something else ("have 1 timeout")."""
+    if not name:
+        return []
+    out = []
+    for m in re.finditer(r"(?<![^\W_])" + re.escape(name) + r"(?![^\W_])\s*(?:,|:|on|have|has)?\s+(\d{1,3})\b",
+                         text, re.IGNORECASE):
+        if not _SECOND.match(text, m.end()) and not _COUNT_OF.match(text, m.end()):
+            out.append((m.start(), m.start(1), m.end(), int(m.group(1))))
+    return out
+
+
+def _about_sets(text: str, at: int) -> bool:
+    begin = max(text.rfind(c, 0, at) for c in ".!?") + 1
+    return bool(re.search(r"\bsets?\b", re.split(r"[.!?]", text[begin:], maxsplit=1)[0], re.IGNORECASE))
 
 
 def _scrub_scores(text: str, status: dict) -> str:
     """Replaces numeric scores in previous replies so stale numbers do not
     re-enter future prompts (CLAUDE.md invariant #1)."""
-    out = _PAIR.sub(lambda m: m.group(0) if _ignore_pair(text, m) else "<score>", text)
+    cuts = [(b, e) for b, e, _, _ in _score_pairs(text, status)]
     for team in ("A", "B"):
-        name = status["teams"][team]
-        out = re.sub(r"(" + re.escape(name) + r"\s*(?:,|:|on|have|has)?\s+)\d{1,3}\b",
-                     r"\1<score>", out, flags=re.IGNORECASE)
-    return out
+        for _, n, e, _ in _team_numbers(text, status["teams"][team]):
+            if not any(b <= n < end for b, end in cuts):
+                cuts.append((n, e))
+    for b, e in sorted(cuts, reverse=True):
+        text = text[:b] + "<score>" + text[e:]
+    return text
 
 
 def score_violations(text: str, status: dict, extra_pairs: list[tuple[int, int]] = ()) -> list[str]:
     """Scores in `text` that the engine does not back.
 
-    Checks "12-10" / "12 to 10" style pairs (must equal the current score,
-    the sets score or a known set result, in either order) and "<team> <n>"
-    (must equal that team's current score)."""
-    a, b = status["score"]["A"], status["score"]["B"]
-    allowed = {(a, b), (b, a), (status["sets_won"]["A"], status["sets_won"]["B"]),
-               (status["sets_won"]["B"], status["sets_won"]["A"])}
-    for x, y in extra_pairs:
-        allowed |= {(x, y), (y, x)}
-    bad = []
-    for m in _PAIR.finditer(text):
-        if _ignore_pair(text, m):
-            continue
-        pair = (int(m.group(1)), int(m.group(3)))
-        if pair not in allowed:
-            bad.append(m.group(0))
+    Checks "12-10" / "12 to 10" / "12 all" pairs (must equal the current
+    score, the sets score or a known set result, in either order) and
+    "<team> <n>" (must equal that team's current score, or its sets won in a
+    sentence about sets)."""
+    score, sets = status["score"], status["sets_won"]
+    allowed = {(score["A"], score["B"]), (sets["A"], sets["B"]), *extra_pairs}
+    bad = [text[b:e] for b, e, x, y in _score_pairs(text, status)
+           if (x, y) not in allowed and (y, x) not in allowed]
     for team in ("A", "B"):
-        name = status["teams"][team]
-        for m in re.finditer(re.escape(name) + r"\s*(?:,|:|on|have|has)?\s+(\d{1,3})\b", text, re.IGNORECASE):
-            if int(m.group(1)) != status["score"][team]:
-                bad.append(m.group(0))
+        for b, num, e, n in _team_numbers(text, status["teams"][team]):
+            if n != score[team] and not (n == sets[team] and _about_sets(text, num)):
+                bad.append(text[b:e])
     return bad
 
 
@@ -156,13 +197,23 @@ class Referee:
         while reply.calls and result.rounds < MAX_TOOL_ROUNDS:
             outcomes = []
             for call in reply.calls:
-                out = self.board.tool(call.name, call.args)
+                out = ({"ok": False, "tool": call.name, "error": call.error} if call.error
+                       else self.board.tool(call.name, call.args))
                 outcomes.append((call, out))
                 result.tool_calls.append({"name": call.name, "args": call.args, "result": out})
                 if out.get("announcement"):
                     announcement = out["announcement"]
-            reply = conv.send_tool_results(outcomes)
             result.rounds += 1
+            try:
+                reply = conv.send_tool_results(outcomes)
+            except Exception as e:  # any provider's network / API error
+                # The tools already ran (the point is on the board): say so
+                # instead of failing the turn.
+                if not announcement:
+                    raise
+                print(f"referee: no reply after the tools ({type(e).__name__}); using the announcement",
+                      file=sys.stderr)
+                reply = Reply(text=announcement)
         if reply.calls:  # still asking for tools after the limit
             reply = Reply(text=announcement or "")
 

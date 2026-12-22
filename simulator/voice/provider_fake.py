@@ -20,7 +20,10 @@ class FakeConversation:
         self.requests: list[dict] = []
 
     def _next(self) -> Reply:
-        return self.script.pop(0) if self.script else Reply(text="")
+        item = self.script.pop(0) if self.script else Reply(text="")
+        if isinstance(item, Exception):  # scripted network failure
+            raise item
+        return item
 
     def send_user(self, text, audio_wav=None):
         self.requests.append({"kind": "user", "text": text, "audio": audio_wav})

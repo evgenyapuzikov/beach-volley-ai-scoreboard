@@ -59,8 +59,6 @@ function bleDecodesStateAndInfo(logger as Logger) as Boolean {
     T.expect(BleFrames.decodeState([0x02]b, "", "", null), null);
     var info = BleFrames.decodeInfo([1, 0xD5, 0x12, 1, 'S', 'h', 'a', 'r', 'k', 's', ' ', 0, 'G', 'u', 'l', 'l', 's', 0, 0, 0]b) as Dictionary;
     T.expect(T.at(info, "code"), 4821);
-    T.expect(T.at(info, "pairing"), true);
-    T.expect(T.at(info, "paired"), false);
     T.expect(T.at(info, "na"), "Sharks ");
     T.expect(T.at(info, "nb"), "Gulls");
     T.expect(BleFrames.errorText(5), "not paired");

@@ -397,6 +397,28 @@ TEST(SimSession, ResetAndNewMatchReplaceTheSavedMatch) {
   EXPECT_EQ(s.engine().score(Team::B), 1);
 }
 
+TEST(SimSession, ResetKeepsSettingsAndSidesAcrossARestart) {
+  sim::MemoryStore store;
+  std::string before;
+  {
+    Session s(&store);
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"start_match","win_points":21})", 1000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"A"})", 2000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"change_settings","win_points":15})", 900000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"swap_sides"})", 900000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"start_timer","seconds":300})", 900000)));
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"reset_match"})", 901000)));
+    EXPECT_FALSE(s.banners().timeout_running(901000));  // the old break is over too
+    ASSERT_TRUE(ok(call(s, R"({"cmd":"add_point","team":"B"})", 902000)));
+    before = s.engine().status_json();
+    EXPECT_TRUE(contains(before, R"("set_target":15)")) << before;
+  }
+  Session s(&store);
+  EXPECT_EQ(s.engine().score(Team::B), 1);
+  EXPECT_EQ(s.engine().config().win_points, 15);
+  EXPECT_EQ(s.engine().left_team(), Team::B);
+}
+
 TEST(SimSession, NoStoreOrUnreadableSavedMatchStartsFresh) {
   Session none;
   EXPECT_EQ(none.engine().score(Team::A), 0);

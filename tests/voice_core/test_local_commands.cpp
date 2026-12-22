@@ -295,6 +295,8 @@ TEST(CommandRouter, WhoServesSetsTimeAndRepeat) {
   EXPECT_EQ(r.say("match_time").clips, (Clips{"n1", "minute"}));
   EXPECT_EQ(r.say("repeat").clips, (Clips{"n1", "minute"}));
   EXPECT_EQ(r.calls.size(), 5u);  // repeat runs no tool
+  r.engine.add_point(Team::A);    // from a watch: the old reply is out of date
+  EXPECT_EQ(r.say("repeat").clips, SpokenReply::score(r.engine));
 }
 
 TEST(CommandRouter, BreakTimer) {

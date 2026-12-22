@@ -110,6 +110,8 @@ struct SetRecord {
   uint64_t start_ms = 0;
   uint64_t end_ms = 0;
   std::array<uint8_t, 2> timeouts{0, 0};  // team timeouts taken in this set
+  uint8_t target = 0;  // rules the set was won under (valid only if finished):
+  uint8_t cap = 0;     // the settings may change for the next sets
 };
 
 /// Everything that is announced/displayed as a consequence of the latest

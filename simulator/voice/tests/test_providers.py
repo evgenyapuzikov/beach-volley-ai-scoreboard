@@ -56,6 +56,15 @@ def completion(content="", tool_calls=None):
 
 
 class OpenAICompatibleTest(unittest.TestCase):
+    def test_unreadable_arguments_are_an_error_not_defaults(self):
+        for text in ('{"win_points": 1', '["A"]'):
+            http = FakeHttp([(200, completion(tool_calls=[
+                {"id": "c1", "type": "function", "function": {"name": "start_match", "arguments": text}}]))])
+            r = OpenAICompatible("openrouter", "k", opener=http, log=lambda *_: None).start(
+                "system", load_tools()).send_user("new match")
+            self.assertEqual(r.calls[0].args, {})
+            self.assertIn("not a valid JSON object", r.calls[0].error)
+
     def test_tool_call_round_trip(self):
         http = FakeHttp([
             (200, completion(tool_calls=[{"id": "c1", "type": "function",

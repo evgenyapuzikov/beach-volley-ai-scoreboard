@@ -137,6 +137,7 @@ class Session : private admin::MatchBackend,
   // admin::MatchBackend
   std::string tool(const std::string& name, const std::string& args_json) override;
   std::string status_json() override { return engine_.status_json(); }
+  bool keeps_match() override { return store_ != nullptr; }  // restore_match()
   std::string state_json() override { return engine_.to_json(); }
   std::string summary_json() override { return engine_.summary_json(); }
   void display_state(std::string* screen, std::string* banner) override;

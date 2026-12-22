@@ -207,8 +207,8 @@ std::string MatchEngine::summary_json() const {
       if (e.set_index == i) progression += to_string(e.team);
     w.begin_object();
     w.kv("set_number", i + 1);
-    w.kv("target", set_target(i));
-    w.kv("cap", set_cap(i));
+    w.kv("target", s.finished ? static_cast<int>(s.target) : set_target(i));
+    w.kv("cap", s.finished ? static_cast<int>(s.cap) : set_cap(i));
     write_team_pair(w, "score", s.score[0], s.score[1]);
     w.kv("first_server", to_string(s.first_server));
     w.key("winner");

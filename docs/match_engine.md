@@ -40,7 +40,8 @@ set must not already be won under the new rules (13-10 → "play to 11" is
 refused; 16-15 → "play to 15" is fine with win-by-two). Set/match point and
 deuce follow the new target at once. Side switches keep counting the set
 total: 8 points played, "switch every 5" → next switch at 10. Not undoable:
-undo only reverts points.
+undo only reverts points, and not past a change of the rules. Settings that are
+already in force (or only a new first server) change nothing and keep undo.
 
 **Team timeouts** (`take_timeout(team)`, `timeouts_taken(t)`,
 `timeouts_left(t)`): counted per set in `SetRecord::timeouts`; `CapacityExceeded`

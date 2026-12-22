@@ -85,7 +85,7 @@ intents needs a paired watch.
 | Op | Name | Arguments | Same as `/watch` |
 |---|---|---|---|
 | `0x01` | HELLO | byte 3 = protocol version (`1`); 4–11 watch id (8 bytes) | (identifies the connection) |
-| `0x02` | PAIR | 4–11 watch id; only while pairing is open | — |
+| `0x02` | PAIR | 4–11 watch id; a new id only while pairing is open, a paired one always (same as HELLO) | — |
 | `0x10` | sync | — | `sync` |
 | `0x11` | point | team | `point` |
 | `0x12` | undo | — | `undo` |
@@ -174,8 +174,11 @@ neighbouring courts) and a stranger's watch cannot:
 3. **Board:** remembers the id (up to **8 watches**, kept in NVS), shows
    `WATCH PAIRED`, answers ok. When full: error `too many watches` (forget
    one on the admin page).
-4. From then on the watch finds the board by its code, connects, sends HELLO
-   and subscribes to State; no pairing again.
+4. From then on the watch finds the board by its code, connects, sends PAIR
+   again (from a paired watch the board takes it as HELLO, also with pairing
+   closed) and subscribes to State; no pairing again. A watch the board does
+   not know gets `pairing closed` and shows "say: pair watch"; START tries
+   again once pairing is open.
 
 Admin page: the board code, "Pair a watch", the list of paired watches
 (id, last seen) with **Forget**.

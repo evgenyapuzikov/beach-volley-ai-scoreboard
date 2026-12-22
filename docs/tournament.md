@@ -69,8 +69,9 @@ serve (section 2).
    (4-player format). **Start.**
 2. **Before each game** (also right after Start): the panel shows the pairing
    with names and sides, e.g. left `IRIK KIRILL`, right `MISHA VOLODYA`,
-   sitting out `ZHENYA`, and who serves. Nothing is spoken yet and points are
-   not counted.
+   sitting out `ZHENYA`, and who serves. Nothing is spoken yet. A point
+   scored here without "next game" belongs to an ordinary match: the
+   scoreboard comes back and the tournament waits aside until "next game".
 3. **"Next game"** (voice "next game", the watch's START, or the phone):
    the board speaks the pairing with player numbers: *"Game two. Player five
    with player two on the left, player one with player three on the right.
@@ -184,7 +185,9 @@ The watch keeps scoring through the watch protocol; the board does the rest.
    shared places; starts each game in `MatchEngine` (team names from the
    players, first server, rules) and records the result when the match is
    won. JSON state, saved through the store, so a board restart resumes the
-   tournament. Tests with the players' sheet as a case.
+   tournament. The board does not keep the match itself: a game that was
+   being played is waiting again after a restart ("next game" starts it from
+   0:0, or enter its result on the phone). Tests with the players' sheet as a case.
 3. **REST API** (`admin_core`, documented in [rest_api.md](rest_api.md)):
    `GET /tournament` (setup, games, table, standings, state),
    `POST /tournament` (start), `POST /tournament/next`,

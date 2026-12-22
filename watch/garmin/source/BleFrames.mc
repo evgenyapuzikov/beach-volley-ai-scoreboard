@@ -17,14 +17,11 @@ module BleFrames {
 
     const OP_HELLO = 0x01;
     const OP_PAIR = 0x02;
-    const OP_SYNC = 0x10;
     const HELLO_ACK = 0xFFFF;  // echoed once in HELLO/PAIR reply ack so broadcast State is not mistaken for it
 
-    const RESULT_OK = 0;
     const RESULT_DUP = 1;
     const RESULT_ERROR = 2;
     const ERROR_NOT_PAIRED = 5;
-    const ERROR_PAIRING_CLOSED = 7;
 
     //! "BR-0482".
     function boardName(code as Number) as String {
@@ -128,7 +125,7 @@ module BleFrames {
         return {"s" => s, "ack" => u16(b, 14), "result" => b[16], "error" => b[17], "counter" => u16(b, 18)};
     }
 
-    //! The Info frame as {"code", "pairing", "paired", "na", "nb", "tour"}
+    //! The Info frame as {"code", "na", "nb", "tour"}
     //! ("tour": {"tg", "tq", "tp"} during a tournament, else null).
     function decodeInfo(b as ByteArray) as Dictionary? {
         if (b.size() < 20) {
@@ -154,7 +151,7 @@ module BleFrames {
                 names[which] = (names[which] as String) + (b[i] as Number).toChar().toString();
             }
         }
-        return {"code" => u16(b, 1), "pairing" => (b[3] & 1) != 0, "paired" => (b[3] & 2) != 0,
+        return {"code" => u16(b, 1),
                 "na" => names[0], "nb" => names[1], "tour" => tour};
     }
 

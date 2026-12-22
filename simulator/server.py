@@ -70,6 +70,7 @@ MAX_BODY = 16 * 1024
 DISCARD_MAX = 4 * 1024 * 1024  # rejected bodies up to this size are read and dropped
 STREAM_INTERVAL_S = 0.05  # 20 fps polling of the sim, sent only on change
 EVENTS_INTERVAL_S = 0.25  # admin status stream
+EVENTS_PING_S = 15  # keep-alive comment on a quiet stream
 SIM_TIMEOUT_S = 10.0
 
 
@@ -253,16 +254,24 @@ class AdminBridge:
     def _events(self):
         """Server-Sent Events: the status whenever it changes."""
         last = None
+        sent = time.monotonic()
         while True:
             st = self.sim.call({"cmd": "status"})["status"]
             key = json.dumps(st, sort_keys=True)
             if key != last:
                 last = key
+                sent = time.monotonic()
                 yield ("data: " + json.dumps({"status": st}) + "\n\n").encode("utf-8")
+            elif time.monotonic() - sent >= EVENTS_PING_S:
+                # A comment: the write fails when the browser is gone, which
+                # ends this thread (a quiet board has nothing else to send).
+                sent = time.monotonic()
+                yield b": ping\n\n"
             time.sleep(EVENTS_INTERVAL_S)
 
 
 WATCH_LOG_BODY = 1000  # characters of the request body kept in the log
+WATCH_LOG_FIELD = 200  # and of the path and each header
 WATCH_PATHS = ("/watch",)  # open watch endpoint, logged one line per request
 
 
@@ -277,11 +286,11 @@ def watch_log_line(client: str, method: str, path: str, headers, body: bytes,
     text = body.decode("utf-8", errors="replace")
     return "watch: " + json.dumps({
         "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "from": headers.get("X-Forwarded-For") or client,
-        "agent": headers.get("User-Agent", ""),
+        "from": (headers.get("X-Forwarded-For") or client)[:WATCH_LOG_FIELD],
+        "agent": headers.get("User-Agent", "")[:WATCH_LOG_FIELD],
         "method": method,
-        "path": _redact_watch_path(path),
-        "type": headers.get("Content-Type", ""),
+        "path": _redact_watch_path(path)[:WATCH_LOG_FIELD],
+        "type": headers.get("Content-Type", "")[:WATCH_LOG_FIELD],
         "body": text[:WATCH_LOG_BODY] + ("..." if len(text) > WATCH_LOG_BODY else ""),
         "status": status,
         "reply": reply[:200].decode("utf-8", errors="replace"),
@@ -311,6 +320,9 @@ def _client_ip(headers, direct_ip: str, trust_proxy: bool) -> str:
 def make_handler(sim: Sim, admin: AdminBridge, voice=None, log=print, trust_proxy: bool = False):
     class Handler(BaseHTTPRequestHandler):
         server_version = "BeachRefSim/1.0"
+        # Seconds a client may stay silent mid-request (or not take a reply)
+        # before its thread is freed.
+        timeout = 30
 
         def log_message(self, fmt, *args):  # quieter console
             if os.environ.get("BEACHREF_SIM_VERBOSE"):
