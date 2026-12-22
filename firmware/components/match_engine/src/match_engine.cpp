@@ -120,6 +120,16 @@ bool same_fixed_settings(const MatchConfig& x, const MatchConfig& y) {
          x.first_server == y.first_server && same_team(x.team_a, y.team_a) &&
          same_team(x.team_b, y.team_b);
 }
+
+// Settings that may change during a match.
+bool same_rules(const MatchConfig& x, const MatchConfig& y) {
+  return x.win_points == y.win_points && x.deciding_set_points == y.deciding_set_points &&
+         x.point_cap == y.point_cap && x.deciding_set_point_cap == y.deciding_set_point_cap &&
+         x.best_of_sets == y.best_of_sets && x.side_switch_interval == y.side_switch_interval &&
+         x.side_switch_at == y.side_switch_at && x.auto_swap_sides == y.auto_swap_sides &&
+         x.technical_timeout_enabled == y.technical_timeout_enabled &&
+         x.technical_timeout_at == y.technical_timeout_at && x.timeouts_per_set == y.timeouts_per_set;
+}
 }  // namespace
 
 Status MatchEngine::update_config(const MatchConfig& config, std::string* error) {
@@ -152,6 +162,7 @@ Status MatchEngine::update_config(const MatchConfig& config, std::string* error)
   if (!same_fixed_settings(config, config_))
     return fail(Status::InvalidState,
                 "teams, players, first server and win-by-two change only before the first point");
+  if (same_rules(config, config_)) return Status::Ok;  // nothing changes: undo stays possible
   bool set_finished = false;
   for (int i = 0; i <= state_.current_set; ++i)
     set_finished = set_finished || state_.sets[static_cast<size_t>(i)].finished;
@@ -336,6 +347,8 @@ PointResult MatchEngine::add_point(Team team, PointReason reason, uint64_t now_m
     set.finished = true;
     set.winner = team;
     set.end_ms = now_ms;
+    set.target = static_cast<uint8_t>(target);
+    set.cap = static_cast<uint8_t>(cap);
     ++state_.sets_won[w];
     state_.phase = state_.sets_won[w] >= sets_to_win() ? Phase::MatchOver : Phase::SetOver;
   }

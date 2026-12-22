@@ -247,8 +247,14 @@ void WifiManager::connect(const std::string& ssid) {
   ESP_LOGI(kTag, "connecting to \"%s\"", ssid.c_str());
   {
     std::lock_guard<std::mutex> radio(radio_mu_);
-    esp_wifi_set_config(WIFI_IF_STA, &cfg);
-    const esp_err_t err = esp_wifi_connect();
+    // On a rejected config the radio still has the previous network: do not
+    // join that one instead (the policy tries again or moves on).
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    if (err != ESP_OK) {
+      ESP_LOGW(kTag, "esp_wifi_set_config(\"%s\"): %s", ssid.c_str(), esp_err_to_name(err));
+      return;
+    }
+    err = esp_wifi_connect();
     if (err != ESP_OK) ESP_LOGW(kTag, "esp_wifi_connect: %s", esp_err_to_name(err));
   }
   if (deps_.link_state && !ap_active()) deps_.link_state(LinkState::Connecting);  // not under the radio lock

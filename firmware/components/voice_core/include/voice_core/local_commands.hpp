@@ -11,6 +11,7 @@
 // Pure C++17, no platform headers, no exceptions.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -114,12 +115,15 @@ class CommandRouter {
   Result run(const LocalCommand& c, uint64_t now_ms, const Exec& exec);
   std::vector<std::string> reply(const LocalCommand& c, const ToolResult& t, uint64_t now_ms) const;
 
+  std::array<int, 3> score_now() const;
+
   const CommandSet& set_;
   const MatchEngine& engine_;
   const ToolDispatcher& dispatcher_;
   std::string pending_;         // command waiting for CONFIRM
   uint64_t pending_until_ = 0;
   std::vector<std::string> last_clips_;  // for REPEAT
+  std::array<int, 3> last_score_{};      // set and score they were said at
 };
 
 }  // namespace beachref::voice

@@ -217,6 +217,9 @@ AdminCore::AdminCore(const Ports& ports, Options options) : p_(ports), options_(
   board_code_ = static_cast<uint16_t>(code);
   if (p_.store->get("tournament", &text) && !text.empty() && !tour_.from_json(text, &why)) tour_.clear();
   tour_released_ = p_.store->get("tournament_board", &text) && text == "true";
+  // The board starts with an empty match: a game that was being played is
+  // waiting again, and an undo cannot reopen the one before it.
+  if (!p_.match->keeps_match() && tour_.detach()) save("tournament");
   if (p_.store->get("watches", &text) && json::parse_json(text, &v, &why) && v.is(JsonValue::Type::Array)) {
     for (const JsonValue& w : v.items) {
       const JsonValue* id = w.get("id");
@@ -509,8 +512,17 @@ bool AdminCore::authorized(const HttpRequest& req) { return pin_json_.empty() ||
 
 uint64_t AdminCore::lockout_remaining_ms(const std::string& client, uint64_t now) const {
   const auto it = login_attempts_.find(client);
-  if (it == login_attempts_.end() || now >= it->second.locked_until_ms) return 0;
-  return it->second.locked_until_ms - now;
+  if (it != login_attempts_.end())
+    return now < it->second.locked_until_ms ? it->second.locked_until_ms - now : 0;
+  if (login_attempts_.size() < kMaxLockoutClients) return 0;
+  // Every slot holds a locked client: forgetting one would give it new tries,
+  // so an unknown client waits for the first lock to end.
+  uint64_t soonest = UINT64_MAX;
+  for (const auto& e : login_attempts_) {
+    if (now >= e.second.locked_until_ms) return 0;
+    soonest = std::min(soonest, e.second.locked_until_ms - now);
+  }
+  return soonest;
 }
 
 void AdminCore::record_pin_failure(const std::string& client, uint64_t now) {
@@ -1200,7 +1212,8 @@ void AdminCore::sync_tournament(const JsonValue& result) {
     }
     return;
   }
-  if (tour_released_) return;
+  const JsonValue* ok = result.get("ok");
+  if (tour_released_ || !ok || !ok->boolean) return;
   const JsonValue* st = result.get("status");
   if (!st) return;
   const JsonValue* phase = st->get("phase");
@@ -1209,7 +1222,21 @@ void AdminCore::sync_tournament(const JsonValue& result) {
   int64_t a = 0, b = 0;
   if (const JsonValue* x = score->get("A")) json_int(*x, &a);
   if (const JsonValue* x = score->get("B")) json_int(*x, &b);
-  if (tour_.update(phase->text == "match_over", static_cast<int>(a), static_cast<int>(b))) save("tournament");
+  const bool over = phase->text == "match_over";
+  if (name == "add_point" && !over && tour_.phase() != tournament::Phase::Playing) {
+    // Points between games: an ordinary match is being played (nobody said
+    // "next game"). Not when this is only the late result of a point before
+    // the winning one: the board's own match is over then.
+    JsonValue now;
+    std::string why;
+    const JsonValue* now_phase = json::parse_json(p_.match->status_json(), &now, &why) ? now.get("phase") : nullptr;
+    if (now_phase && now_phase->text == "match_over") return;
+    tour_.detach();
+    tour_released_ = true;
+    save("tournament");
+    return;
+  }
+  if (tour_.update(over, static_cast<int>(a), static_cast<int>(b), name == "undo_last_point")) save("tournament");
 }
 
 int AdminCore::tournament_history_index() const {

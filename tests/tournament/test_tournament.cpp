@@ -85,8 +85,10 @@ TEST(Tournament, GameFlowServerSidesAndUndo) {
   EXPECT_EQ(t.current_game(), 2);
 
   // Undo of the winning point before "next game": the game goes on.
-  EXPECT_FALSE(t.update(false, 0, 0));  // a reset elsewhere does not reopen it
-  ASSERT_TRUE(t.update(false, 4, 10));
+  EXPECT_FALSE(t.update(false, 0, 0));         // a reset elsewhere does not reopen it
+  EXPECT_FALSE(t.update(false, 0, 0, true));   // nor an undo in another match
+  EXPECT_FALSE(t.update(false, 4, 10));        // nor the late result of the point before
+  ASSERT_TRUE(t.update(false, 4, 10, true));
   EXPECT_EQ(t.phase(), Phase::Playing);
   EXPECT_EQ(t.current_game(), 1);
   EXPECT_FALSE(t.games()[0].played);
@@ -174,7 +176,7 @@ TEST(Tournament, DetachedByAnotherMatch) {
   EXPECT_FALSE(t.update(true, 11, 3));  // that match's result is not recorded
   play(t, 11, 3);
   ASSERT_TRUE(t.detach());
-  EXPECT_FALSE(t.update(false, 11, 2));  // no reopening by the other match's score
+  EXPECT_FALSE(t.update(false, 11, 2, true));  // no reopening by the other match's score
   EXPECT_EQ(t.phase(), Phase::Waiting);
   EXPECT_FALSE(t.detach());
 }

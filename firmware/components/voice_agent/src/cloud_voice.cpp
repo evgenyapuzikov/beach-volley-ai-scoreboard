@@ -18,7 +18,9 @@ namespace beachref::voice {
 namespace {
 
 constexpr const char* kTag = "cloud";
-constexpr int kTimeoutMs = 25000;
+constexpr int kTimeoutMs = 15000;         // one silent spell of the server
+constexpr int64_t kTurnMs = 30000;        // the whole request: model, tools, answer
+constexpr int64_t kSpeechMs = 20000;      // then its speech; clips and text otherwise
 
 int64_t now_ms() { return esp_timer_get_time() / 1000; }
 
@@ -47,6 +49,18 @@ namespace {
 // One connection for the whole turn (LLM rounds and TTS go to the same
 // host): a TLS handshake costs 1-2 s on the ESP32-S3. https_close() ends it.
 esp_http_client_handle_t g_conn = nullptr;
+// No request goes on past this (now_ms): with retries and three models a bad
+// link would otherwise hold the referee for minutes. A late answer is dropped,
+// so its tools never score a point long after it was asked for.
+int64_t g_deadline_ms = 0;
+
+/// Waits at most kTimeoutMs, never past the deadline; false once it passed.
+bool limit_wait() {
+  const int64_t left = g_deadline_ms - now_ms();
+  if (left <= 0) return false;
+  esp_http_client_set_timeout_ms(g_conn, static_cast<int>(std::min<int64_t>(left, kTimeoutMs)));
+  return true;
+}
 
 void drop_connection() {
   if (!g_conn) return;
@@ -76,6 +90,10 @@ bool post_once(const std::string& url, const std::vector<std::pair<std::string, 
     esp_http_client_set_url(g_conn, url.c_str());
     esp_http_client_set_method(g_conn, HTTP_METHOD_POST);
   }
+  if (!limit_wait()) {
+    drop_connection();
+    return false;
+  }
   for (const auto& h : headers) esp_http_client_set_header(g_conn, h.first.c_str(), h.second.c_str());
   const esp_err_t err = esp_http_client_open(g_conn, static_cast<int>(body.size()));
   if (err != ESP_OK) {
@@ -85,19 +103,19 @@ bool post_once(const std::string& url, const std::vector<std::pair<std::string, 
     return false;
   }
   std::size_t sent = 0;
-  while (sent < body.size()) {
+  while (sent < body.size() && limit_wait()) {
     const int n =
         esp_http_client_write(g_conn, body.data() + sent, static_cast<int>(std::min<std::size_t>(body.size() - sent, 4096)));
     if (n <= 0) break;
     sent += static_cast<std::size_t>(n);
   }
-  if (sent != body.size() || esp_http_client_fetch_headers(g_conn) < 0) {
+  if (sent != body.size() || !limit_wait() || esp_http_client_fetch_headers(g_conn) < 0) {
     drop_connection();
     *retry = reused;
     return false;
   }
   reply->status = esp_http_client_get_status_code(g_conn);
-  for (;;) {  // straight into the reply (PSRAM), no buffer on the stack
+  while (limit_wait()) {  // straight into the reply (PSRAM), no buffer on the stack
     constexpr std::size_t kChunk = 2048;
     std::string& body_in = reply->body;
     const std::size_t had = body_in.size();
@@ -108,6 +126,11 @@ bool post_once(const std::string& url, const std::vector<std::pair<std::string, 
   }
   // Keep the connection only when the answer was read to its end.
   if (!esp_http_client_is_complete_data_received(g_conn)) drop_connection();
+  if (now_ms() >= g_deadline_ms) {
+    ESP_LOGW(kTag, "answer too late, dropped");
+    drop_connection();
+    return false;
+  }
   return reply->status > 0;
 }
 
@@ -202,6 +225,7 @@ void CloudVoice::turn(std::vector<int16_t> pcm) {
     return out;
   };
   const int64_t t0 = now_ms();
+  g_deadline_ms = t0 + kTurnMs;
   const TurnResult r = referee_.turn(pcm, "", hooks_.snapshot, exec, https_post);
   const int64_t t1 = now_ms();
   if (!r.ok) {
@@ -214,8 +238,10 @@ void CloudVoice::turn(std::vector<int16_t> pcm) {
   if (!r.error.empty()) ESP_LOGW(kTag, "after the tools: %s", r.error.c_str());
   if (r.text.empty()) {
     if (!clips.empty()) hooks_.say(clips);
+    else if (r.tools.empty()) hooks_.say({"say_again"});  // no answer at all (blocked, empty)
     return;
   }
+  g_deadline_ms = t1 + kSpeechMs;
   std::vector<int16_t> speech;
   std::string err;
   if (referee_.speak(r.text, https_post, &speech, &err)) {

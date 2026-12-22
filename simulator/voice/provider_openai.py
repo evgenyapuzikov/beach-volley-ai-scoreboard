@@ -88,9 +88,12 @@ class OpenAIConversation:
             try:
                 args = json.loads(fn.get("arguments") or "{}")
             except json.JSONDecodeError:
-                args = {}
-            calls.append(ToolCall(name=fn.get("name", ""), args=args if isinstance(args, dict) else {},
-                                  id=tc.get("id")))
+                args = None
+            # Not run without its arguments (a cut-off "start_match" would start
+            # a default match): the model gets the error and can try again.
+            error = "" if isinstance(args, dict) else "the arguments are not a valid JSON object"
+            calls.append(ToolCall(name=fn.get("name", ""), args={} if error else args, id=tc.get("id"),
+                                  error=error))
         # Keep the assistant turn as sent (tool_calls with their ids) for the next request.
         kept = {"role": "assistant", "content": msg.get("content") or ""}
         if msg.get("tool_calls"):

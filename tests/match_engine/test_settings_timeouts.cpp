@@ -145,6 +145,27 @@ TEST(UpdateConfig, NotAfterTheMatch) {
   EXPECT_EQ(e.update_config(with(e.config(), 25)), Status::InvalidState);
 }
 
+TEST(UpdateConfig, UnchangedSettingsKeepUndo) {
+  auto e = make_engine(make_config());
+  add_points(e, Team::A, 3);
+  ASSERT_EQ(e.update_config(e.config()), Status::Ok);
+  ASSERT_TRUE(e.can_undo());
+  ASSERT_EQ(e.undo_last_point(), Status::Ok);
+  EXPECT_EQ(e.score(Team::A), 2);
+}
+
+TEST(UpdateConfig, FinishedSetsKeepTheirTargetInTheSummary) {
+  auto cfg = make_config();
+  cfg.best_of_sets = 3;
+  auto e = make_engine(cfg);
+  add_points(e, Team::A, 21);
+  e.add_point(Team::B);  // set 2
+  ASSERT_EQ(e.update_config(with(e.config(), 11)), Status::Ok);
+  const std::string s = e.summary_json();
+  EXPECT_NE(s.find(R"("set_number":1,"target":21)"), std::string::npos) << s;
+  EXPECT_NE(s.find(R"("set_number":2,"target":11)"), std::string::npos) << s;
+}
+
 TEST(UpdateConfig, ClearsUndoHistoryAfterFirstPoint) {
   auto e = make_engine(make_config());
   add_points(e, Team::A, 12);

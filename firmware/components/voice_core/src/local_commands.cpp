@@ -462,7 +462,8 @@ CommandRouter::Result CommandRouter::handle(const std::string& id, double confid
   if (c->control == "repeat") {
     pending_.clear();
     r.kind = Result::Kind::Executed;
-    r.clips = last_clips_.empty() ? SpokenReply::score(engine_) : last_clips_;
+    // Points scored since (a watch, the page) would make the old reply wrong.
+    r.clips = last_clips_.empty() || last_score_ != score_now() ? SpokenReply::score(engine_) : last_clips_;
     return r;
   }
   if (c->control == "cancel") {
@@ -480,6 +481,10 @@ CommandRouter::Result CommandRouter::handle(const std::string& id, double confid
     return r;
   }
   return run(*c, now_ms, exec);
+}
+
+std::array<int, 3> CommandRouter::score_now() const {
+  return {engine_.current_set(), engine_.score(Team::A), engine_.score(Team::B)};
 }
 
 CommandRouter::Result CommandRouter::run(const LocalCommand& c, uint64_t now_ms, const Exec& exec) {
@@ -510,6 +515,7 @@ CommandRouter::Result CommandRouter::run(const LocalCommand& c, uint64_t now_ms,
   r.kind = Result::Kind::Executed;
   r.clips = reply(c, t, now_ms);
   last_clips_ = r.clips;
+  last_score_ = score_now();
   return r;
 }
 

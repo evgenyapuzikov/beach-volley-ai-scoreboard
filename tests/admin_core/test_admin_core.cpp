@@ -69,7 +69,11 @@ struct FakeMatch : MatchBackend {
       return R"({"ok":false,"tool":"start_match","error":"win_points must be 5..99"})";
     return R"({"ok":true})";
   }
+  bool keeps = false;
+  bool keeps_match() override { return keeps; }
+  std::string status;  // instead of the counted score, when set
   std::string status_json() override {
+    if (!status.empty()) return status;
     return R"({"score":{"A":)" + std::to_string(a) + R"(,"B":)" + std::to_string(b) + "}}";
   }
   std::string state_json() override { return R"({"phase":"in_progress"})"; }
@@ -317,6 +321,26 @@ TEST_F(AdminCoreTest, PerClientLockoutIsIsolatedAndDecays) {
   clock.ms += AdminCore::kFailDecayMs;
   for (int i = 0; i < 4; ++i) EXPECT_EQ(as_client("192.168.4.4", "0000").status, 401);
   EXPECT_EQ(as_client("192.168.4.4", "1234").status, 200);
+}
+
+TEST_F(AdminCoreTest, NoLockedClientIsForgottenWhenAllSlotsAreLocked) {
+  set_pin("1234");
+  auto as_client = [this](const std::string& ip, const std::string& pin) {
+    HttpRequest r;
+    r.method = "POST";
+    r.target = "/api/v1/auth/login";
+    r.body = R"({"pin":")" + pin + "\"}";
+    r.client_id = ip;
+    r.headers = {{"Content-Type", "application/json"}};
+    return core.handle(r).status;
+  };
+  for (std::size_t c = 0; c < AdminCore::kMaxLockoutClients; ++c)
+    for (int i = 0; i < AdminCore::kMaxFailedLogins; ++i)
+      EXPECT_EQ(as_client("10.0.0." + std::to_string(c), "0000"), 401);
+  EXPECT_EQ(as_client("10.0.1.1", "0000"), 429);  // no slot to count its tries in
+  EXPECT_EQ(as_client("10.0.0.0", "1234"), 429);
+  clock.ms += AdminCore::kLockoutMs;
+  EXPECT_EQ(as_client("10.0.1.1", "1234"), 200);
 }
 
 TEST_F(AdminCoreTest, SessionExpires) {
@@ -843,6 +867,10 @@ std::string engine_result(const char* phase, int a, int b) {
   return std::string(R"({"ok":true,"tool":"add_point","status":{"phase":")") + phase + R"(","score":{"A":)" +
          std::to_string(a) + R"(,"B":)" + std::to_string(b) + "}}}";
 }
+std::string undo_result(int a, int b) {
+  return R"({"ok":true,"tool":"undo_last_point","status":{"phase":"in_progress","score":{"A":)" + std::to_string(a) +
+         R"(,"B":)" + std::to_string(b) + "}}}";
+}
 const char* kFive = R"({"names":["Irik","Misha","Kirill","Zhenya","Volodya"]})";
 }  // namespace
 
@@ -883,6 +911,43 @@ TEST_F(AdminCoreTest, TournamentNextGameRecordsTheResult) {
   AdminCore reloaded(ports);  // persisted
   EXPECT_EQ(reloaded.tournament().current_game(), 2);
   EXPECT_TRUE(reloaded.tournament().games()[0].played);
+}
+
+TEST_F(AdminCoreTest, TournamentGameIsWaitingAgainAfterARestart) {
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);
+  core.on_tool_result(engine_result("in_progress", 5, 3));
+  {
+    AdminCore board(ports);  // the board forgets the match: the game starts again
+    EXPECT_EQ(board.tournament().phase(), beachref::tournament::Phase::Waiting);
+    EXPECT_EQ(board.tournament().current_game(), 1);
+    EXPECT_TRUE(board.tournament_on_board());
+    // Without "next game" the points belong to an ordinary match.
+    board.on_tool_result(engine_result("in_progress", 1, 0));
+    EXPECT_FALSE(board.tournament_on_board());
+    board.on_tool_result(engine_result("match_over", 21, 10));
+    EXPECT_FALSE(board.tournament().games()[0].played);
+    EXPECT_FALSE(AdminCore(ports).tournament_on_board());  // persisted
+  }
+  ASSERT_EQ(req("DELETE", "/api/v1/tournament").status, 200);
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);
+  match.keeps = true;  // the simulator replays its match: the game goes on
+  AdminCore sim(ports);
+  EXPECT_EQ(sim.tournament().phase(), beachref::tournament::Phase::Playing);
+}
+
+TEST_F(AdminCoreTest, LatePointResultAfterTheWinningPointChangesNothing) {
+  ASSERT_EQ(req("POST", "/api/v1/tournament", kFive).status, 200);
+  ASSERT_EQ(req("POST", "/api/v1/tournament/next").status, 200);
+  core.on_tool_result(engine_result("match_over", 11, 7));
+  match.status = R"({"phase":"match_over","score":{"A":11,"B":7}})";
+  core.on_tool_result(engine_result("in_progress", 10, 7));  // two tasks scored at once
+  EXPECT_TRUE(core.tournament().games()[0].played);
+  EXPECT_TRUE(core.tournament_on_board());
+  match.status.clear();
+  core.on_tool_result(undo_result(10, 7));
+  EXPECT_EQ(core.tournament().phase(), beachref::tournament::Phase::Playing);
 }
 
 TEST_F(AdminCoreTest, TournamentFailedStartMatchKeepsWaiting) {
@@ -963,7 +1028,7 @@ TEST_F(AdminCoreTest, FinishedTournamentIsOneHistoryEntry) {
   EXPECT_EQ(e.get("games")->items[14].get("score")->items[0].text, "11");
 
   // Undo of the last winning point reopens the tournament: the entry goes.
-  core.on_tool_result(engine_result("in_progress", 10, 4));
+  core.on_tool_result(undo_result(10, 4));
   EXPECT_EQ(core.tournament().phase(), beachref::tournament::Phase::Playing);
   EXPECT_TRUE(parse(req("GET", "/api/v1/history")).get("history")->items.empty());
   core.on_tool_result(won_result(11, 4));  // won again: one entry, not two

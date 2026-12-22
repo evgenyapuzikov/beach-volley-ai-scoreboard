@@ -211,46 +211,57 @@ class ScoreDelegate extends WatchUi.BehaviorDelegate {
     private function showMenu() as Void {
         var menu = new WatchUi.Menu2({:title => menuTitle("BeachRef")});
         if (buttons()) {  // BACK scores here: undo lives in the menu (and a long START)
-            menu.addItem(new WatchUi.MenuItem(Tr.t("Undo"), Tr.t("the last action"), :undo, null));
+            addItem(menu, "Undo", Tr.t("the last action"), :undo);
         }
         var rec = _recorder.isActive();
         var over = _client.matchOver();
-        var newMatch = new WatchUi.MenuItem(Tr.t("New match"), Tr.t("then: who serves"), :newMatch, null);
-        var exit = rec ? new WatchUi.MenuItem(Tr.t("Save & exit"), Tr.t("activity to Garmin Connect"), :save, null)
-                       : new WatchUi.MenuItem(Tr.t("Exit"), null, :exit, null);
         if (over) {
-            menu.addItem(newMatch);
-            menu.addItem(exit);
+            addNewAndExit(menu, true, rec);
         } else if (_client.timeoutLeft() != null) {
-            menu.addItem(new WatchUi.MenuItem(Tr.t("End timeout"), null, :endTimeout, null));
+            addItem(menu, "End timeout", null, :endTimeout);
         } else {
-            menu.addItem(new WatchUi.MenuItem(Tr.t("Timeout us"), null, :timeoutUs, null));
-            menu.addItem(new WatchUi.MenuItem(Tr.t("Timeout them"), null, :timeoutThem, null));
+            addItem(menu, "Timeout us", null, :timeoutUs);
+            addItem(menu, "Timeout them", null, :timeoutThem);
         }
         if (_client.breakLeft() != null) {
-            menu.addItem(new WatchUi.MenuItem(Tr.t("Stop break"), null, :stopBreak, null));
+            addItem(menu, "Stop break", null, :stopBreak);
         } else {
-            menu.addItem(new WatchUi.MenuItem(Tr.t("Break timer"), Tr.t("1-10 min"), :startBreak, null));
+            addItem(menu, "Break timer", Tr.t("1-10 min"), :startBreak);
         }
         if (!over) {
-            menu.addItem(newMatch);
+            addItem(menu, "New match", Tr.t("then: who serves"), :newMatch);
         }
-        menu.addItem(new WatchUi.MenuItem(Tr.t("Into the sea"), Tr.t("temperature, HR"), :sea, null));
-        menu.addItem(new WatchUi.MenuItem(Tr.t("Match settings"), settingsWhere(_client), :settings, null));
-        menu.addItem(new WatchUi.MenuItem(Tr.t("Setup"), null, :setup, null));
+        addItem(menu, "Into the sea", Tr.t("temperature, HR"), :sea);
+        addItem(menu, "Match settings", settingsWhere(_client), :settings);
+        addItem(menu, "Setup", null, :setup);
         if (rec) {
-            menu.addItem(new WatchUi.MenuItem(_recorder.isRecording() ? Tr.t("Pause recording") : Tr.t("Resume recording"),
-                                              null, :pause, null));
+            addItem(menu, _recorder.isRecording() ? "Pause recording" : "Resume recording", null, :pause);
         }
         if (!over) {
-            menu.addItem(exit);
+            addNewAndExit(menu, false, rec);
         }
         if (rec) {
-            menu.addItem(new WatchUi.MenuItem(Tr.t("Discard & exit"), null, :discard, null));
+            addItem(menu, "Discard & exit", null, :discard);
         }
         WatchUi.pushView(menu, new MainMenuDelegate(_client, _recorder, menu), WatchUi.SLIDE_UP);
     }
 
+}
+
+function addNewAndExit(menu as WatchUi.Menu2, withNew as Boolean, rec as Boolean) as Void {
+    if (withNew) {
+        addItem(menu, "New match", Tr.t("then: who serves"), :newMatch);
+    }
+    if (rec) {
+        addItem(menu, "Save & exit", Tr.t("activity to Garmin Connect"), :save);
+    } else {
+        addItem(menu, "Exit", null, :exit);
+    }
+}
+
+//! One menu line; `label` is the English text.
+function addItem(menu as WatchUi.Menu2, label as String, sub as String?, id as Symbol or Number) as Void {
+    menu.addItem(new WatchUi.MenuItem(Tr.t(label), sub, id, null));
 }
 
 //! "Match settings" sublabel: where the settings apply.
@@ -477,8 +488,8 @@ class QuestionDelegate extends WatchUi.BehaviorDelegate {
 //! old one (from START after a match, or the menu).
 function newMatchMenu() as WatchUi.Menu2 {
     var menu = new WatchUi.Menu2({:title => menuTitle(Tr.t("New match"))});
-    menu.addItem(new WatchUi.MenuItem(Tr.t("We serve"), Tr.t("same teams, 0-0"), 0, null));
-    menu.addItem(new WatchUi.MenuItem(Tr.t("They serve"), Tr.t("same teams, 0-0"), 1, null));
+    addItem(menu, "We serve", Tr.t("same teams, 0-0"), 0);
+    addItem(menu, "They serve", Tr.t("same teams, 0-0"), 1);
     return menu;
 }
 
@@ -663,7 +674,7 @@ class ChoiceDelegate extends WatchUi.Menu2InputDelegate {
             menu.addItem(new WatchUi.MenuItem(name, found[name] == true ? Tr.t("pairing open") : Tr.t("say: pair watch"), name, null));
         }
         if (names.size() == 0) {
-            menu.addItem(new WatchUi.MenuItem(Tr.t("None found"), Tr.t("board on? in range?"), :none, null));
+            addItem(menu, "None found", Tr.t("board on? in range?"), :none);
         }
         WatchUi.switchToView(menu, self, WatchUi.SLIDE_LEFT);  // replaces SEARCHING
     }
@@ -717,7 +728,7 @@ class SetupDelegate extends WatchUi.Menu2InputDelegate {
             item.setSubLabel(myTeamLabel(_client, _client.myTeam()));
         } else if (id == :tourPlayer) {
             var list = new WatchUi.Menu2({:title => menuTitle(Tr.t("Tournament #"))});
-            list.addItem(new WatchUi.MenuItem(Tr.t("None"), Tr.t("use My team"), 0, null));
+            addItem(list, "None", Tr.t("use My team"), 0);
             for (var p = 1; p <= 5; p++) {
                 list.addItem(new WatchUi.MenuItem("#" + p.toString(), null, p, null));
             }
@@ -770,8 +781,8 @@ function drawQuestion(dc as Graphics.Dc, title as String, line as String, yes as
 //! "Us" / "Them": who serves first in the next set (asked after each set).
 function firstServeMenu(title as String) as WatchUi.Menu2 {
     var menu = new WatchUi.Menu2({:title => menuTitle(title)});
-    menu.addItem(new WatchUi.MenuItem(Tr.t("Us"), null, 0, null));
-    menu.addItem(new WatchUi.MenuItem(Tr.t("Them"), null, 1, null));
+    addItem(menu, "Us", null, 0);
+    addItem(menu, "Them", null, 1);
     return menu;
 }
 

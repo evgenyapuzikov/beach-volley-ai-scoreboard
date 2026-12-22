@@ -50,7 +50,6 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     private var _client as BoardClient;
     private var _code as Number = -1;
-    private var _pair as Boolean = false;  // send PAIR instead of HELLO (after Find board)
     private var _device as BluetoothLowEnergy.Device? = null;
     private var _intent as BluetoothLowEnergy.Characteristic? = null;
     private var _state as BluetoothLowEnergy.Characteristic? = null;
@@ -58,7 +57,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     private var _na as String = "Team 1";
     private var _nb as String = "Team 2";
     private var _tour as Dictionary? = null;  // tournament fields from Info
-    private var _lastS as Dictionary? = null;  // last state, re-sent when Info changes
+    private var _last as ByteArray? = null;  // last State frame, decoded again when Info changes
     private var _pending as Dictionary? = null;  // message waiting for its State frame
     private var _hello as Boolean = false;       // HELLO / PAIR waiting for its State frame
     private var _lastCounter as Number = -1;
@@ -86,11 +85,12 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     // ---- Control -----------------------------------------------------------------
 
-    //! Connect to board `code`; `pair` sends PAIR (the board must be in pairing).
-    function start(code as Number, pair as Boolean) as Void {
+    //! Connect to board `code`. Always with PAIR: for a watch the board knows
+    //! it is a HELLO, and a new one is paired once the board's pairing is open
+    //! (a HELLO would be refused even then).
+    function start(code as Number) as Void {
         stop();
         _code = code;
-        _pair = pair;
         lastError = null;
         if (!prepare()) {
             return;
@@ -98,7 +98,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         linkState = SCANNING;
         scan(true);
         startTimer(:scanPause, SCAN_MS);
-        Diag.log("ble: searching " + BleFrames.boardName(code) + (pair ? " (pair)" : ""));
+        Diag.log("ble: searching " + BleFrames.boardName(code));
     }
 
     function stop() as Void {
@@ -108,12 +108,6 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         if (linkState == SCANNING || linkState == FINDING) {
             scan(false);
         }
-        _device = null;
-        _intent = null;
-        _state = null;
-        _info = null;
-        _pending = null;
-        _hello = false;
         clearGatt();
         linkState = IDLE;
         if (dev != null) {
@@ -297,29 +291,18 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
         if (linkState != SETUP) {
             // Re-read while scoring (a new match, a tournament game): fresh
             // names and tournament fields on the last state.
-            if (linkState == READY && _lastS != null) {
-                // A new dictionary: the client keeps the last one as "prev" and
-                // compares (the sea call back looks for a change in "tq").
-                var last = _lastS as Dictionary;
-                var s = {};
-                var keys = last.keys();
-                for (var i = 0; i < keys.size(); i++) {
-                    s[keys[i]] = last[keys[i]];
+            if (_last != null) {
+                var d = BleFrames.decodeState(_last as ByteArray, _na, _nb, _tour);
+                if (d != null) {
+                    _client.onBlePush(d["s"] as Dictionary);
                 }
-                _lastS = s;
-                s["na"] = _na;
-                s["nb"] = _nb;
-                s["tg"] = _tour != null ? _tour["tg"] : null;
-                s["tq"] = _tour != null ? _tour["tq"] : null;
-                s["tp"] = _tour != null ? _tour["tp"] : null;
-                _client.onBlePush(s);
             }
             next();
             return;
         }
-        // 3. HELLO, or PAIR right after Find board.
+        // 3. PAIR (see start).
         _hello = true;
-        if (!write(BleFrames.encodeHello(_pair, watchId()))) {
+        if (!write(BleFrames.encodeHello(true, watchId()))) {
             retryLater();
             return;
         }
@@ -366,7 +349,7 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
             return;
         }
         var s = d["s"] as Dictionary;
-        _lastS = s;
+        _last = value;
         // Names and tournament fields live in Info: read it again when a game
         // may have changed them (0-0, game over) or during a tournament.
         // The board pushes State every second (the match clock), so read only
@@ -400,10 +383,6 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
                 lastError = problem;
                 _client.onBleProblem(problem);
                 return;
-            }
-            if (_pair) {
-                _pair = false;
-                Application.Storage.setValue("blePaired", _code);
             }
             linkState = READY;
             lastError = null;
@@ -561,6 +540,12 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
     }
 
     private function clearGatt() as Void {
+        _device = null;
+        _intent = null;
+        _state = null;
+        _info = null;
+        _pending = null;
+        _hello = false;
         _busy = false;
         _needInfo = false;
         _queued = null;
@@ -580,12 +565,6 @@ class BleLink extends BluetoothLowEnergy.BleDelegate {
 
     private function lost() as Void {
         var hadPending = _pending != null;
-        _device = null;
-        _intent = null;
-        _state = null;
-        _info = null;
-        _pending = null;
-        _hello = false;
         clearGatt();
         if (linkState != IDLE && linkState != FINDING) {
             linkState = SCANNING;

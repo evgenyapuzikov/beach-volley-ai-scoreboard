@@ -35,7 +35,12 @@ async function api(method, path, body, retried) {
 }
 const tryApi = (...a) => api(...a).catch(() => null);
 
+let loginOpen = null;  // one dialog for all requests that need the PIN at once
 function login() {
+  if (!loginOpen) loginOpen = askPin().finally(() => { loginOpen = null; });
+  return loginOpen;
+}
+function askPin() {
   const dlg = $("login");
   $("loginPin").value = "";
   $("loginErr").textContent = "";
@@ -44,10 +49,16 @@ function login() {
     $("loginForm").onsubmit = async (e) => {
       if (e.submitter && e.submitter.value === "cancel") return resolve(false);
       e.preventDefault();
-      const res = await fetch(API + "/auth/login", {
-        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: $("loginPin").value }),
-      });
+      let res;
+      try {
+        res = await fetch(API + "/auth/login", {
+          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: $("loginPin").value }),
+        });
+      } catch (err) {
+        $("loginErr").textContent = "Board unreachable, try again";
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         dlg.close();
@@ -218,7 +229,7 @@ function tourNameInputs() {
   const old = [...box.querySelectorAll("input")].map((i) => i.value);
   box.innerHTML = "";
   for (let i = 0; i < n; i++) {
-    box.insertAdjacentHTML("beforeend", `<label>Player ${i + 1} <input maxlength="8" pattern="[A-Za-z0-9 .\-]+" required
+    box.insertAdjacentHTML("beforeend", `<label>Player ${i + 1} <input maxlength="8" pattern="[A-Za-z0-9 .\\-]+" required
       list="playerNames" value="${esc(old[i] || "")}"></label>`);
   }
 }
@@ -315,6 +326,7 @@ function bindRange(form, name, out, fmt) {
   show();
 }
 
+let savedSettings = {};  // as loaded: only changes are sent back
 async function loadSettings() {
   const auth = await tryApi("GET", "/auth");
   if (auth) $("curPinRow").hidden = !auth.pin_set;
@@ -327,29 +339,33 @@ async function loadSettings() {
   fillSelect(f.elements.digit_style, opts.digit_styles || [], {
     bevel_3d: "3D: bevel + shadow", bevel: "Bevel", gradient: "Gradient", shadow: "Shadow", flat: "Flat",
   });
+  savedSettings = r.settings;
   for (const [k, v] of Object.entries(r.settings)) if (f.elements[k]) f.elements[k].value = v;
   bindRange(f, "speech_rate", "rateOut", (v) => `${Number(v).toFixed(1)}×`);
   bindRange(f, "volume", "volOut", (v) => `${v}%`);
   bindRange(f, "brightness_day", "dayOut", (v) => `${v}%`);
   bindRange(f, "brightness_sunset", "sunOut", (v) => `${v}%`);
 
-  const llm = await tryApi("GET", "/llm");
-  if (llm) {
-    const lf = $("llmForm");
-    fillSelect(lf.elements.provider, opts.providers, {
-      gemini: "Google Gemini", openrouter: "OpenRouter", openrouter_audio: "OpenRouter (hears audio)", openai: "OpenAI (ChatGPT)", anthropic: "Anthropic (Claude)", groq: "Groq",
-    });
-    lf.elements.provider.onchange = () => { lf.elements.model.value = ""; };  // that provider's default
-    lf.elements.provider.value = llm.provider;
-    lf.elements.model.value = llm.model;
-    lf.elements.api_key.value = "";
-    lf.elements.api_key.placeholder = llm.api_key_set ? "•••••••• (set — type to replace)" : "not set";
-  }
+  fillSelect($("llmForm").elements.provider, opts.providers, {
+    gemini: "Google Gemini", openrouter: "OpenRouter", openrouter_audio: "OpenRouter (hears audio)", openai: "OpenAI (ChatGPT)", anthropic: "Anthropic (Claude)", groq: "Groq",
+  });
+  await loadLlm();
   loadWifi();
   loadWatches();
   $("watchUrl").textContent = location.origin + "/watch";
   const wt = await tryApi("GET", "/watch");
   if (wt) $("watchForm").elements.token.placeholder = wt.token_set ? "•••••••• (set — type to replace)" : "not set";
+}
+
+async function loadLlm() {
+  const llm = await tryApi("GET", "/llm");
+  if (!llm) return;
+  const f = $("llmForm").elements;
+  f.provider.onchange = () => { f.model.value = ""; };  // that provider's default
+  f.provider.value = llm.provider;
+  f.model.value = llm.model;
+  f.api_key.value = "";
+  f.api_key.placeholder = llm.api_key_set ? "•••••••• (set — type to replace)" : "not set";
 }
 
 async function loadWifi() {
@@ -694,17 +710,21 @@ function wire() {
     };
     if (f.digit_font.value) body.digit_font = f.digit_font.value;  // "" on a board without the setting
     if (f.digit_style.value) body.digit_style = f.digit_style.value;
-    if (await tryApi("PUT", "/settings", body)) toast("Saved");
+    // Only what was changed here: the rest may have changed by voice meanwhile.
+    for (const k of Object.keys(body)) if (String(body[k]) === String(savedSettings[k])) delete body[k];
+    if (!Object.keys(body).length) return toast("Saved");
+    const r = await tryApi("PUT", "/settings", body);
+    if (r) { savedSettings = r.settings; toast("Saved"); }
   };
   $("llmForm").onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target.elements;
     const body = { provider: f.provider.value, model: f.model.value };
     if (f.api_key.value) body.api_key = f.api_key.value;
-    if (await tryApi("PUT", "/llm", body)) { toast("Saved"); loadSettings(); }
+    if (await tryApi("PUT", "/llm", body)) { toast("Saved"); loadLlm(); }
   };
   $("clearKey").onclick = async () => {
-    if (confirm("Remove the API key?") && (await tryApi("PUT", "/llm", { api_key: "" }))) loadSettings();
+    if (confirm("Remove the API key?") && (await tryApi("PUT", "/llm", { api_key: "" }))) loadLlm();
   };
   $("wifiForm").onsubmit = async (e) => {
     e.preventDefault();

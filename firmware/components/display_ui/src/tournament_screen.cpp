@@ -149,7 +149,10 @@ void render_tournament(ICanvas& canvas, const DisplayModel& model, const Tournam
 }
 
 void TournamentScreen::set(const TournamentView& view, uint64_t now_ms) {
-  if (view.screen != view_.screen || view.game != view_.game) since_ms_ = now_ms;
+  // The result keeps running when only the next game changes (a reorder).
+  if (view.screen != view_.screen || view.result_label != view_.result_label ||
+      (view.screen == Screen::Pairing && view.game != view_.game))
+    since_ms_ = now_ms;
   view_ = view;
 }
 

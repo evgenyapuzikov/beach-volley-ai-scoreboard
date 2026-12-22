@@ -232,7 +232,7 @@ void Tournament::advance() {
   phase_ = current_ ? Phase::Waiting : Phase::Finished;
 }
 
-bool Tournament::update(bool match_over, int score_a, int score_b) {
+bool Tournament::update(bool match_over, int score_a, int score_b, bool undo) {
   if (phase_ == Phase::Playing && match_over) {
     Game* g = find(current_);
     if (!g) return false;
@@ -246,7 +246,7 @@ bool Tournament::update(bool match_over, int score_a, int score_b) {
     advance();
     return true;
   }
-  if ((phase_ == Phase::Waiting || phase_ == Phase::Finished) && last_finished_ && !match_over) {
+  if ((phase_ == Phase::Waiting || phase_ == Phase::Finished) && last_finished_ && !match_over && undo) {
     // The winning point was undone before "next game": the game goes on.
     Game* g = find(last_finished_);
     if (!g || score_a + score_b != g->score[0] + g->score[1] - 1) return false;

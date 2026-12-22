@@ -97,6 +97,11 @@ TEST(TournamentScreen, ResultThenLeadersThenPairing) {
   // Same screen and game again: the clock keeps running.
   s.set(v, 5000);
   EXPECT_STREQ(s.name(1000 + end), "tournament_pairing");
+  // A reorder during the result does not start it again.
+  TournamentView reordered = v;
+  reordered.game = 5;
+  s.set(reordered, 5500);
+  EXPECT_STREQ(s.name(1000 + end), "tournament_pairing");
   s.set(TournamentView{}, 6000);
   EXPECT_FALSE(s.active());
   EXPECT_STREQ(s.name(6000), "");

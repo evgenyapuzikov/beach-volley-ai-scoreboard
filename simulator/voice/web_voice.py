@@ -253,9 +253,14 @@ def build(sim, *, local: bool = True, llm: str = "gemini", vosk_model: str | Non
         return VoiceService(sim, recognizer, referee, per_minute, llm_per_day, max_seconds, log=log)
 
     cache: dict = {"key": None, "referee": None}
+    lock = threading.Lock()  # /voice and /voice/info ask from different threads
 
     def select():
-        """(provider, model, key) from the admin page if a key is set there, else the fallback."""
+        with lock:
+            return select_locked()
+
+    def select_locked():
+        """The referee for the admin page's provider and key if one is set there, else the fallback."""
         cfg = sim.call({"cmd": "llm_config"})
         if cfg.get("ok") and cfg.get("api_key"):
             name, chosen_model, key = cfg.get("provider", "gemini"), cfg.get("model", ""), cfg["api_key"]

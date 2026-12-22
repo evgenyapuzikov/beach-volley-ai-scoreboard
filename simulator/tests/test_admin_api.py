@@ -477,6 +477,15 @@ class AdminApiTest(unittest.TestCase):
             self.assertTrue(line.startswith("data: "), line)
             self.assertIn("score", json.loads(line[6:])["status"])
 
+    def test_quiet_event_stream_is_pinged(self):
+        ping, server.EVENTS_PING_S = server.EVENTS_PING_S, 0.3
+        try:
+            with urllib.request.urlopen(self.base + "/api/v1/events", timeout=10) as r:
+                lines = [r.readline().decode() for _ in range(3)]  # the status, "", then the comment
+            self.assertEqual(lines[2], ": ping\n")
+        finally:
+            server.EVENTS_PING_S = ping
+
     def test_trust_proxy_uses_rightmost_forwarded_ip_for_lockout(self):
         self.stop()
         self.httpd, self.sim = server.serve(SIM, "127.0.0.1", 0, str(self.state), "1234",

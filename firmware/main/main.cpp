@@ -320,7 +320,9 @@ void start_listener(fw::EngineHost& host) {
              r.tool.empty() ? "-" : r.tool.c_str(), static_cast<int>(r.kind));
   };
   cb.request = [](const std::vector<int16_t>& clip) {
-    if (!g_cloud.submit(clip)) ESP_LOGW(kTag, "the AI referee is still busy with the last request");
+    if (g_cloud.submit(clip)) return;
+    ESP_LOGW(kTag, "the AI referee is still busy with the last request");
+    g_clips.say({"say_again"});
   };
   start_cloud(host);
   if (!g_listener.begin(&g_audio, host.commands(), std::move(cb), board::kBootButton)) {

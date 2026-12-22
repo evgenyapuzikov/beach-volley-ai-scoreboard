@@ -18,6 +18,7 @@ class ToolCall:
     name: str
     args: dict
     id: str | None = None
+    error: str = ""  # unreadable arguments: not run, the model gets this back
 
 
 @dataclass

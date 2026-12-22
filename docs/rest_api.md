@@ -15,7 +15,8 @@ must be reflected in `admin_core` and its tests (CLAUDE.md §8).
 - Success: `{"ok": true, ...}`. Errors: `{"ok": false, "error": "..."}` with
   **400** bad input, **401** PIN session required, **403** wrong current PIN,
   **404** unknown, **409** conflicts with the match state, **429** login
-  locked out.
+  locked out. With 16 addresses locked out at once, new ones wait (**429**)
+  until the first lock ends.
 - The device serves the SPA at `/`; the simulator at `/admin/`.
 
 ## Access control

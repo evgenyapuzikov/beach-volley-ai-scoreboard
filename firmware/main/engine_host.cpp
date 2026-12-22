@@ -49,10 +49,8 @@ voice::ToolResult EngineHost::run_tool_locked(const std::string& name, const std
     demo_match_ = false;
   }
   voice::ToolResult r = dispatcher_.call(name, args_json, now_ms);
-  if (r.ok && name == "start_match") {
-    banners_.clear();
-    if (real) demo_match_ = false;
-  }
+  if (r.ok && (name == "start_match" || name == "reset_match")) banners_.clear();  // an old countdown too
+  if (r.ok && real && name == "start_match") demo_match_ = false;
   // Remember who played once a match is decided (stats + name suggestions);
   // an undo of the winning point takes it back, so a re-won match counts once.
   if (r.ok && (name == "start_match" || name == "reset_match")) match_counted_ = false;
@@ -134,7 +132,9 @@ std::string EngineHost::llm_tool(const std::string& name, const std::string& arg
   {
     std::lock_guard<std::mutex> lock(mu_);
     r = run_tool_locked(name, args_json, now_ms, true, &notify);
-    if (r.ok && !demo_match_) *clips = voice::announce(name, engine_, policy_.level());
+    if (r.ok && !demo_match_)
+      *clips = name == "query_status" ? voice::SpokenReply::score(engine_)  // asked for: at any level
+                                      : voice::announce(name, engine_, policy_.level());
   }
   if (notify) listener_(r.json);
   return r.json;

@@ -180,8 +180,56 @@ struct Span {
   int team;                // -1 pair, 0 team A, 1 team B
 };
 
-/// "12-10", "12 – 10", "12:10", "12 to 10" (not clock times, not "3-0 run").
-std::vector<Span> score_pairs(const std::string& s) {
+/// A score separator at `at`: "-", ":", the dashes and minus sign LLMs write,
+/// or "to". Its length, 0 = none.
+std::size_t separator_at(const std::string& s, std::size_t at) {
+  if (at >= s.size()) return 0;
+  if (s[at] == '-' || s[at] == ':') return 1;
+  for (const char* dash : {"\xE2\x80\x93", "\xE2\x80\x94", "\xE2\x88\x92"})  // en, em, minus
+    if (s.compare(at, 3, dash) == 0) return 3;
+  return starts_with_ci(s, at, "to") ? 2 : 0;
+}
+
+/// After a number that ends at `at`: a separator and another number (its
+/// value and position; `*sep` = the separator's position).
+bool second_number(const std::string& s, std::size_t at, std::size_t* sep, std::size_t* begin, std::size_t* end,
+                   int* value) {
+  while (at < s.size() && space(s[at])) ++at;
+  const std::size_t len = separator_at(s, at);
+  if (len == 0) return false;
+  *sep = at;
+  at += len;
+  while (at < s.size() && space(s[at])) ++at;
+  *begin = at;
+  return at < s.size() && number_at(s, at, value, end);
+}
+
+/// The word that ends just before `at` (spaces skipped) is `word`.
+bool word_before(const std::string& s, std::size_t at, const std::string& word) {
+  std::size_t p = at;
+  while (p > 0 && space(s[p - 1])) --p;
+  if (p == at || p < word.size()) return false;
+  const std::size_t from = p - word.size();
+  return starts_with_ci(s, from, word) && (from == 0 || !word_char(s[from - 1]));
+}
+
+/// "12 all", "12-all" (a tie), not "all the time".
+bool tie_follows(const std::string& s, std::size_t at, std::size_t* end) {
+  std::size_t p = at;
+  while (p < s.size() && space(s[p])) ++p;
+  if (p < s.size() && s[p] == '-') ++p;
+  if (p == at || !starts_with_ci(s, p, "all")) return false;
+  p += 3;
+  *end = p;
+  if (p < s.size() && word_char(s[p])) return false;
+  std::size_t next = p;
+  while (next < s.size() && space(s[next])) ++next;
+  return next == s.size() || !word_char(s[next]) || word_follows(s, p, true, {"and", "now", "in", "at", "with", "so"});
+}
+
+/// "12-10", "12 – 10", "12:10", "12 to 10", "12 all" (not clock times, not
+/// "3-0 run", not the number of a team or a set: "Team 1: 12", "Set 2: 12-10").
+std::vector<Span> score_pairs(const std::string& s, const BoardSnapshot& b) {
   std::vector<Span> out;
   std::size_t i = 0;
   while (i < s.size()) {
@@ -195,26 +243,27 @@ std::vector<Span> score_pairs(const std::string& s) {
       while (i < s.size() && word_char(s[i])) ++i;  // skip the rest of this word
       continue;
     }
-    std::size_t p = e;
-    while (p < s.size() && space(s[p])) ++p;
-    std::string sep;
-    if (p < s.size() && (s[p] == '-' || s[p] == ':')) sep = s.substr(p, 1);
-    else if (s.compare(p, 3, "\xE2\x80\x93") == 0) sep = "\xE2\x80\x93";  // en dash
-    else if (starts_with_ci(s, p, "to")) sep = "to";
-    if (sep.empty()) {
+    bool of_team = false;  // the number is the end of a team name
+    for (const std::string* name : {&b.team_a, &b.team_b})
+      of_team = of_team || (name->size() > e - i && name->size() <= e && starts_with_ci(s, e - name->size(), *name));
+    const bool of_set = word_before(s, i, "set");
+    std::size_t e2 = 0, sep = 0, right = 0;
+    if (tie_follows(s, e, &e2)) {
+      if (!of_team && !of_set) out.push_back(Span{i, e2, 0, x, x, -1});
+      i = e2;
+      continue;
+    }
+    std::size_t sep3 = 0, right3 = 0, e3 = 0;
+    int z = 0;
+    if (!second_number(s, e, &sep, &right, &e2, &y) || of_team ||
+        (of_set && second_number(s, e2, &sep3, &right3, &e3, &z))) {
       i = e;
       continue;
     }
-    p += sep.size();
-    while (p < s.size() && space(s[p])) ++p;
-    std::size_t e2 = 0;
-    if (p >= s.size() || !number_at(s, p, &y, &e2)) {
-      i = e;
-      continue;
-    }
-    const std::string right = s.substr(p, e2 - p);
     bool ignore = false;
-    if (sep == ":" && ((right.size() == 2 && right[0] == '0') || word_follows(s, e2, false, {"am", "pm"})))
+    if (s[sep] == ':' && ((e2 - right == 2 && s[right] == '0') || word_follows(s, e2, false, {"am", "pm"}) ||
+                          (e2 - right == 2 &&
+                           word_follows(s, e2, true, {"left", "remaining", "minutes", "played", "break"}))))
       ignore = true;
     if (y == 0 && word_follows(s, e2, true, {"run", "streak"})) ignore = true;
     if (!ignore) out.push_back(Span{i, e2, 0, x, y, -1});
@@ -223,7 +272,19 @@ std::vector<Span> score_pairs(const std::string& s) {
   return out;
 }
 
-/// "<team> 12", "<team>, 12", "<team> have 12" (case-insensitive name).
+/// The sentence around `at` talks about sets.
+bool about_sets(const std::string& s, std::size_t at) {
+  const std::size_t dot = at == 0 ? std::string::npos : s.find_last_of(".!?", at - 1);
+  const std::size_t from = dot == std::string::npos ? 0 : dot + 1;
+  const std::size_t to = std::min(s.find_first_of(".!?", at), s.size());
+  for (std::size_t p = from; p < to; ++p)
+    if ((p == 0 || !word_char(s[p - 1])) && word_follows(s, p, false, {"set", "sets"})) return true;
+  return false;
+}
+
+/// "<team> 12", "<team>, 12", "<team> have 12" (case-insensitive name). Not
+/// the first number of a pair ("Sharks, 21-18": score_pairs) and not a count
+/// of something else ("Sharks have 1 timeout", "Sharks 3 in a row").
 std::vector<Span> team_numbers(const std::string& s, const std::string& name, int team) {
   std::vector<Span> out;
   if (name.empty()) return out;
@@ -253,7 +314,19 @@ std::vector<Span> team_numbers(const std::string& s, const std::string& name, in
     if (q == std::string::npos && p > after && p < s.size() && std::isdigit(static_cast<unsigned char>(s[p]))) q = p;
     int n = 0;
     std::size_t e = 0;
-    if (q != std::string::npos && number_at(s, q, &n, &e)) out.push_back(Span{at, e, q, n, 0, team});
+    if (q == std::string::npos || !number_at(s, q, &n, &e)) continue;
+    std::size_t sep = 0, right = 0, e2 = 0;
+    int y = 0;
+    if (second_number(s, e, &sep, &right, &e2, &y)) continue;
+    std::size_t after_points = e;  // "3 points in a row"
+    while (after_points < s.size() && space(s[after_points])) ++after_points;
+    if (word_follows(s, e, true, {"points"})) after_points += 6;
+    else after_points = e;
+    if (word_follows(s, e, true, {"timeout", "timeouts", "second", "seconds", "minute", "minutes", "ace", "aces",
+                                  "block", "blocks", "players"}) ||
+        word_follows(s, after_points, true, {"in a row", "straight"}))
+      continue;
+    out.push_back(Span{at, e, q, n, 0, team});
   }
   return out;
 }
@@ -333,12 +406,12 @@ std::vector<std::string> Referee::score_violations(const std::string& text, cons
     return false;
   };
   std::vector<std::string> bad;
-  for (const Span& m : score_pairs(text))
+  for (const Span& m : score_pairs(text, b))
     if (!ok_pair(m.x, m.y)) bad.push_back(text.substr(m.begin, m.end - m.begin));
   for (const Span& m : team_numbers(text, b.team_a, 0))
-    if (m.x != b.score_a) bad.push_back(text.substr(m.begin, m.end - m.begin));
+    if (m.x != b.score_a && !(m.x == b.sets_a && about_sets(text, m.num_begin))) bad.push_back(text.substr(m.begin, m.end - m.begin));
   for (const Span& m : team_numbers(text, b.team_b, 1))
-    if (m.x != b.score_b) bad.push_back(text.substr(m.begin, m.end - m.begin));
+    if (m.x != b.score_b && !(m.x == b.sets_b && about_sets(text, m.num_begin))) bad.push_back(text.substr(m.begin, m.end - m.begin));
   return bad;
 }
 
@@ -346,7 +419,7 @@ std::string Referee::scrub_scores(const std::string& text, const BoardSnapshot& 
   // Replace from the back so earlier offsets stay valid; team numbers first
   // (only the number goes), pairs whole.
   std::vector<std::pair<std::size_t, std::size_t>> cuts;  // [begin, end) -> "<score>"
-  for (const Span& m : score_pairs(text)) cuts.emplace_back(m.begin, m.end);
+  for (const Span& m : score_pairs(text, b)) cuts.emplace_back(m.begin, m.end);
   for (int t = 0; t < 2; ++t)
     for (const Span& m : team_numbers(text, t == 0 ? b.team_a : b.team_b, t)) {
       bool inside = false;

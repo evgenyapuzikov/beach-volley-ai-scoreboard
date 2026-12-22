@@ -230,15 +230,28 @@ void FileStore::set(const std::string& key, const std::string& value) {
 Session::Session(admin::Store* store) {
   device_.wifi = WifiState::Connected;
   const admin::Ports ports{store ? store : &memory_store_, this, this, this, this, this, this};
+  store_ = store;  // before AdminCore, which asks keeps_match()
   admin_ = std::make_unique<admin::AdminCore>(ports);
-  store_ = store;
   restore_match();
 }
 
 void Session::record_match(const std::string& name, const JsonValue& args) {
   if (name == "start_match" || name == "reset_match") {
-    if (name == "start_match") match_start_args_ = json_text(args);
-    match_ops_.clear();
+    std::vector<std::string> kept;
+    if (name == "start_match") {
+      match_start_args_ = json_text(args);
+    } else {
+      // A reset keeps changed settings and the sides: replay those from 0-0.
+      for (const std::string& op : match_ops_)
+        if (op.find(R"("tool":"change_settings")") != std::string::npos)
+          kept.push_back(R"({"t":0,)" + op.substr(op.find("\"tool\"")));
+      if (!kept.empty())  // a server chosen for a later set does not count
+        kept.push_back(std::string(R"({"t":0,"tool":"change_settings","args":{"first_server_team":")") +
+                       to_string(engine_.config().first_server) + R"("}})");
+      kept.push_back(std::string(R"({"t":0,"tool":"set_sides","args":{"left_team":")") +
+                     to_string(engine_.left_team()) + R"("}})");
+    }
+    match_ops_ = std::move(kept);
     match_started_unix_ = unix_seconds();
     match_start_ms_ = now_ms_;
   } else {
@@ -324,7 +337,7 @@ voice::ToolResult Session::run_tool(const std::string& name, const JsonValue& ar
   const Team winner = engine_.is_match_over() ? engine_.match_winner() : Team::A;
   voice::ToolResult r = dispatcher_.call(name, args, now_ms_);
   if (r.ok && changes_match(name)) record_match(name, args);
-  if (r.ok && name == "start_match") banners_.clear();
+  if (r.ok && (name == "start_match" || name == "reset_match")) banners_.clear();  // an old countdown too
   // Remember who played once a match is decided (stats + name suggestions);
   // an undo of the winning point takes it back, so a re-won match counts once.
   if (r.ok && (name == "start_match" || name == "reset_match")) match_counted_ = false;
