@@ -47,6 +47,16 @@ TEST(Loudness, QuietSpeechComesUpToTheTarget) {
   EXPECT_LT(std::abs(static_cast<int>(x.back())), 1500) << "faded out";
 }
 
+TEST(Loudness, LongReplyIsLoudToTheEnd) {
+  auto x = tone(16000 * 12, 3000, 700);  // only the first 5 s are measured
+  const auto burst = tone(800, 28000, 700);
+  std::copy(burst.begin(), burst.end(), x.begin() + 16000 * 9);
+  make_loud(&x);
+  EXPECT_LE(peak_of(x), 30000);
+  EXPECT_GE(speech_level_db(std::vector<int16_t>(x.begin(), x.begin() + 16000)), -10.5f);
+  EXPECT_GE(speech_level_db(std::vector<int16_t>(x.end() - 16000, x.end())), -10.5f);
+}
+
 TEST(Loudness, SilenceAndTinyInputsAreSafe) {
   std::vector<int16_t> x;
   make_loud(&x);
