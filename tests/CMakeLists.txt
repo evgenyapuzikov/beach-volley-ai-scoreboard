@@ -59,6 +59,7 @@ add_executable(voice_core_tests
   voice_core/test_pcm.cpp
   voice_core/test_announcer.cpp
   voice_core/test_clip_pack.cpp
+  voice_core/test_loudness.cpp
   voice_core/test_referee.cpp
   voice_core/test_wake_detector.cpp
 )

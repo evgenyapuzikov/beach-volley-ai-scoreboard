@@ -11,6 +11,8 @@
 
 #include "voice_core/clip_pack.hpp"
 #include "voice_core/local_commands.hpp"
+#include "voice_core/loudness.hpp"
+#include "voice_core/pcm.hpp"
 
 using namespace beachref::voice;
 
@@ -164,5 +166,37 @@ TEST(ClipPack, RealPackIsLoud) {
   }
   std::sort(levels.begin(), levels.end());
   EXPECT_GE(levels[levels.size() / 2], -11.5) << "median speech level, dBFS";
+}
+
+// The board's make_loud (AI replies) does what pack_clips.py does (clips).
+TEST(ClipPack, MakeLoudMatchesPackScript) {
+  std::ifstream f(BEACHREF_CLIP_PACK, std::ios::binary);
+  const std::vector<uint8_t> blob((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  ClipPack p;
+  ASSERT_TRUE(p.open(blob.data(), blob.size(), nullptr));
+  int compared = 0;
+  for (std::size_t i = 0; i < p.count(); ++i) {
+    const std::string id(p.id(i));
+    if (id == "whistle" || id == "chime") continue;  // tones: peak only
+    std::ifstream w(std::string(BEACHREF_PROMPTS_DIR) + "/clips/" + id + ".wav", std::ios::binary);
+    const std::string wav((std::istreambuf_iterator<char>(w)), std::istreambuf_iterator<char>());
+    std::vector<int16_t> x;
+    uint32_t rate = 0;
+    ASSERT_TRUE(parse_wav(wav, &x, &rate)) << id;
+    ClipPack::Clip c;
+    ASSERT_TRUE(p.find(id, &c));
+    ASSERT_EQ(x.size(), c.samples) << id;
+    std::vector<int16_t> packed(c.samples);
+    ClipPack::copy_samples(c, 0, packed.size(), packed.data());
+    make_loud(&x);
+    double diff = 0, power = 0;
+    for (std::size_t k = 0; k < x.size(); ++k) {
+      diff += std::pow(static_cast<double>(x[k]) - packed[k], 2);
+      power += std::pow(static_cast<double>(packed[k]), 2);
+    }
+    EXPECT_LT(diff, power * 0.001) << id << ": differs by more than -30 dB";
+    ++compared;
+  }
+  EXPECT_GT(compared, 100);
 }
 #endif

@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "match_engine/json_reader.hpp"
 #include "psram_alloc/psram_alloc.hpp"
+#include "voice_core/loudness.hpp"
 
 namespace beachref::voice {
 
@@ -245,8 +246,10 @@ void CloudVoice::turn(std::vector<int16_t> pcm) {
   std::vector<int16_t> speech;
   std::string err;
   if (referee_.speak(r.text, https_post, &speech, &err)) {
-    ESP_LOGI(kTag, "speech %.1f s in %lld ms", static_cast<double>(speech.size()) / 16000.0,
-             static_cast<long long>(now_ms() - t1));
+    const int64_t t2 = now_ms();
+    make_loud(&speech);  // as loud as the clips
+    ESP_LOGI(kTag, "speech %.1f s in %lld ms, made loud in %lld ms", static_cast<double>(speech.size()) / 16000.0,
+             static_cast<long long>(t2 - t1), static_cast<long long>(now_ms() - t2));
     hooks_.say_pcm(std::move(speech), {});
     return;
   }
