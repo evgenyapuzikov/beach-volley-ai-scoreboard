@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -119,5 +122,47 @@ TEST(ClipPack, RealPackHasEveryClip) {
   std::vector<std::string> wanted = SpokenReply::vocabulary(999);
   wanted.push_back("whistle");
   EXPECT_EQ(p.missing(wanted), std::vector<std::string>{});
+}
+
+// pack_clips.py makes the clips loud (limiter): no clip is left much quieter
+// than the others, and none goes over the peak.
+TEST(ClipPack, RealPackIsLoud) {
+  std::ifstream f(BEACHREF_CLIP_PACK, std::ios::binary);
+  const std::vector<uint8_t> blob((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  ClipPack p;
+  ASSERT_TRUE(p.open(blob.data(), blob.size(), nullptr));
+  std::vector<double> levels;
+  for (std::size_t i = 0; i < p.count(); ++i) {
+    const std::string id(p.id(i));
+    ClipPack::Clip c;
+    ASSERT_TRUE(p.find(id, &c));
+    std::vector<int16_t> x(c.samples);
+    ClipPack::copy_samples(c, 0, x.size(), x.data());
+    int peak = 0;
+    for (int16_t v : x) peak = std::max(peak, std::abs(static_cast<int>(v)));
+    EXPECT_LE(peak, 30000) << id;
+    EXPECT_GE(peak, 24000) << id;
+    // Mean power of the 20 ms frames within 20 dB of the loudest one.
+    constexpr std::size_t kFrame = 320;
+    std::vector<double> power;
+    for (std::size_t at = 0; at + kFrame <= x.size(); at += kFrame) {
+      double sum = 0;
+      for (std::size_t k = at; k < at + kFrame; ++k) sum += static_cast<double>(x[k]) * x[k];
+      power.push_back(sum / kFrame);
+    }
+    ASSERT_FALSE(power.empty()) << id;
+    const double top = *std::max_element(power.begin(), power.end());
+    double sum = 0;
+    int n = 0;
+    for (double v : power)
+      if (v >= top / 100) {
+        sum += v;
+        ++n;
+      }
+    levels.push_back(10 * std::log10(sum / n / (32768.0 * 32768.0)));
+    EXPECT_GE(levels.back(), -17.0) << id;
+  }
+  std::sort(levels.begin(), levels.end());
+  EXPECT_GE(levels[levels.size() / 2], -11.5) << "median speech level, dBFS";
 }
 #endif
