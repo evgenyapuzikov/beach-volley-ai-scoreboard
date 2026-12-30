@@ -497,7 +497,9 @@ held up for those seconds.
    (2026-12-12): the reply clips
    (`prompts/clips/*.wav`, Gemini TTS voice "Puck", made by
    `simulator/voice/make_clips.py`) are packed at build time
-   (`voice_agent/tools/pack_clips.py`, same peak loudness, 5 ms fades) and
+   (`voice_agent/tools/pack_clips.py`: bass cut, consonants raised, a
+   look-ahead limiter for a loud and even speech level, 5 ms fades; the WAVs
+   themselves stay as recorded) and
    embedded in the app (2.7 MB; the app is 4.3 MB of the 6 MB slot; QEMU
    builds leave them out). `voice_agent::ClipPlayer` says them: the score
    after every point / undo, "new match", "sides switched" (`voice::announce`,
