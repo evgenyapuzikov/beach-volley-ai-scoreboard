@@ -453,7 +453,8 @@ held up for those seconds.
    clip as inline WAV, tools from `prompts/tools.json` as
    `parametersJsonSchema`, ≤ 4 tool rounds, score guard, a scrubbed memory
    of the last two replies) → `Referee::speak` (Gemini TTS, voice "Puck",
-   24 → 16 kHz) → ClipPlayer. Settings from the admin page (provider must be
+   24 → 16 kHz) → `voice::make_loud` (the clips' loudness processing, on the
+   board) → ClipPlayer. Settings from the admin page (provider must be
    Gemini: it hears the clip; key, model, persona, language). Fallbacks: TTS
    fails or is out of quota → the score clips of the tools that ran and the
    reply as running text; Gemini unreachable → the `no_internet` clip; no

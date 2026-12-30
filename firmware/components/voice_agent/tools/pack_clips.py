@@ -12,6 +12,9 @@ Spoken clips are made loud for a small speaker outdoors: bass it hardly plays
 is cut, consonants are raised, and a look-ahead limiter holds down the few
 loudest syllables so that everything else can come up towards TARGET_DB. Words
 joined into a sentence are then about equally loud too. Tones are only normalized to the peak. Every clip gets 5 ms fades (no clicks between words).
+
+The AI replies get the same on the board (voice_core/src/loudness.cpp): change
+both together (a host test compares them).
 """
 
 from __future__ import annotations

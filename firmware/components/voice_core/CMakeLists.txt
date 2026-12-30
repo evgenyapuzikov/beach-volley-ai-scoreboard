@@ -9,6 +9,7 @@ set(VOICE_CORE_SOURCES
     src/commentary.cpp
     src/local_commands.cpp
     src/pcm.cpp
+    src/loudness.cpp
     src/announcer.cpp
     src/clip_pack.cpp
     src/referee.cpp

@@ -81,6 +81,9 @@ desktop harness), listed for people in [local_commands.md](local_commands.md).
   switch sides, technical timeout; "set over" / "match over" with the
   winner's score first; the box climate. Numbers are composed (`n20` + `n1`).
   A test checks every id it can produce exists in clips.json.
+- `make_loud` (`loudness.hpp`): bass cut, presence and a look-ahead limiter for
+  the AI replies; the same as `pack_clips.py` does to the clips at build time
+  (a test compares the two).
 
 ## Commentary policy
 
